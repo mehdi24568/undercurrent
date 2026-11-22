@@ -1,58 +1,76 @@
-# Design
+# Design system
 
-## 1. What we studied
+## Direction
 
-| Product | What it does well | What it gets wrong (for this user) | What we took |
-|---|---|---|---|
-| **Bloomberg Terminal / Launchpad** | Extreme density; keyboard-first; "function over form"; complexity concealed rather than removed (Bloomberg UX team) | Learning curve; colour as decoration; dated chrome | Keyboard model (`g`-chords, `Ctrl K`, `j`/`k`), density in tables, a mono face for figures |
-| **Palantir Foundry: Vertex / Object Explorer** | Graph "search around"; selection opens a side panel; charts act as filters (histogram selections filter the graph) | Generic chrome; heavy for a single workflow | Selection-to-detail panel on the network chart; ego view that expands relation by relation |
-| **FactSet Workstation** | Breadth; web parity with the desktop app | Reviewers cite navigation difficulty across many tools | One workflow, seven sections, no nested menus |
-| **NICE Actimize / Nasdaq Verafin** | Case-from-alert, network views inside investigations, audit trail | Fraud-specific; dashboard-heavy | Alert → case → evidence → decision pattern; audit visible in the case |
-| **MSCI risk analytics** | Risk decomposed by source; concentration and vintage cohorts | Investor lens, not lender | Concentration as a first-class view; "where the risk sits" matrix |
+**Institutional ledger.** Undercurrent should feel like serious software built by a thoughtful team: calm, precise and trustworthy, distinctive without being decorative. v0.1's "cartographic ledger" kept its best qualities (hairline rules, figures between rules rather than cards, a serif for headings, mono for data), but its black-and-vermilion identity read too much like a generic AI or startup aesthetic. v0.2 replaces it with deep water and paper: a dark fjord ink on warm ivory, petrol for interaction, sea glass and a little brass.
 
-Sources: see COMPETITIVE_RESEARCH.md. Bloomberg's UX articles refused automated access during research, so its principles are taken from its public writing as summarised in search results.
+**Principles**
 
-## 2. Direction: a cartographic ledger
+* Tables, timelines and graphs over cards; cards only where a boundary carries meaning (drawers, assist panels, inset forms).
+* Every number says what it is: *observed*, *calculated*, *model* or *assumption* (claim-type badges, value-kind tags).
+* Risk and status colours are semantic and never borrowed from the brand. Severity always has an icon shape and a label, never colour alone.
+* Readability before style: contrast meets WCAG AA for text; every chart has a table view or a legend.
 
-Financial risk software tends toward two clichés: black terminals with neon, or white SaaS dashboards of rounded cards. Undercurrent borrows instead from **nautical charts and printed research**:
+## Brand
 
-* **Paper and ink.** Warm off-white paper (`#f4f1ea`), near-black ink, hairline rules, square corners (3px). Sections are separated by rules, not boxed cards.
-* **One signal colour.** Vermilion marks the brand, selection and risk emphasis. Everything else is ink, greys and two validated series hues.
-* **Depth as metaphor.** The mark is three contour lines over a buoy. The obligor network is drawn as a **depth chart**, with an obligor at the centre of 1st- and 2nd-degree contour rings, like isobaths around a sounding. Contagion animates as ripples.
-* **Type with jobs.** *Instrument Sans* for interface text; *Newsreader* (serif) only for entity names, page titles and memo prose, giving the feel of a research note; *IBM Plex Mono* for figures in tables, labels, IDs and section numbers. Hero figures stay in the sans (no serif numerals).
-* **Night chart.** Dark mode is a separately stepped palette (`#0e1013` paper), not an inversion, and is validated separately.
+**Mark.** A rounded tile with a straight *surface* line and, beneath it, a *current* running from a node near the surface down to a brass node at depth: the connection you do not see from the surface. It is asymmetric by design (an earlier symmetric version read as a face at small sizes) and is legible at 16 px.
 
-## 3. Data-visualisation rules applied
-
-* **Colour by job.** PD is *ordinal magnitude*, so it uses a one-hue vermilion ramp of six steps. Both light and dark ramps pass the palette validator (monotone lightness, step gaps, end contrast ≥ 2:1). Exposure magnitude uses a one-hue blue ramp. Two-series charts (direct vs look-through, adjusted vs reported) use validated categorical slots 1–2 (CVD ΔE 24.7 light / 26.8 dark). Sectors are **never colour-coded**: eleven categories exceed the eight-hue ceiling, so they are carried by position and labels.
-* **Status is never colour alone.** Critical, high and watch each pair a distinct shape (triangle, diamond, dot) with a text label.
-* **No dual axes.** EAD and PD over time are two charts; stress compares baseline and stressed on one loss axis.
-* **Thin marks, hairline grid,** selective direct labels (series end-points), crosshair tooltips on line charts, hover on bars, hit areas larger than marks.
-* **Every chart has a table view** (toggle), and the network chart has a table alternative.
-
-## 4. Interaction model
-
-| Pattern | Where |
+| Asset | File |
 |---|---|
-| `Ctrl/⌘ K` command palette: obligors, legal entities, pages, actions | Everywhere |
-| `g` then `b`/`s`/`n`/`t`/`c`/`d`/`m` to jump between sections | Everywhere |
-| `Ctrl/⌘ J` toggles the contextual copilot rail | Everywhere |
-| `j`/`k` or arrows to move, `Enter` to open | Signal queue |
-| Master–detail: the queue on the left, the selected obligor's signals on the right | Signals |
-| Click a citation → the evidence row highlights and scrolls into view | Case memo |
-| Filters in one row above what they scope | Signals, Cases, Data |
+| Mark (for light backgrounds) | `brand/mark.svg` |
+| Mark (for dark backgrounds) | `brand/mark-reverse.svg` |
+| Wordmark (light / dark backgrounds) | `brand/wordmark.svg`, `brand/wordmark-reverse.svg` |
+| Raster mark | `brand/mark-512.png` |
+| Favicon | `frontend/public/favicon.svg`, `frontend/public/icon-192.png` |
+| Desktop icons | `desktop/build/icon.ico` (16–256 px), `desktop/build/icon.png` (1024), `desktop/build/icons/*.png` |
 
-## 5. States
+Icons are rendered from the SVG source with resvg (`desktop/scripts/icons.mjs`), so every size comes from one drawing. The wordmark is set in Newsreader (semibold) with Georgia as fallback.
 
-* **Loading:** shaped skeletons. Refetches hold the previous render at reduced opacity rather than flashing.
-* **Empty:** each empty state explains *why* it is empty and *what would fill it* (no debt schedule, not scored, look-through only).
-* **Errors:** inline, with the server's message and a retry; 503 explains how to initialise the dataset.
-* **Stale analytics:** after entity-resolution or upload edits, exposure views update at once, and the UI states that models and signals refresh on the next run.
+**Name and line.** *Undercurrent.* See what connects. Understand what changes. Act with evidence.
 
-## 6. Accessibility
+## Palette
 
-Semantic landmarks and a skip link; focus-visible outlines; keyboard reachability for navigation, the queue, depth-chart nodes and the palette; `aria-sort` on sortable headers; `role="img"` with labels on charts; table views; `prefers-reduced-motion` disables animation; contrast-checked tokens in both themes.
+| Token | Hex | Use |
+|---|---|---|
+| Deep Fjord | `#142B36` | Primary ink; sidebar; brand tile |
+| Deep Petrol | `#1E5960` | Interactive accent (links, primary actions, active marks) |
+| Mineral Teal | `#3B8580` | Focus, secondary emphasis, nodes |
+| Sea Glass | `#A9C9BE` | Supporting colour; active indicator; sequential ramp |
+| Warm Ivory | `#F3F1E9` | Primary light surface (paper) |
+| Soft Stone | `#E5E3D9` | Borders and secondary surfaces |
+| Slate | `#53646A` | Secondary text |
+| Muted Brass | `#A99468` | Restrained highlight (synthetic-data chip, estimate tags, tour progress) |
 
-## 7. Responsive behaviour
+**Dark theme ("fjord night")** is stepped separately rather than inverted: paper `#0C1920`, surfaces `#11222A`–`#1C333E`, ink `#EDEEE7`, accent `#7FC0B4`.
 
-Desktop-first (the user works at a desk), but usable on a phone. Below 720px the navigation moves to its own scrollable row, ledger strips become two columns, split views stack, and wide tables scroll inside their panel. Verified: no horizontal page scroll at 375px.
+**Data colours** (validated with the palette checker for lightness band, chroma, colour-vision-deficiency separation and contrast, in light and dark):
+
+| Role | Light | Dark |
+|---|---|---|
+| Series 1 (direct) | `#0A7EA4` | `#2A9CC0` |
+| Series 2 (look-through) | `#C3892B` | `#B9802A` |
+| Sequential (exposure) | teal ramp `#E8F1EF` → `#142B36` | `#13252C` → `#B4DDD4` |
+| PD bands (ordinal risk) | `#EBC0A6` → `#682C22` | `#73321F` → `#F1BFA9` |
+| Status | watch `#D4A017`, high `#D5763E`, critical `#BE3A2C`, good `#4F8A2F` (each with its own ink colour for text) | lighter inks |
+
+## Typography
+
+Instrument Sans (UI), Newsreader (page titles, the wordmark, memos), IBM Plex Mono (numbers, labels, identifiers; tabular figures).
+
+## Layout and navigation
+
+* A grouped sidebar (Monitor · Analyse · Act · Govern, plus Settings and the guided demo) in Deep Fjord. It collapses to icons below 1180 px and becomes a drawer on phones.
+* The top bar holds search (Ctrl K), the knowledge-date chip ("As known 2026-11-20"), the synthetic-data chip, the AI-status chip, the assistant toggle, the theme and the user.
+* Pages open with an eyebrow, a serif title with an italic clause, and a lede that states what the page is for and what its numbers mean.
+* Figures sit in ledger strips between rules; panels have a numbered label and a hairline top rule; drawers carry traces and reconciliations.
+
+## Signature views
+
+* **Exposure trace and book reconciliation:** the headline number decomposed into facilities and fund positions, with the formula on a brass-ruled line and a tie-out check.
+* **Depth chart:** the ego network of an obligor in rings of degree, with risk-coloured nodes and contagion overlays.
+* **Daily brief:** ranked changes with why, next step and evidence dates, beside the book at a glance.
+* **Peer bars:** a company's ratio against the sector's interquartile range and median.
+
+## Verification of rendered screens
+
+All workspaces were opened in a browser at 1440 × 900 in the light theme, and the sign-in screen in the dark theme. Defects found and fixed in this pass: the sidebar tagline inherited a chip style; the mobile menu button showed on desktop; the sign-in artwork crossed the headline; relationship-type labels wrapped; a metric label fell back to its code; and the first mark read as a face.

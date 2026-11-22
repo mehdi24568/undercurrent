@@ -114,11 +114,58 @@ export function Models() {
                 <li>The MLP underperforms gradient boosting at this data size; sequence models and GNNs were not adopted (see roadmap).</li>
                 <li>Contagion weights (κ) and correlations are assumptions for scenario analysis, not estimates.</li>
                 <li>Not a regulatory IRB model. Decision support only; decisions remain with credit officers.</li>
+                <li>On this test window a regularised logistic regression outperforms the champion; it is not promoted on test results (that would contaminate the evaluation) and is flagged for re-validation on a fresh window.</li>
               </ul>
             </section>
           </div>
+          <ModelIntegrity ev={ev} />
         </>
       )}
+    </div>
+  );
+}
+
+function ModelIntegrity({ ev }: { ev: any }) {
+  const defs = useQuery({ queryKey: ["definitions"], queryFn: () => api.get("/api/definitions") });
+  const la = ev.lookahead_sensitivity;
+  const dq = ev.data_quality_sensitivity;
+  const seg = Object.entries(ev.segments || {}) as [string, any][];
+  return (
+    <div className="grid" style={{ marginTop: 22 }}>
+      <section className="panel c6">
+        <PanelHead label="08" title="Information timing: what the look-ahead was worth" />
+        <p className="panel-note" style={{ marginTop: 0 }}>{ev.information_design}</p>
+        {la && <table className="t compact" style={{ marginTop: 8 }}>
+          <thead><tr><th>Design</th><th className="r">Test AUC</th><th className="r">PR-AUC</th><th className="r">Brier</th><th className="r">Rows</th></tr></thead>
+          <tbody>
+            <tr style={{ fontWeight: 600 }}><td>As received (this release)</td><td className="r num">{la.knowledge_frame.auc.toFixed(3)}</td><td className="r num">{la.knowledge_frame.pr_auc.toFixed(3)}</td><td className="r num">{la.knowledge_frame.brier.toFixed(4)}</td><td className="r num">{la.knowledge_frame.rows}</td></tr>
+            <tr><td>Contemporaneous (v0.1 assumption)</td><td className="r num">{la.contemporaneous.auc.toFixed(3)}</td><td className="r num">{la.contemporaneous.pr_auc.toFixed(3)}</td><td className="r num">{la.contemporaneous.brier.toFixed(4)}</td><td className="r num">{la.contemporaneous.rows}</td></tr>
+          </tbody></table>}
+        <p className="panel-note">{la?.description}</p>
+        {dq && <p className="panel-note">Data-quality stress: {dq.description}. AUC {dq.baseline.auc.toFixed(3)} → {dq.degraded.auc.toFixed(3)} ({dq.rows_degraded} rows degraded).</p>}
+      </section>
+      <section className="panel c6">
+        <PanelHead label="09" title="Performance by segment (champion, test)" />
+        <div className="tablewrap"><table className="t compact">
+          <thead><tr><th>Segment</th><th className="r">Rows</th><th className="r">Defaults</th><th className="r">AUC</th><th className="r">PR-AUC</th><th className="r">Mean PD vs observed</th></tr></thead>
+          <tbody>{seg.map(([k, s]) => (
+            <tr key={k}><td>{k}</td><td className="r num">{s.rows}</td><td className="r num">{s.positives}</td>
+              {s.auc != null ? <><td className="r num">{s.auc.toFixed(3)}</td><td className="r num">{s.pr_auc.toFixed(3)}</td><td className="r num">{pct(s.mean_pd, 1)} vs {pct(s.observed, 1)}</td></>
+                : <td colSpan={3} className="muted">{s.note}</td>}</tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+      <section className="panel c12">
+        <PanelHead label="10" title="Assumption register" tools={<span className="muted" style={{ fontSize: 12 }}>every parameter behind a headline number</span>} />
+        {!defs.data ? <Loading lines={3} /> : (
+          <div className="tablewrap"><table className="t compact">
+            <thead><tr><th>Assumption</th><th>Value</th><th>Kind</th><th>Note</th></tr></thead>
+            <tbody>{defs.data.assumptions.map((a: any) => (
+              <tr key={a.key}><td className="name">{a.label}</td><td className="num">{typeof a.value === "object" ? JSON.stringify(a.value) : String(a.value)} {a.unit}</td><td><span className="pill">{a.kind}</span></td><td className="muted">{a.note || ""}</td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,6 +1,22 @@
 # Product Thesis — Undercurrent
 
-**Connected-exposure early warning for credit portfolios.**
+**Financial intelligence and decision platform.** *See what connects. Understand what changes. Act with evidence.*
+
+## v0.2 positioning
+
+Undercurrent began (v0.1) as connected-exposure early warning for credit portfolios. That remains the **flagship workflow** and the sharpest wedge: a bank that finances funds which lend to the same companies it lends to cannot see its true exposure one facility at a time. The engine built for it, however, is general. It resolves entities across sources, keeps both effective and recorded time, registers relationships with their provenance, centralises financial calculations with traces, detects and triages changes, and carries evidence through investigation to a reviewed decision. The same engine serves:
+
+| User | Job | First workspace |
+|---|---|---|
+| Credit and portfolio risk analysts | Monitor exposure (direct and through funds), detect deterioration, decide on watchlist actions | Overview, Portfolios, Intelligence feed, Decision cases |
+| Investment and due-diligence analysts | Assemble a company's financial condition, connections and discrepancies; document findings | Financial analysis, Entities & relationships, Investigations |
+| Counterparty and corporate intelligence analysts | Map groups, sponsors, funds and secured parties around a counterparty | Entities & relationships, Investigations |
+| Monitoring and governance professionals | Review decisions, evidence, models and the value of the work | Decision cases, Evidence & models, Value realisation |
+
+The platform's distinctive combination: **relationship intelligence + recorded-time discipline + traceable calculations + evidence verification + a governed decision workflow**, with AI optional, local and verified. The rest of this document is the original v0.1 thesis for the flagship workflow. Its market evidence and wedge still hold.
+
+---
+
 *Working name "Project Aegis" retired: "Aegis" is generic, and the product is about what moves under the surface: the obligations, claims and dependencies a lender cannot see one facility at a time.*
 
 ---

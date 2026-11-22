@@ -1,7 +1,7 @@
-"""Undercurrent: connected-exposure early warning for credit portfolios.
+"""Undercurrent: financial intelligence and decision platform.
 
 Demonstration build. All entities, financials and exposures in the bundled
 dataset are synthetic and fictional.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

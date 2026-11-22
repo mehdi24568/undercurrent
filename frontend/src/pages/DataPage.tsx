@@ -6,7 +6,88 @@ import { useAuth } from "../auth";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, Sev } from "../components/ui";
 import { num, pct } from "../lib/format";
 
-const TABS = [["sources", "Sources & provenance"], ["quality", "Data quality"], ["resolution", "Entity resolution"], ["uploads", "Upload package"], ["audit", "Audit log"]] as const;
+const TABS = [["sources", "Sources & provenance"], ["registry", "Sources & connectors"], ["quality", "Data quality"], ["resolution", "Entity resolution"],
+  ["uploads", "Upload package"], ["imports", "Import CSV"], ["audit", "Audit log"]] as const;
+
+function Registry() {
+  const q = useQuery({ queryKey: ["registry"], queryFn: () => api.get("/api/data/registry") });
+  if (q.isError) return <ErrorBox error={q.error} />;
+  if (!q.data) return <Loading />;
+  const d = q.data;
+  return (
+    <div className="grid">
+      <section className="panel c8">
+        <PanelHead label="01" title="Sources in use" tools={<span className="muted" style={{ fontSize: 12 }}>data received to {d.knowledge_date}</span>} />
+        <div className="tablewrap"><table className="t compact">
+          <thead><tr><th>Source</th><th>Kind</th><th className="r">Rows</th><th>Latest record</th><th>Cadence</th><th>Terms</th><th>SHA-256</th></tr></thead>
+          <tbody>{d.sources.map((s: any) => (
+            <tr key={s.id}><td><span className="name">{s.label}</span><span className="sub">{s.path}</span></td><td>{s.kind}{s.synthetic ? " · synthetic" : ""}</td>
+              <td className="r num">{num(s.rows, 0)}</td><td className="num">{s.latest_record || "—"}</td><td className="muted">{s.cadence}</td><td className="muted" style={{ maxWidth: 220 }}>{s.licence}</td><td className="num muted">{s.sha256.slice(0, 10)}</td></tr>
+          ))}</tbody>
+        </table></div>
+        <p className="panel-note">{d.note}</p>
+      </section>
+      <section className="panel c4">
+        <PanelHead label="02" title="Connectors" />
+        <ul className="mini">{d.connectors.map((c: any) => (
+          <li key={c.key} style={{ display: "block" }}><b>{c.label}</b> <span className="pill">{c.status}</span><span className="sub">{c.needs}</span><span className="sub">Terms: {c.licence}</span></li>
+        ))}</ul>
+        <p className="panel-note">External market, event and disclosure feeds are integration points, not active feeds: nothing here fetches data on its own.</p>
+      </section>
+    </div>
+  );
+}
+
+function Imports() {
+  const qc = useQueryClient();
+  const { can } = useAuth();
+  const kinds = useQuery({ queryKey: ["import-kinds"], queryFn: () => api.get("/api/data/imports/kinds") });
+  const [kind, setKind] = useState("trade_dependencies");
+  const [file, setFile] = useState<File | null>(null);
+  const preview = useMutation({ mutationFn: () => { const f = new FormData(); f.append("file", file as File); return api.form(`/api/data/imports/${kind}`, f); } });
+  const commit = useMutation({ mutationFn: (id: number) => api.post(`/api/data/imports/${id}/commit`, { include_warnings: true }), onSuccess: () => qc.invalidateQueries() });
+  const k = kinds.data?.kinds?.[kind];
+  const p = preview.data;
+  return (
+    <div className="grid">
+      <section className="panel c4">
+        <PanelHead label="01" title="Import a CSV file" />
+        {!can("upload") ? <p className="panel-note">Your role is read-only.</p> : (
+          <div className="formrow">
+            <label className="field">What are you importing?<select className="select" value={kind} onChange={(e) => { setKind(e.target.value); preview.reset(); commit.reset(); }}>
+              {Object.entries(kinds.data?.kinds || {}).map(([key, v]: any) => <option key={key} value={key}>{v.label}</option>)}</select></label>
+            {k && <div className="formula">Required: {k.required.join(", ")}<br />Optional: {k.optional.join(", ") || "—"}<br /><br />{k.example}</div>}
+            <input type="file" accept=".csv,text/csv" onChange={(e) => { setFile(e.target.files?.[0] || null); preview.reset(); commit.reset(); }} aria-label="CSV file" />
+            <button className="btn primary" disabled={!file || preview.isPending} onClick={() => preview.mutate()}>Validate and preview</button>
+            {preview.isError && <ErrorBox error={preview.error} />}
+            <p className="panel-note">Every row is validated and reported. Rejected rows are kept in the import record with their reasons; nothing is silently dropped. Names are matched to obligor groups and shown for checking.</p>
+          </div>
+        )}
+      </section>
+      <section className="panel c8">
+        <PanelHead label="02" title="Preview" tools={p && <span className="row" style={{ gap: 6 }}><span className="pill">{p.counts.ok} ok</span><span className="pill warn">{p.counts.warning} warnings</span><span className="pill" style={{ borderColor: "var(--st-critical)" }}>{p.counts.error} rejected</span></span>} />
+        {!p ? <Empty title="No file yet">Choose a file and validate it to see every row's outcome.</Empty> : (
+          <>
+            <div className="tablewrap"><table className="t compact">
+              <thead><tr><th>Row</th><th>Status</th><th>Values</th><th>Matched to</th><th>Messages</th></tr></thead>
+              <tbody>{p.rows.map((r: any) => (
+                <tr key={r.row}><td className="num">{r.row}</td><td><Sev s={r.status === "ok" ? "good" : r.status === "warning" ? "watch" : "critical"} label={r.status} /></td>
+                  <td style={{ maxWidth: 260 }}>{Object.values(r.values).join(" · ")}</td>
+                  <td>{Object.values(r.resolved || {}).map((x: any, i) => <span key={i} className="sub">{x.matched ?? "—"} ({x.score})</span>)}</td>
+                  <td className="muted">{r.messages.join("; ")}</td></tr>
+              ))}</tbody>
+            </table></div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn primary" disabled={commit.isPending || commit.isSuccess || p.counts.ok + p.counts.warning === 0} onClick={() => commit.mutate(p.id)}>Import {p.counts.ok + p.counts.warning} rows</button>
+              {commit.data && <span>{commit.data.committed} imported, {commit.data.rejected} rejected (kept in import #{p.id}); source document #{commit.data.source_document_id}.</span>}
+              {commit.isError && <ErrorBox error={commit.error} />}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
 
 export function DataPage() {
   const [sp, setSp] = useSearchParams();
@@ -22,6 +103,8 @@ export function DataPage() {
       </div>
       <div className="tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setSp({ tab: k }, { replace: true })}>{l}</button>)}</div>
       {tab === "sources" && <Sources />}
+      {tab === "registry" && <Registry />}
+      {tab === "imports" && <Imports />}
       {tab === "quality" && <Quality />}
       {tab === "resolution" && <Resolution />}
       {tab === "uploads" && <Uploads />}

@@ -28,6 +28,8 @@ METRICS: dict[str, dict] = {
                    inputs=["ebitda×4q", "revenue×4q"]),
     "rev_growth_yoy": dict(label="Revenue growth", unit="%", kind="calculated", availability="reported",
                            formula="LTM revenue / LTM revenue four quarters earlier − 1", inputs=["revenue×8q"]),
+    "ebitda_growth_yoy": dict(label="EBITDA growth", unit="%", kind="calculated", availability="reported",
+                              formula="(LTM EBITDA − LTM EBITDA four quarters earlier) / |LTM EBITDA four quarters earlier|", inputs=["ebitda×8q"]),
     "dso": dict(label="Days sales outstanding", unit="days", kind="calculated", availability="reported",
                 formula="receivables / quarterly revenue × 91", inputs=["receivables", "revenue"]),
     "addback_share": dict(label="EBITDA add-backs share", unit="%", kind="calculated", availability="reported",

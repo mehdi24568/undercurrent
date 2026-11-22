@@ -47,11 +47,15 @@ export function Dossier() {
     <div className="page">
       <div className="dossier-head">
         <div className="between">
-          <div className="eyebrow"><Link to="/signals" className="muted">Signals</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
+          <div className="eyebrow"><Link to="/feed" className="muted">Intelligence feed</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
           <div className="head-actions">
+            <Link className="btn" to={`/analysis/${gid}`}>Financial analysis</Link>
+            <Link className="btn" to={`/entities?node=G${gid}`}>Relationships</Link>
+            <Link className="btn" to={`/portfolio?trace=${gid}`}>Exposure trace</Link>
             <button className="btn" onClick={() => setTab("network")}>Simulate default</button>
+            {can("write_case") && <Link className="btn" to={`/investigations?subject=${gid}`}>Investigate</Link>}
             {openC ? <button className="btn primary" onClick={() => nav(`/cases/${openC.id}`)}>Open case #{openC.id}</button>
-              : can("write_case") && <button className="btn primary" onClick={() => openCase.mutate(gid)} disabled={openCase.isPending}>Open watchlist case</button>}
+              : can("write_case") && <button className="btn primary" onClick={() => openCase.mutate(gid)} disabled={openCase.isPending}>Open decision case</button>}
           </div>
         </div>
         <h1 className="dossier-title">{c.name}</h1>
@@ -60,6 +64,8 @@ export function Dossier() {
           <span className="mono tiny">{d.legal_entities.length} legal entities{d.obligor_ids.length ? ` · ${d.obligor_ids.join(", ")}` : ""}</span>
           {c.status === "default" && <Sev s="critical" label={`Defaulted ${periodLabel(c.default_period)}`} />}
           {crit > 0 && <Sev s="critical" label={`${crit} critical signal${crit > 1 ? "s" : ""}`} />}
+          {d.info_basis?.reported_period && <span className={`pill${d.info_basis.reported_period < d.as_of ? " warn" : ""}`} title={`Information as received by ${d.info_basis.knowledge_date}`}>
+            figures from {periodLabel(d.info_basis.reported_period)}{d.info_basis.reported_at ? `, received ${d.info_basis.reported_at}` : ""}</span>}
         </div>
       </div>
       <div className="strip" style={{ marginTop: 14 }}>

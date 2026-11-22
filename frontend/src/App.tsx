@@ -1,16 +1,28 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import { Shell } from "./components/Shell";
 import { Loading } from "./components/ui";
-import { Book } from "./pages/Book";
+import { Analysis } from "./pages/Analysis";
 import { CaseDetail, Cases } from "./pages/Cases";
 import { ChartPage } from "./pages/ChartPage";
 import { DataPage } from "./pages/DataPage";
 import { Dossier } from "./pages/Dossier";
+import { Entities } from "./pages/Entities";
+import { Feed } from "./pages/Feed";
+import { Investigations } from "./pages/Investigations";
 import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
-import { Signals } from "./pages/Signals";
-import { Stress } from "./pages/Stress";
+import { Overview } from "./pages/Overview";
+import { Portfolio } from "./pages/Portfolio";
+import { Scenarios } from "./pages/Scenarios";
+import { SettingsPage } from "./pages/Settings";
+import { Value } from "./pages/Value";
+
+// v0.1 paths kept as redirects so bookmarks and exported links still work
+function Redirect({ to }: { to: string }) {
+  const loc = useLocation();
+  return <Navigate to={`${to}${loc.search}`} replace />;
+}
 
 export function App() {
   const { user, ready } = useAuth();
@@ -19,16 +31,28 @@ export function App() {
   return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Navigate to="/book" replace />} />
-        <Route path="/book" element={<Book />} />
-        <Route path="/signals" element={<Signals />} />
-        <Route path="/obligor/:id" element={<Dossier />} />
-        <Route path="/chart" element={<ChartPage />} />
-        <Route path="/stress" element={<Stress />} />
+        <Route path="/" element={<Navigate to="/overview" replace />} />
+        <Route path="/overview" element={<Overview />} />
+        <Route path="/feed" element={<Feed />} />
+        <Route path="/portfolio" element={<Portfolio />} />
+        <Route path="/entities" element={<Entities />} />
+        <Route path="/network" element={<ChartPage />} />
+        <Route path="/analysis" element={<Analysis />} />
+        <Route path="/analysis/:id" element={<Analysis />} />
+        <Route path="/scenarios" element={<Scenarios />} />
+        <Route path="/investigations" element={<Investigations />} />
+        <Route path="/investigations/:id" element={<Investigations />} />
         <Route path="/cases" element={<Cases />} />
         <Route path="/cases/:id" element={<CaseDetail />} />
-        <Route path="/data" element={<DataPage />} />
         <Route path="/models" element={<Models />} />
+        <Route path="/data" element={<DataPage />} />
+        <Route path="/value" element={<Value />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/obligor/:id" element={<Dossier />} />
+        <Route path="/book" element={<Redirect to="/portfolio" />} />
+        <Route path="/signals" element={<Redirect to="/feed?view=queue" />} />
+        <Route path="/stress" element={<Redirect to="/scenarios" />} />
+        <Route path="/chart" element={<Redirect to="/network" />} />
         <Route path="*" element={<div className="page"><h1 className="page-title">Not found</h1><p className="lede">This page does not exist. Use Ctrl K to search.</p></div>} />
       </Routes>
     </Shell>

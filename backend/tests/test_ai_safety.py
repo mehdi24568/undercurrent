@@ -130,6 +130,29 @@ def test_copilot_answer_without_data_is_marked_unsupported(state, showcase_gid):
     assert r["verification"]["verified"] is False and "without consulting any data tool" in r["warning"]
 
 
+class FakeLocalModel:
+    """Plays a local model in retrieval-first mode and fabricates a figure."""
+
+    name = "ollama"
+
+    def __init__(self):
+        self.user = None
+
+    def generate_json(self, system, user, schema, max_tokens=8000):
+        self.user = user
+        data = json.loads(user[user.index("<data>") + 6:user.index("</data>")])
+        eid = data["evidence"][0]["id"]
+        return {"claims": [{"text": "Our exposure is 12,345.6m.", "type": "calculated", "evidence": [eid]}]}, {"provider": "ollama", "model": "fake-local"}
+
+
+def test_local_model_answers_are_retrieval_first_and_verified(state, showcase_gid):
+    from undercurrent.ai.copilot import answer
+    prov = FakeLocalModel()
+    r = answer(state, "How much do we lend to this company?", dict(group_id=showcase_gid), provider=prov)
+    assert r["generated_by"]["mode"] == "retrieval-first" and "<data>" in prov.user
+    assert r["verification"]["verified"] is False and "⚠" in r["answer"]
+
+
 def test_copilot_tools_are_read_only():
     from undercurrent.ai.copilot import TOOLS
     names = {t["name"] for t in TOOLS}

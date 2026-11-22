@@ -47,6 +47,7 @@ export const api = {
   get: <T = any>(p: string) => request<T>("GET", p),
   post: <T = any>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
   put: <T = any>(p: string, b: unknown) => request<T>("PUT", p, b),
+  patch: <T = any>(p: string, b: unknown) => request<T>("PATCH", p, b),
   form: <T = any>(p: string, f: FormData) => request<T>("POST", p, f, true),
 };
 
@@ -67,8 +68,8 @@ export async function download(path: string, filename: string): Promise<void> {
 // ---------------------------------------------------------------- shared types
 export interface User { username: string; display_name: string; role: string; title: string }
 export interface Meta {
-  version: string; as_of: string; our_lender: string; synthetic: boolean; tier1_capital: number; model_version: string;
-  analytics_at: string; analytics_stale: boolean; ai: { mode: string; provider: string | null; model: string | null; configured: boolean; note: string | null };
+  version: string; as_of: string; knowledge_date: string; our_lender: string; synthetic: boolean; tier1_capital: number; model_version: string; showcase_group_id?: number | null;
+  analytics_at: string; analytics_stale: boolean; ai: { mode: string; provider: string | null; model: string | null; configured: boolean; note: string | null; local?: boolean };
   auth_mode: string; sectors: Record<string, string>; counts: { groups: number; in_book: number; signals: number }; notice: string;
 }
 export interface Card {

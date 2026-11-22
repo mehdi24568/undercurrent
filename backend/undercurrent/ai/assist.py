@@ -31,12 +31,20 @@ Rules: each claim has a type (observed, calculated, model, inference, hypothesis
 as written in the items and never compute new ones; label explanations as hypotheses and include a benign one; you do not make decisions."""
 
 
-def _items(payload: dict, pack: dict | None) -> list[dict]:
+PRIORITY = {"model": 0, "calculated": 1, "observed": 2, "reference": 3}
+FOCUS = {"credit", "hidden_leverage", "covenant", "exposure", "concentration", "earnings_quality", "liquidity", "model"}
+
+
+def _items(payload: dict, pack: dict | None, cap: int = 24) -> list[dict]:
+    """Findings plus the most decision-relevant evidence items: small prompts keep local models responsive."""
     items = []
     for i, f in enumerate([f for f in payload["findings"] if f["kind"] == "finding"], 1):
-        items.append(dict(id=f"F{i}", kind=f["claim_type"], label=f["title"], display=f"{f['title']}. {f['body']}"[:600], value=None, unit="text"))
+        items.append(dict(id=f"F{i}", kind=f["claim_type"], label=f["title"], display=f"{f['title']}. {f['body']}"[:300], value=None, unit="text"))
     if pack:
-        items += [{k: e.get(k) for k in ("id", "kind", "label", "value", "unit", "display", "period")} for e in pack["items"]]
+        ev = sorted((e for e in pack["items"] if e.get("kind") != "reference"),
+                    key=lambda e: (e.get("category") not in FOCUS, PRIORITY.get(e.get("kind"), 9)))
+        items += [{k: (str(e.get(k))[:160] if k in ("label", "display") else e.get(k)) for k in ("id", "kind", "label", "value", "unit", "display", "period")}
+                  for e in ev[:cap]]
     return items
 
 

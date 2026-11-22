@@ -10,7 +10,7 @@ import { FAMILY_LABELS, money, pct, pdPct, periodLabel } from "../lib/format";
 
 type SortKey = "priority" | "pd_12m" | "total_ead" | "headroom" | "signals";
 
-export function Signals() {
+export function Signals({ embedded = false }: { embedded?: boolean } = {}) {
   const nav = useNavigate();
   const { can } = useAuth();
   const [sp, setSp] = useSearchParams();
@@ -63,14 +63,15 @@ export function Signals() {
   const maxEad = Math.max(1, ...rows.map((r) => r.total_ead));
   const sectors = meta.data?.sectors || {};
   return (
-    <div className="page">
+    <div className={embedded ? undefined : "page"}>
+      {embedded ? <p className="lede" style={{ marginBottom: 6 }}>Priority blends model PD (45%), loss impact (EAD × LGD, 30%) and corroborating signals (25%). Keyboard: <kbd>j</kbd>/<kbd>k</kbd> to move, <kbd>Enter</kbd> to open.</p> : (
       <div className="page-head">
         <div>
           <div className="eyebrow"><span className="dot" />Early-warning queue · {q.data ? `${q.data.total} obligor groups ranked` : "…"}</div>
           <h1 className="page-title">Signals, <em>in the order they deserve attention</em></h1>
           <p className="lede">Priority blends model PD (45%), loss impact (EAD × LGD, 30%) and the weight of corroborating signals (25%). Each signal is a transparent rule linked to its source records. Keyboard: <kbd>j</kbd>/<kbd>k</kbd> to move, <kbd>Enter</kbd> to open.</p>
         </div>
-      </div>
+      </div>)}
       <div className="filters" role="toolbar" aria-label="Filters">
         <button className={`tag ${!family ? "on" : ""}`} onClick={() => setParam("family", "")}>All families</button>
         {Object.entries(FAMILY_LABELS).map(([k, l]) => <button key={k} className={`tag ${family === k ? "on" : ""}`} onClick={() => setParam("family", family === k ? "" : k)}>{l}</button>)}

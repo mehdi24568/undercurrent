@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#16171a"/><g fill="none" stroke="#f4f1ea" stroke-width="1.6" stroke-linecap="round"><path d="M5 12c4-3 8-3 11 0s7 3 11 0"/><path d="M5 17c4-3 8-3 11 0s7 3 11 0" opacity=".7"/><path d="M5 22c4-3 8-3 11 0s7 3 11 0" opacity=".4"/></g><circle cx="22.5" cy="18.4" r="2.6" fill="#d9532e"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Undercurrent">
+  <title>Undercurrent</title>
+  <rect width="64" height="64" rx="14" fill="#142B36"/>
+  <path d="M14 19.5H50" stroke="#F3F1E9" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M15.5 30.5C28 30.5 30.5 45.5 46.5 45.5" fill="none" stroke="#A9C9BE" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="15.5" cy="30.5" r="4.2" fill="#3B8580"/>
+  <circle cx="47" cy="45.5" r="5" fill="#A99468"/>
+</svg>

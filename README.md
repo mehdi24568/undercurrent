@@ -1,156 +1,104 @@
-# Undercurrent
+<p align="center"><img src="brand/wordmark.svg" alt="Undercurrent" width="330"></p>
 
-**Connected-exposure early warning for credit portfolios.**
-Undercurrent shows a lender what a borrower's failure would actually cost it, counting direct loans, look-through exposure via the funds it finances, connected counterparties, and claims on the same collateral by other lenders, and why, with every number traced to a source.
+<p align="center"><b>See what connects. Understand what changes. Act with evidence.</b></p>
 
-> **Demonstration build on a synthetic dataset.** Every organisation, person, figure and document in the bundled data is fictional and machine-generated (demo lender: *Halvane Bank N.A.*). Model results measure recovery of a known data-generating process, not real-bank performance. Decision support only: Undercurrent recommends; credit officers decide.
+Undercurrent is a **financial intelligence and decision platform**. It turns fragmented financial records (loan systems, fund reports, registry filings, borrower statements, vendor data) into one picture of positions, counterparties and relationships. It shows what changed and why it matters, traces every figure to its source, explores what could happen next, and carries the work through investigation to a reviewed, documented decision.
 
-![The book: exposure resolved across the loan system and financed funds](docs/screenshots/book.jpg)
+> **Demonstration build on synthetic data.** Every organisation, person, figure and document in the bundled dataset is fictional and machine-generated (demo lender: *Halvane Bank N.A.*). Model results measure recovery of a known data-generating process, not real-world performance. **Decision support only:** Undercurrent recommends; people decide.
 
----
+![Daily brief](docs/screenshots/overview.jpg)
 
-## Why this product
+## What it helps professionals answer
 
-Entity-level early-warning scores are a crowded market (Moody's EDF-X, MSCI | Moody's, S&P iLEVEL, Chronograph). What is still poorly served is the **network view of a lender's own book**. US banks now lend about **$1.7tn to non-bank financial intermediaries**, about 12% of loans and the fastest-growing segment, often to private credit funds that lend to the same companies the bank lends to directly. The 2025–26 collapses (First Brands, Tricolor; allegations of receivables pledged several times and off-balance-sheet financing) showed the cost of not seeing the whole picture. Supervisors (IMF, Fed, Bank of England) name interconnectedness and opacity as the monitoring gap, and Basel large-exposure rules already require connected-counterparty analysis.
+| Question | Where | What it does |
+|---|---|---|
+| **What do we have?** | Portfolios, Entities & relationships | Direct and look-through exposure through financed funds, connected groups against large-exposure limits, concentrations. Any headline number can be reproduced line by line (exposure trace, book reconciliation). |
+| **What is changing?** | Overview, Intelligence feed | Signals that changed since last quarter, as known on the knowledge date, with rationale, observation date, next step and triage (useful or dismissed). |
+| **Why is it happening?** | Financial analysis, dossiers | Statements as received, ratios against peers, covenant sensitivity, consistency checks (e.g. debt missing from a borrower's own schedule), model drivers, and calculation traces that recompute each ratio. |
+| **What could happen next?** | Scenarios | Stress scenarios that re-score PDs and re-test covenants; copula Monte Carlo with supplier contagion; sensitivity of tail loss to every key assumption. |
+| **What should we do?** | Investigations, Decision cases | Findings with source records, open questions and tasks, then an evidence-verified memo and four-eyes approval, then a watchlist item. Exportable reports and a hash-chained audit log. |
+| **Is it worth it?** | Value realisation | What the platform measurably did (triage, turnaround, evidence coverage, adoption), kept separate from estimates under declared baselines. Losses avoided are not claimed. |
 
-The product thesis is in [docs/PRODUCT_THESIS.md](docs/PRODUCT_THESIS.md); the cited landscape review is in [docs/COMPETITIVE_RESEARCH.md](docs/COMPETITIVE_RESEARCH.md).
+The flagship workflow follows a synthetic case: a borrower whose 270m receivables-SPV loan appears in a financed fund's report but not in the borrower's own debt schedule. The bank's true exposure is twice its direct figure.
 
-**Primary user:** the early-warning / portfolio-monitoring analyst at a bank with both a direct corporate book and a fund-finance book. **Approver:** the senior credit officer.
-
-## The workflow: Signal → Exposure → Contagion → Evidence → Decision
-
-| Step | What Undercurrent does |
+| Intelligence feed | Exposure trace |
 |---|---|
-| **Resolve** | Links ~2,200 raw names from the loan system, 6 fund look-through reports, a collateral registry and vendor trade data to a legal-entity master (learned matcher; 100% auto-link precision and 96.5% recall out of sample on synthetic data; uncertain matches go to an analyst queue). |
-| **Aggregate** | Direct EAD + look-through EAD (back-leverage allocated to each fund's underlying borrowers) + connected groups (control and ≥50% revenue dependence), compared against 10% / 25% of Tier 1. Two large exposures in the demo are **visible only with look-through**. |
-| **Detect** | Point-in-time metrics panel; a calibrated **discrete-time hazard model** (PD term structure, test AUC 0.83); covenant headroom on credit-agreement *and* reported EBITDA; reporting-anomaly detection; and **debt-schedule reconciliation**, which finds claims seen in fund reports and lien filings but missing from the borrower's own debt schedule. |
-| **Prioritise** | A ranked queue: PD × loss impact × corroborating evidence, every signal linked to its source records. |
-| **Propagate** | DebtRank contagion over supplier dependencies; a two-factor copula Monte Carlo **with and without contagion**; back-leverage modelled as a tranche behind each fund's equity cushion; five stress scenarios plus a scenario designer. |
-| **Decide** | A case workspace: memo drafted deterministically or by an optional LLM, every claim typed and cited, **every figure verified** against evidence, submission gated on verification, approval by a *different* credit officer, Markdown/HTML export, hash-chained audit log. |
+| ![Intelligence feed](docs/screenshots/feed.jpg) | ![Exposure trace](docs/screenshots/trace.jpg) |
+| **Entities & relationships** | **Financial analysis** |
+| ![Relationships](docs/screenshots/relationships.jpg) | ![Financial analysis](docs/screenshots/analysis.jpg) |
+| **Investigation** | **Value realisation** |
+| ![Investigation](docs/screenshots/investigation.jpg) | ![Value realisation](docs/screenshots/value.jpg) |
 
-| Signals | Dossier |
-|---|---|
-| ![Signal queue](docs/screenshots/signals.jpg) | ![Obligor dossier](docs/screenshots/dossier.jpg) |
-| **Depth chart and contagion** | **Verified memo and approval** |
-| ![Depth chart](docs/screenshots/depth-chart.jpg) | ![Case memo](docs/screenshots/memo.jpg) |
-| **Stress testing** | **Model governance** |
-| ![Stress](docs/screenshots/stress.jpg) | ![Models](docs/screenshots/models.jpg) |
+## Install
 
-*Screenshots captured from the running application (built-in browser, 1440 × 900 viewport, scaled).*
+### Desktop (Windows)
+Download `Undercurrent-Setup-0.2.0-x64.exe` from the GitHub release (or build it, see below) and run it. The installer is per-user and needs no administrator rights. It installs the app with a bundled backend; no Python, Node.js or database is needed. The app opens with a demo dataset already loaded. User data lives in `%APPDATA%\Undercurrent` and survives upgrades and uninstalls. Builds are unsigned unless signed at build time: SmartScreen may ask you to confirm (*More info → Run anyway*).
 
-## Quick start
+### From source (any OS)
+Requirements: Python 3.11+ and Node.js 18+.
 
-**Requirements:** Python 3.11+; Node.js 18+ to build the web interface (or Docker only). No API keys, no external services.
-
-**Windows (PowerShell)**
 ```powershell
 .\install.ps1
 ```
 ```powershell
 .\run.ps1
 ```
+On macOS or Linux: `./install.sh && ./run.sh`. Open **http://127.0.0.1:8000** and choose a persona: *Rowan Ellery* (analyst), *Jun Okafor* (credit officer) or *Platform Admin*.
 
-**macOS / Linux**
-```bash
-./install.sh && ./run.sh
-```
+### Docker (PostgreSQL)
+`docker compose up --build`. Maintained in CI, but not executed in the development environment of this release.
 
-**Docker (PostgreSQL + app)**
-```bash
-docker compose up --build
-```
+## Five-minute demo
+Use **Guided demo** in the sidebar, or follow these steps:
+1. **Overview:** what changed this quarter and what deserves attention.
+2. **Varrow Motion Systems:** the direct position, PD and covenant headroom; figures are labelled with the package they came from.
+3. **Exposure trace:** direct 169.2m plus 180.6m through three fund positions equals 349.8m; connected group 13.8% of Tier 1.
+4. **Entities & relationships:** funds holding its debt, registry filings by other secured parties, its receivables SPV, each with source and verification status.
+5. **Evidence:** the SPV loan traced to the fund report and filing records.
+6. **Scenarios:** severe downturn plus contagion; how much the tail depends on correlation.
+7. **Investigate:** findings arrive with source records; add questions and tasks; export the report.
+8. **Decision case:** escalate and draft the memo; every figure is verified.
+9. **Approve as Jun Okafor** (four-eyes) and see the watchlist item; **Value realisation** shows what was measured.
 
-Open **http://127.0.0.1:8000** and choose a persona: *Rowan Ellery* (analyst) or *Jun Okafor* (credit officer). The install builds the dataset, ingests it and trains the models in about a minute. API documentation is at `/docs`.
+Reset any time in **Settings → Reset demo workflow**.
 
-### Five-minute walkthrough
-1. **Book**: note *Large exposures: 2 visible only with look-through* and the contagion add-on to ES 99%.
-2. **Signals**: the top obligor is *Varrow Motion Systems*. Use `j`/`k` to browse and `Enter` to open.
-3. **Dossier → Overview**: hidden-leverage signals; the reconciliation shows a $270m SPV loan absent from the debt schedule, and a factoring lien on receivables.
-4. **Dossier → Network → Run contagion**: suppliers in our book light up; fund cushions absorb the pool loss.
-5. **Open watchlist case → Draft memo**: 46 typed claims, all figures verified; submit.
-6. **Sign out → sign in as Jun Okafor → approve.** Four-eyes is enforced; the export carries the evidence appendix and audit hashes.
-7. **Stress → Severe global downturn → Run**, then **Models** to see how the PD model was validated and where it falls short.
+## Optional local AI (Ollama)
+Undercurrent works fully without AI. To add a local model: install [Ollama](https://ollama.com/download), run `ollama pull qwen3:1.7b` (or another model), then choose the model in **Settings → Local AI** and press *Test connection*. With a model connected:
 
-Keyboard: `Ctrl/⌘ K` command palette · `g` then `b s n t c d m` to switch sections · `Ctrl/⌘ J` copilot.
+* **Retrieval first.** The platform selects the evidence deterministically; the model writes cited claims; every figure is verified against the evidence it cites. Unsupported or mis-cited figures are flagged.
+* **Read-only.** The model cannot change data or decisions. Text from documents is treated as untrusted data, never as instructions.
+* **Local.** Only loopback addresses are accepted by default; data does not leave the machine.
 
-## Architecture
+On this release's test machine (CPU only, Ollama 0.40.16), `qwen3:1.7b` answered dossier questions in about 40–50 s with all claims verified. Larger models were slower. Details are in [CHANGELOG.md](CHANGELOG.md). No model weights are bundled.
 
-A modular monolith: FastAPI + SQLAlchemy (SQLite by default, PostgreSQL supported) serving a React/TypeScript app, with analytics in plain Python modules (pandas, scikit-learn, LightGBM, NetworkX, SciPy). Details and decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## How it is built
+A modular monolith: FastAPI + SQLAlchemy (SQLite by default, PostgreSQL supported) serving a React/TypeScript app, with analytics in Python (pandas, scikit-learn, LightGBM, NetworkX, SciPy), wrapped in Electron for the desktop. Read: [Architecture](docs/ARCHITECTURE.md) · [Data dictionary](docs/DATA_DICTIONARY.md) · [Model card](docs/MODEL_CARD.md) · [Value realisation](docs/VALUE_REALISATION.md) · [Decisions & limitations](docs/DECISIONS_AND_LIMITATIONS.md) · [Security](SECURITY.md) · [Release & build](docs/RELEASE.md) · [Design](docs/DESIGN.md) · [Product thesis](docs/PRODUCT_THESIS.md) · [Competitive research](docs/COMPETITIVE_RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Audit](docs/AUDIT.md).
 
-```
-raw sources ─▶ ingest (spread · validate · resolve entities) ─▶ canonical store (provenance on every row)
-           ─▶ analytics (metrics panel ─▶ hazard PD · anomaly · exposure · graph · Monte Carlo · stress ─▶ signals)
-           ─▶ AI layer (evidence packs ─▶ memo/copilot ─▶ verifier) ─▶ workflow (cases · four-eyes · audit) ─▶ API ─▶ UI
-```
+### Quantitative integrity, in brief
+* **No look-ahead from reporting lags.** Sources carry the date they were received, and models, signals and dossiers use only what had arrived by each decision date. Measured effect: champion test AUC 0.827 → **0.793** (PR-AUC 0.277 → 0.165).
+* **Honest comparison.** On the test window a regularised logistic regression (AUC 0.858) beats the pre-registered hazard champion. It is recorded for re-validation, not promoted on test results.
+* **Predictive value vs intelligence value** are reported separately. Network features add no measurable AUC (Δ −0.004, CI −0.020 to +0.010); their value is in exposure aggregation, contagion and reconciliation.
+* **Exposure reconciles:** every unit of back-leverage EAD is allocated exactly once (to an identified obligor or an explicit unallocated line), and this is tested.
 
-## Models and evaluation
-
-Temporal hold-out (train ≤2022Q4, calibrate 2023, **test 2024Q1–2025Q3**, outcomes to 2026Q3), with cluster-bootstrap CIs over obligors. Full report: [docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md).
-
-| Model (test period) | AUC | 95% CI | PR-AUC | Precision@20 |
-|---|---|---|---|---|
-| **Hazard GBM + network (champion)** | **0.832** | 0.73–0.91 | **0.259** | **23.6%** |
-| GBM, financial features only | 0.837 | 0.74–0.91 | 0.232 | 22.1% |
-| Logistic regression, all features | 0.816 | 0.74–0.88 | 0.201 | 17.9% |
-| Neural net (MLP) | 0.698 | 0.58–0.80 | 0.112 | 16.4% |
-| Ratio scorecard | 0.699 | 0.58–0.82 | 0.253 | 17.9% |
-| Bank internal grade / covenant-breach rule | 0.674 / 0.606 | | | |
-
-* **Lead time:** a 5% PD alert flags 73% of test-period defaults within the prior 8 quarters, against 17% for covenant breaches and 20% for the internal grade. The cost is alert volume: 20% of obligor-quarters (about 73 alerts a quarter), which is why the queue prioritises by impact and evidence.
-* **Honest ablation:** network features do **not** raise aggregate AUC (Δ −0.002, CI −0.025 to +0.019). Their value lies in exposure aggregation, contagion and the deterministic reconciliation.
-* **Reproducible:** the full bootstrap gives identical data hashes and metrics across runs and Python hash seeds.
-* **Real-data sanity check (optional):** `python scripts/benchmark_public.py` runs the same estimator family on the public UCI Polish bankruptcy dataset: LR AUC 0.907, GBM AUC 0.954 (5-fold CV).
-
-## AI, optional and verifiable
-
-| `AI_PROVIDER` | Behaviour |
-|---|---|
-| `none` (default) | Deterministic memo composer and intent-routed copilot; every output is labelled "Deterministic (no LLM)". |
-| `anthropic` | Claude via the official SDK (`ANTHROPIC_API_KEY`, default model `claude-opus-5-5`), structured JSON output, refusal fallback, read-only tool loop for the copilot. |
-| `openai` | Any OpenAI-compatible endpoint, including self-hosted models (`OPENAI_BASE_URL`, `OPENAI_MODEL`). |
-
-Whatever the provider, the **verifier** checks every number in a memo or answer against the evidence it cites; unsupported figures are flagged and block submission. The LLM has no write access.
-
-## Data
-
-Synthetic universe: 600 obligor groups, 2018Q1–2026Q3, nine raw feeds with realistic imperfections (name variants, unit slips, missing items, vendor estimates). The DGP, sources and ingestion rules are in [docs/DATA.md](docs/DATA.md). Regenerate with `python -m undercurrent bootstrap`.
-
-## Testing
-
+## Development and tests
 ```powershell
-cd backend; ..\.venv\Scripts\python -m pytest -q
+cd backend; ..\.venv\Scripts\python -m ruff check .; ..\.venv\Scripts\python -m pytest
 ```
 ```powershell
 cd frontend; npm run lint; npm run typecheck; npm test; npm run build
 ```
+Backend tests (87) bootstrap an isolated universe and cover ingestion, entity resolution (including that pending matches link nothing), recorded-time integrity, exposure accounting and reconciliation, calculation traces, models, contagion, scenarios, workflows (triage, investigations, four-eyes, watchlist), imports, value metrics, migrations, backups, the desktop token, security headers, and adversarial AI cases. Build the desktop installer with `scripts\build_desktop.ps1` (see [RELEASE.md](docs/RELEASE.md)). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Backend tests (48) bootstrap an isolated 300-group universe and cover spreading, validation, entity resolution, ratio arithmetic, **no-look-ahead**, hazard censoring, term-structure monotonicity, CCF and look-through maths, connected groups, DebtRank, Monte Carlo vs analytic EL, tranche absorption, stress monotonicity, the verifier (fabricated figures are caught), auth and roles, the four-eyes workflow, uploads, entity review, the audit chain (tampering is detected), security headers, and independence from Python's hash seed. Frontend tests (8) cover formatting, severity labels that never rely on colour alone, and charts with their table views. CI: [.github/workflows/ci.yml](.github/workflows/ci.yml).
-
-## Repository structure
-
+## Repository
 ```
 backend/undercurrent/   synth · ingest · entities · analytics · ai · services · api · cli · bootstrap
-backend/tests/          pytest suite
-frontend/src/           pages · components (charts, depth chart, book map, copilot) · lib
-docs/                   PRODUCT_THESIS · COMPETITIVE_RESEARCH · ROADMAP · MODEL_EVALUATION · ARCHITECTURE · DATA · DESIGN · SECURITY
-scripts/                benchmark_public.py
-install.ps1 · install.sh · run.ps1 · run.sh · Dockerfile · docker-compose.yml · .env.example
+backend/tests/          pytest suite (incl. adversarial AI tests)
+frontend/src/           workspaces (pages) · components (shell, tour, traces, charts, depth chart) · lib
+desktop/                Electron shell · PyInstaller spec · electron-builder config · icons
+brand/                  mark, wordmark (light/dark), raster icon
+docs/                   architecture · model card · data dictionary · value · decisions · release · design · research
+scripts/                build_desktop · build_seed · public benchmark
 ```
 
-## Limitations
-
-Synthetic data (see above); 30 defaulting groups in the test window, so confidence intervals are wide; trade dependencies are a single snapshot; contagion weights and correlations are assumptions; historical PDs in dossiers are re-scored in-sample; demo authentication has no passwords; no SSO, rate limiting or multi-tenancy; the Docker/PostgreSQL path was written but not executed in the development environment. See [docs/SECURITY.md](docs/SECURITY.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `Dataset not initialised` (HTTP 503) | `python -m undercurrent bootstrap` (or re-run the installer). |
-| UI says *Frontend not built* | Install Node.js 18+ and re-run the installer, or use `npm run dev` in `frontend/` (port 5173). |
-| Signed out after restarting the server | Set `UC_SECRET_KEY` in `.env` (the installer does this). |
-| Bootstrap fails with "file in use" on Windows | Stop the running server first; the bootstrap recreates the SQLite file. |
-| Port 8000 busy | `.\run.ps1 -Port 8010` / `./run.sh 8010`. |
-
 ## License
-
-[Apache License 2.0](LICENSE): permissive, with an explicit patent grant, which enterprise and financial-services adopters generally prefer over MIT.
+[Apache License 2.0](LICENSE): permissive, with an explicit patent grant.

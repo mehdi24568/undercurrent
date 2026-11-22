@@ -1,0 +1,55 @@
+# Building and releasing
+
+## Desktop installer (Windows)
+
+**Prerequisites (build machine only):** Python 3.11+ with the project environment (`.\install.ps1` creates `.venv`), and Node.js 20+ on `PATH`. End users need neither.
+
+```powershell
+.\scripts\build_desktop.ps1
+```
+
+The script:
+
+1. builds the web interface (`frontend/dist`);
+2. builds the first-run demo dataset (`scripts/build_seed.py` → `desktop/resources/seed.zip`): a clean, seeded, deterministic bootstrap with SQLite checkpointed and only the current model artifact;
+3. bundles the Python backend with PyInstaller (`desktop/backend/undercurrent-backend.spec` → `desktop/dist-backend/undercurrent-backend/`, a one-folder bundle);
+4. installs the desktop dependencies and renders the icons from `brand/mark.svg` (`desktop/scripts/icons.mjs`);
+5. runs electron-builder (`desktop/electron-builder.yml`) → **`desktop/release/Undercurrent-Setup-<version>-x64.exe`**.
+
+`-SkipSeed` and `-SkipBackend` reuse earlier outputs.
+
+### What the installer does
+* Per-user installation (no administrator rights), with a choice of folder. Default: `%LOCALAPPDATA%\Programs\Undercurrent`.
+* Start-menu and desktop shortcuts. The app launches at the end of setup.
+* User data is stored in `%APPDATA%\Undercurrent` (database, artifacts, backups, logs, `config.json`). It is **not** removed on uninstall, and it is kept across upgrades: installing a newer version over an older one keeps the data, and additive schema migrations run at start-up.
+* To reset intentionally: *Settings → Reset demo workflow* or *Rebuild dataset* in the app, or delete `%APPDATA%\Undercurrent` after uninstalling.
+
+### First launch
+The splash screen starts the bundled backend on a free loopback port. On the first run, the backend unpacks the bundled demo dataset (seconds). If the seed is missing, it builds the dataset itself, which takes one to two minutes. Logs: `%APPDATA%\Undercurrent\logs` (`desktop.log`, `backend.log`, `backend-console.log`).
+
+### Code signing
+Builds are **unsigned** unless a certificate is provided. To sign on Windows, set `CSC_LINK` (path or base64 of a `.pfx`) and `CSC_KEY_PASSWORD` before running electron-builder. Without signing, SmartScreen shows "Windows protected your PC"; users choose *More info → Run anyway*.
+
+## macOS and Linux
+
+```bash
+./scripts/build_desktop.sh
+```
+
+This produces a `.dmg` on macOS or an `AppImage` on Linux. The backend bundle is platform-specific, so build on the target OS (CI does this with an OS matrix). macOS distribution needs an Apple Developer ID certificate and notarisation: set `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. Unsigned macOS builds are blocked by Gatekeeper unless the user explicitly allows them. Neither platform was built or tested in this release's development environment.
+
+## Continuous integration and releases
+
+* `.github/workflows/ci.yml`, on every push and pull request: backend lint (ruff) and tests (pytest) on Ubuntu and Windows, dependency audit (advisory), frontend lint, type check, tests and build, desktop shell syntax check, and a Docker image build.
+* `.github/workflows/release.yml`, on tags `v*`: builds the desktop app on Windows, macOS and Linux runners, uploads the installers as workflow artifacts, and creates a **draft** GitHub Release with them attached. A maintainer reviews and publishes the draft. Nothing is published automatically.
+
+### Cutting a release
+1. Update the version in `desktop/package.json`, `backend/undercurrent/__init__.py` and `frontend/package.json`, and add a `CHANGELOG.md` entry.
+2. Run the full checks locally (`pytest`; `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` in `frontend/`).
+3. Commit, tag (`git tag -a v0.2.0 -m "Undercurrent 0.2.0"`) and push the tag. The release workflow builds the installers and drafts the release.
+4. Download and smoke-test the installers (install, launch, sign in, open the guided demo, quit, relaunch, uninstall), then publish the draft.
+
+## Reproducibility
+* The synthetic data, models and evaluation are deterministic for a given seed (`UC_SEED`); the model card states the data hash.
+* Python dependencies are pinned in `backend/requirements.lock`; npm dependencies by `package-lock.json` in `frontend/` and `desktop/`.
+* The seed archive records the seed, model version and analytics summary (`SEED.json`).

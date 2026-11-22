@@ -57,7 +57,9 @@ class ToolBox:
         s = self.state
         if name == "get_evidence":
             pack = build_evidence(s, int(args["group_id"]))
-            out = dict(items=[{k: e[k] for k in ("id", "kind", "label", "display", "period")} for e in pack["items"]], missing=pack["missing"])
+            ev = [e for e in pack["items"] if e["kind"] != "reference"][:40]  # bounded: keeps prompts small for local models
+            out = dict(items=[{k: (str(e[k])[:160] if k in ("label", "display") else e[k]) for k in ("id", "kind", "label", "display", "period")} for e in ev],
+                       missing=pack["missing"][:6])
         elif name == "get_exposure":
             prof = s.group_profile(int(args["group_id"]))
             out = dict(name=prof["card"]["name"], exposure=prof["exposure"], connected_group=prof["connected_group"], tier1_capital=s.book.tier1_capital)
@@ -217,9 +219,87 @@ def _deterministic_portfolio(state, question: str) -> dict:
                 verification=dict(numbers=0, unsupported=[], verified=True, note="composed directly from computed summary"), trace=[])
 
 
+GROUNDED_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "claims": {"type": "array", "items": {"type": "object", "properties": {
+            "text": {"type": "string"},
+            "type": {"type": "string", "enum": ["observed", "calculated", "model", "inference", "hypothesis", "missing"]},
+            "evidence": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "type", "evidence"]}},
+    },
+    "required": ["claims"],
+}
+INTENT_CATEGORIES = {
+    "exposure": {"exposure", "concentration"}, "network": {"network", "concentration"}, "contagion": {"network", "exposure"},
+    "hidden": {"hidden_leverage", "financials", "earnings_quality"}, "covenant": {"covenant", "liquidity", "credit"},
+    "compare": {"credit", "financials", "earnings_quality", "model"}, "missing": set(), "why": {"model", "credit", "hidden_leverage", "covenant"},
+}
+GROUNDED_SYSTEM = """You answer an analyst's question about one company using ONLY the evidence items provided (E1, E2, ...).
+Write 2-6 short claims. Each claim has a type (observed, calculated, model, inference, hypothesis, missing) and cites the evidence ids it uses.
+Copy numbers exactly as written in the evidence; never compute new numbers. If the evidence does not answer the question, say what is missing.
+The data is synthetic. You do not make credit decisions."""
+
+
+def _grounded(state, gid: int, question: str, provider) -> dict:
+    """Retrieval-first answering for local models: the platform selects evidence deterministically, the model only
+    writes cited claims, and every claim is verified. No tool calling is needed, which small models do unreliably."""
+    from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
+    from .verify import verify_claim
+    pack = build_evidence(state, gid)
+    intent = _intent(question)
+    cats = INTENT_CATEGORIES.get(intent, set())
+    items = [e for e in pack["items"] if e["kind"] != "reference" and (not cats or e["category"] in cats)]
+    if len(items) < 6:
+        items += [e for e in pack["items"] if e["kind"] != "reference" and e not in items][: 6 - len(items)]
+    items = items[:24]
+    clean, flagged = sanitise_items([{k: (str(e[k])[:160] if k in ("label", "display") else e[k]) for k in ("id", "kind", "label", "display", "period")} for e in items])
+    q, q_flag = sanitise(question, limit=600)
+    out, meta = provider.generate_json(GROUNDED_SYSTEM + "\n\n" + UNTRUSTED_RULES,
+                                       f"Company: {pack['context']['name']}. Question: {q}\n" + wrap(json.dumps(dict(evidence=clean, known_gaps=pack["missing"][:5]))),
+                                       GROUNDED_SCHEMA)
+    ev = {e["id"]: e for e in pack["items"]}
+    lines, used, statuses = [], [], []
+    for c in (out.get("claims") or [])[:8]:
+        claim = dict(text=str(c.get("text", ""))[:600], type=c.get("type"), evidence=[str(x) for x in (c.get("evidence") or [])][:8])
+        r = verify_claim(claim, ev)
+        statuses.append(r["status"])
+        used += [x for x in claim["evidence"] if x in ev]
+        mark = "" if r["status"] == "verified" else f" ⚠ {r['status']}"
+        lines.append(f"- *{claim['type']}* {claim['text']} [{', '.join(claim['evidence'])}]{mark}")
+    blocking = any(s in ("unsupported", "miscited", "uncited", "invalid_citation") for s in statuses)
+    answer = f"**{pack['context']['name']}** · local model answer ({intent})\n\n" + ("\n".join(lines) or "- The model returned no claims.")
+    res = dict(answer=answer, mode=f"llm:{meta.get('provider')}:{meta.get('model')}", intent=intent,
+               citations=[dict(id=i, label=ev[i]["label"], display=ev[i]["display"], kind=ev[i]["kind"]) for i in dict.fromkeys(used)],
+               verification=dict(numbers=len(statuses), unsupported=[s for s in statuses if s != "verified"], verified=bool(lines) and not blocking,
+                                 claim_statuses=statuses),
+               trace=[dict(tool="retrieval", input=dict(intent=intent, items=len(items)), error=None)],
+               generated_by=dict(kind="local_model", provider=meta.get("provider"), model=meta.get("model"), seconds=meta.get("seconds"), mode="retrieval-first"))
+    notes = []
+    if blocking:
+        notes.append("Some claims are not supported by the evidence they cite (marked ⚠).")
+    if flagged or q_flag:
+        notes.append("Instruction-like text was neutralised before reaching the model.")
+    if notes:
+        res["warning"] = " ".join(notes)
+    return res
+
+
 def answer(state, question: str, context: dict, provider=None) -> dict:
     question = question.strip()[:2000]
     gid = context.get("group_id")
+    if provider is not None and getattr(provider, "name", "") == "ollama":
+        try:
+            if gid:
+                return _grounded(state, gid, question, provider)
+            res = _deterministic_portfolio(state, question)
+            res["generated_by"] = dict(kind="deterministic", provider=None, model=None)
+            res["warning"] = "Portfolio-wide questions are answered deterministically; open a company for a local-model answer."
+            return res
+        except Exception as exc:  # noqa: BLE001 - degrade to deterministic mode
+            res = _deterministic_group(state, gid, question) if gid else _deterministic_portfolio(state, question)
+            res["warning"] = f"Local model failed ({type(exc).__name__}: {exc}); deterministic answer shown."
+            res["generated_by"] = dict(kind="deterministic", provider=None, model=None)
+            return res
     if provider is not None:
         tb = ToolBox(state)
         ctx_txt = f"Context: obligor group_id={gid} ({state.book.group_name(gid)})." if gid else "Context: whole portfolio."

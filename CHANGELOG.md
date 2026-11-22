@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.2.0] — 2026-11-22
+
+From a connected-credit application to a financial intelligence and decision platform. The connected-exposure workflow is preserved and strengthened; the same engine now serves investigations, financial analysis, relationships, scenarios and value measurement, in a desktop application.
+
+### Corrected (financial and quantitative integrity)
+- **Entity resolution:** matches sent to analyst review no longer link records until confirmed. Their exposure is shown as *unallocated look-through*.
+- **Information timing:** sources carry recorded time (package received dates, fund report dates, a knowledge date). Models, signals and dossiers use only information received by each decision date. Champion test AUC 0.827 → 0.793 and PR-AUC 0.277 → 0.165: the size of the previous look-ahead, now measured and disclosed.
+- **Look-through allocation** includes non-accrual positions, and reconciles exactly to back-leverage EAD (allocated + unallocated).
+- **Missing PDs** follow one declared rule, disclosed with count and EAD. Expected loss covers performing obligors; defaulted exposure is reported separately.
+- **Verification:** a factual claim whose figure matches only an uncited source is *mis-cited* and blocks submission.
+- Stress baseline and book now use the same simulation size.
+
+### Added
+- **Overview** (daily brief) and **Intelligence feed**: what changed, why it matters, observation dates, next steps, triage (useful, dismissed), and overdue packages.
+- **Signal catalogue:** rule, rationale, next step, uncertainty and basis for every signal.
+- **Investigations:** opened from signals or companies, with findings (claim-typed, with source records), open questions, notes, tasks, an exportable report, escalation to a decision case, and audit trail.
+- **Watchlist:** approved watchlist or workout decisions become monitoring items with review dates; manual additions; CSV import.
+- **Entities & relationships:** a relationship registry (type, source, validity, verification, confidence) and explained paths between parties.
+- **Financial analysis:** information basis, ratios against sector peers, covenant sensitivity (EBITDA decline to breach), debt structure and maturity, consistency checks, statements as received, and calculation traces that recompute each ratio from the package.
+- **Exposure trace and book reconciliation:** reproduce any headline exposure line by line.
+- **Portfolio history:** exposure, obligors, new and exited, EAD-weighted PD and concentration by quarter.
+- **Scenario sensitivity:** expected loss, VaR and ES across correlation, contagion strength, LGD add-on and PD multiplier.
+- **Value realisation:** measured, calculated, estimated and unmeasured metrics, with declared, editable baselines.
+- **Data:** CSV import (trade dependencies, watchlist) with row-level validation and rejection reports; a source and connector registry with freshness and terms.
+- **Model card additions:** look-ahead sensitivity, segment performance, data-quality stress and an assumption register.
+- **Local AI (optional) through Ollama:** detection, model discovery and capabilities, connection test, model selection, retrieval-first answers, investigation synthesis (suggestion only), local-only addresses, deterministic fallback, and generated-by labels.
+- **AI safety:** untrusted-text handling, refusal of tools that were not offered, and adversarial tests (fabricated figures, prompt injection, conflicting and stale evidence).
+- **Desktop application** (Electron): bundled backend (PyInstaller), first-run demo data, per-session token, loopback binding, health monitoring, crash recovery, graceful shutdown, logs, backups, staged restore, demo reset and rebuild, diagnostics, and a guided demonstration.
+- **Windows installer** (NSIS, per-user); macOS and Linux build configuration; CI and release workflows.
+- In-place additive schema migrations for upgrades.
+- Documentation: model card, data dictionary, value realisation, decisions and limitations, release guide, security policy and contribution guide.
+
+### Changed
+- New brand: mark, wordmark, palette (Deep Fjord, Deep Petrol, Mineral Teal, Sea Glass, Warm Ivory, Soft Stone, Slate, Muted Brass), validated chart colours, and dark theme. The black and orange treatment is retired.
+- Navigation: a grouped sidebar (Monitor, Analyse, Act, Govern) replaces the top navigation. v0.1 URLs redirect.
+
+### Local AI test results (this release, Windows, CPU inference, Ollama 0.40.16)
+| Test | qwen3:1.7b | qwen3:4b |
+|---|---|---|
+| Detection, model list, capabilities (completion, tools, thinking) | passed | passed (context 262,144) |
+| Structured-output connection test | passed, 8.7 s | passed, 15.3 s |
+| Dossier question, retrieval-first ("total exposure and how much through funds?") | 48.1 s, 8/8 claims verified | 74.6 s, 6/6 claims verified |
+| Dossier question, retrieval-first ("debt hidden from the debt schedule?") | 38.2 s, 5/5 claims verified | 62.9 s, 3/3 claims verified |
+| Investigation synthesis (suggestion) | 146 s, 7/8 claims verified, 1 flagged | exceeded 300 s before prompt trimming; deterministic fallback shown |
+| Tool-loop answering (earlier design) | answered without calling tools; flagged as unsupported | exceeded 300 s; deterministic fallback shown |
+
+Retrieval-first mode was added because of the tool-loop results. Observed weaknesses: small models sometimes label a calculated figure as "observed", or misdescribe a correctly cited number (for example "the fourth quarter" for "four quarters"). Verification checks figures and citations, not semantics.
+
+## [0.1.0] — 2026-11-21
+
+Initial demonstration build: synthetic universe, ingestion with spreading, validation and learned entity resolution, metrics panel, hazard PD model with challengers and temporal evaluation, exposure with fund look-through, connected groups, DebtRank contagion, copula Monte Carlo, stress testing, evidence-verified memos, four-eyes case workflow, hash-chained audit log, web interface, installers and Docker Compose.

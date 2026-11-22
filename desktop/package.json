@@ -1,0 +1,24 @@
+{
+  "name": "undercurrent-desktop",
+  "productName": "Undercurrent",
+  "version": "0.2.0",
+  "description": "Undercurrent: financial intelligence and decision platform (desktop shell).",
+  "author": "Undercurrent contributors",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icons": "node scripts/icons.mjs",
+    "check": "node --check main.js && node --check preload.js",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^3.0.2"
+  }
+}

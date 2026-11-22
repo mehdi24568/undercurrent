@@ -42,7 +42,7 @@ def fetch() -> Path:
         return CACHE
     print(f"Downloading {URL} …", file=sys.stderr)
     req = urllib.request.Request(URL, headers={"User-Agent": "undercurrent-benchmark/0.1"})
-    with urllib.request.urlopen(req, timeout=60) as r:  # fixed https URL
+    with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310 - fixed https URL
         data = r.read()
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         for name in z.namelist():

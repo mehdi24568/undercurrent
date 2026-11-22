@@ -1,0 +1,56 @@
+# electron-builder configuration: Windows first (NSIS, per-user), macOS (dmg) and Linux (AppImage) prepared.
+appId: com.undercurrent.desktop
+productName: Undercurrent
+copyright: Copyright © 2026 Undercurrent contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - main.js
+  - preload.js
+  - splash-preload.js
+  - splash.html
+  - splash.js
+  - build/icon.png
+  - package.json
+asar: true
+extraResources:
+  - from: dist-backend/undercurrent-backend
+    to: backend
+  - from: ../frontend/dist
+    to: frontend
+  - from: resources/seed.zip
+    to: seed.zip
+  - from: ../LICENSE
+    to: LICENSE.txt
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: Undercurrent-Setup-${version}-x64.${ext}
+  # Unsigned unless CSC_LINK / CSC_KEY_PASSWORD (a code-signing certificate) are provided at build time.
+nsis:
+  oneClick: false
+  perMachine: false            # per-user install, no administrator rights needed
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Undercurrent
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false   # user data (%APPDATA%\Undercurrent) survives uninstall and upgrades
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  license: ../LICENSE
+mac:
+  target: dmg
+  category: public.app-category.finance
+  icon: build/icon.png
+  hardenedRuntime: true
+  # Signing and notarisation need an Apple Developer ID certificate (CSC_LINK) and APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID.
+linux:
+  target: AppImage
+  category: Finance
+  icon: build/icons
+  artifactName: Undercurrent-${version}-x86_64.${ext}

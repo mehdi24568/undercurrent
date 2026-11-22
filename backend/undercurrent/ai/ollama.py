@@ -99,7 +99,7 @@ class OllamaClient:
                     parameter_size=(data.get("details") or {}).get("parameter_size"))
 
     def chat(self, model: str, messages: list[dict], fmt: dict | None = None, tools: list[dict] | None = None, think: bool = False,
-             num_ctx: int = 16384, temperature: float = 0.1, timeout: float | None = None) -> dict:
+             num_ctx: int = 8192, temperature: float = 0.1, timeout: float | None = None) -> dict:
         body: dict[str, Any] = dict(model=model, messages=messages, stream=False, options=dict(temperature=temperature, num_ctx=num_ctx))
         body["think"] = think
         if fmt is not None:

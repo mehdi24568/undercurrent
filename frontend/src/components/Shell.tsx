@@ -1,38 +1,44 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Monitor, Moon, Search, Sun } from "lucide-react";
+import {
+  Bot, Compass, Database, FileSearch, Gauge, Gavel, Layers, LayoutDashboard, Menu, Monitor, Moon, Network, Radar, Search, Settings, ShieldCheck,
+  Sun, TrendingUp, Waves,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type Meta } from "../api";
 import { useAuth } from "../auth";
-import { initials, money, pdPct, periodEnd } from "../lib/format";
+import { initials, money, pdPct, periodLabel } from "../lib/format";
 import { applyTheme, readStore, writeStore, type ThemePref } from "../lib/storage";
+import { Mark } from "./Brand";
 import { Copilot } from "./Copilot";
+import { Tour, startTour } from "./Tour";
 
-const NAV = [
-  { to: "/book", label: "Book", key: "b" },
-  { to: "/signals", label: "Signals", key: "s" },
-  { to: "/chart", label: "Chart", key: "n" },
-  { to: "/stress", label: "Stress", key: "t" },
-  { to: "/cases", label: "Cases", key: "c" },
-  { to: "/data", label: "Data", key: "d" },
-  { to: "/models", label: "Models", key: "m" },
+type NavItem = { to: string; label: string; key: string; icon: typeof Radar };
+const NAV: { group: string; items: NavItem[] }[] = [
+  { group: "Monitor", items: [
+    { to: "/overview", label: "Overview", key: "o", icon: LayoutDashboard },
+    { to: "/feed", label: "Intelligence feed", key: "f", icon: Radar },
+  ] },
+  { group: "Analyse", items: [
+    { to: "/portfolio", label: "Portfolios", key: "p", icon: Layers },
+    { to: "/entities", label: "Entities & relationships", key: "e", icon: Network },
+    { to: "/analysis", label: "Financial analysis", key: "a", icon: TrendingUp },
+    { to: "/scenarios", label: "Scenarios", key: "s", icon: Waves },
+  ] },
+  { group: "Act", items: [
+    { to: "/investigations", label: "Investigations", key: "i", icon: FileSearch },
+    { to: "/cases", label: "Decision cases", key: "c", icon: Gavel },
+  ] },
+  { group: "Govern", items: [
+    { to: "/models", label: "Evidence & models", key: "m", icon: ShieldCheck },
+    { to: "/data", label: "Data quality", key: "d", icon: Database },
+    { to: "/value", label: "Value realisation", key: "v", icon: Gauge },
+  ] },
 ];
-
-function Mark() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-      <g fill="none" stroke="var(--ink)" strokeWidth="1.7" strokeLinecap="round">
-        <path d="M4 11c4-3 8-3 12 0s8 3 12 0" />
-        <path d="M4 16.5c4-3 8-3 12 0s8 3 12 0" opacity=".65" />
-        <path d="M4 22c4-3 8-3 12 0s8 3 12 0" opacity=".35" />
-      </g>
-      <circle cx="22.6" cy="18" r="2.7" fill="var(--accent)" />
-    </svg>
-  );
-}
+const ALL_NAV = [...NAV.flatMap((g) => g.items), { to: "/settings", label: "Settings", key: ",", icon: Settings }];
 
 export function useMeta() {
-  return useQuery({ queryKey: ["meta"], queryFn: () => api.get<Meta>("/api/meta"), staleTime: 60_000 });
+  return useQuery({ queryKey: ["meta"], queryFn: () => api.get<Meta>("/api/meta"), staleTime: 30_000 });
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -41,12 +47,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [palette, setPalette] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [copilot, setCopilot] = useState(() => readStore("uc.copilot") === "1");
   const [theme, setTheme] = useState<ThemePref>(() => (readStore("uc.theme") as ThemePref) || "system");
   const pending = useRef<string | null>(null);
+  const feed = useQuery({ queryKey: ["feed"], queryFn: () => api.get("/api/feed"), staleTime: 60_000 });
 
   useEffect(() => { applyTheme(theme); writeStore("uc.theme", theme); }, [theme]);
   useEffect(() => { writeStore("uc.copilot", copilot ? "1" : "0"); }, [copilot]);
+  useEffect(() => { setMenu(false); }, [loc.pathname]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -56,7 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") { e.preventDefault(); setPalette(true); return; }
       if (pending.current === "g") {
-        const hit = NAV.find((n) => n.key === e.key.toLowerCase());
+        const hit = ALL_NAV.find((n) => n.key === e.key.toLowerCase());
         pending.current = null;
         if (hit) nav(hit.to);
         return;
@@ -69,30 +78,50 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const m = meta.data;
   const cycleTheme = () => setTheme((t) => (t === "system" ? "light" : t === "light" ? "dark" : "system"));
-  const groupCtx = useMemo(() => {
-    const mm = /^\/obligor\/(\d+)/.exec(loc.pathname);
-    return mm ? Number(mm[1]) : null;
-  }, [loc.pathname]);
-  const caseCtx = useMemo(() => {
-    const mm = /^\/cases\/(\d+)/.exec(loc.pathname);
-    return mm ? Number(mm[1]) : null;
-  }, [loc.pathname]);
+  const groupCtx = useMemo(() => { const mm = /^\/(?:obligor|analysis)\/(\d+)/.exec(loc.pathname); return mm ? Number(mm[1]) : null; }, [loc.pathname]);
+  const caseCtx = useMemo(() => { const mm = /^\/cases\/(\d+)/.exec(loc.pathname); return mm ? Number(mm[1]) : null; }, [loc.pathname]);
+  const unreviewed = feed.data?.summary?.unreviewed as number | undefined;
+  const aiLocal = m?.ai?.mode === "llm";
 
   return (
     <div className="shell">
       <a href="#main" className="sr-only">Skip to content</a>
+      <aside className={`sidebar${menu ? " open" : ""}`} aria-label="Primary">
+        <NavLink to="/overview" className="side-brand" aria-label="Undercurrent overview">
+          <Mark size={30} />
+          <span><span className="word">Undercurrent</span><span className="subtag">Financial intelligence</span></span>
+        </NavLink>
+        {NAV.map((g) => (
+          <div className="side-group" key={g.group}>
+            <span>{g.group}</span>
+            {g.items.map((n) => (
+              <NavLink key={n.to} to={n.to} className={({ isActive }) => `side-link${isActive ? " active" : ""}`} title={`${n.label} (g then ${n.key})`}>
+                <n.icon size={16} strokeWidth={1.8} aria-hidden="true" /><span className="lbl">{n.label}</span>
+                {n.to === "/feed" && unreviewed ? <span className="badge" aria-label={`${unreviewed} unreviewed`}>{unreviewed}</span> : null}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+        <div className="side-group">
+          <NavLink to="/settings" className={({ isActive }) => `side-link${isActive ? " active" : ""}`}><Settings size={16} strokeWidth={1.8} aria-hidden="true" /><span className="lbl">Settings</span></NavLink>
+          <button className="side-link" style={{ border: 0, background: "transparent", width: "100%", cursor: "pointer", textAlign: "left" }} onClick={() => { startTour(); nav("/overview"); }}>
+            <Compass size={16} strokeWidth={1.8} aria-hidden="true" /><span className="lbl">Guided demo</span>
+          </button>
+        </div>
+        <div className="side-foot">
+          {m && <>Reporting period <b>{periodLabel(m.as_of)}</b><br />Data received to <b>{m.knowledge_date}</b><br />v{m.version} · synthetic data</>}
+        </div>
+      </aside>
+      {menu && <div className="drawer-bg" onClick={() => setMenu(false)} aria-hidden="true" />}
       <header className="topbar">
-        <NavLink to="/book" className="brand" aria-label="Undercurrent home"><Mark /><span className="brand-word">Under<i>current</i></span></NavLink>
-        <nav className="nav" aria-label="Primary">
-          {NAV.map((n) => <NavLink key={n.to} to={n.to} title={`${n.label} (g then ${n.key})`} className={({ isActive }) => (isActive ? "active" : "")}>{n.label}<span className="k">g{n.key}</span></NavLink>)}
-        </nav>
+        <button className="iconbtn menubtn" onClick={() => setMenu((v) => !v)} aria-label="Open navigation"><Menu size={18} /></button>
+        <button className="searchbtn" onClick={() => setPalette(true)} aria-label="Search and commands"><Search size={14} /><span className="lbl">Company, fund, relationship, action…</span><kbd>Ctrl K</kbd></button>
         <div className="top-right">
-          <button className="searchbtn" onClick={() => setPalette(true)} aria-label="Search and commands"><Search size={14} /><span className="lbl">Obligor, fund, action…</span><kbd>Ctrl K</kbd></button>
-          {m && <span className="chip hide-sm" title={`Data as of quarter end; analytics ${m.analytics_stale ? "pending refresh" : "current"}`}>As of {periodEnd(m.as_of)}</span>}
+          {m && <span className="chip hide-sm" title={`Reporting period ${m.as_of}; information as received by ${m.knowledge_date}`}>As known {m.knowledge_date}</span>}
           {m?.synthetic && <span className="chip synthetic" title={m.notice}>Synthetic data</span>}
-          {m && <button className={`chip hide-sm hide-md ${m.ai.mode === "llm" ? "ai-on" : ""}`} onClick={() => setCopilot((c) => !c)} title={m.ai.note || `${m.ai.provider} · ${m.ai.model}`}>
-            <Bot size={12} />{m.ai.mode === "llm" ? m.ai.model : "AI: deterministic"}</button>}
-          <button className={`iconbtn ${copilot ? "on" : ""}`} onClick={() => setCopilot((c) => !c)} aria-label="Toggle copilot (Ctrl J)" title="Copilot (Ctrl J)"><Bot size={16} /></button>
+          {m && <button className={`chip hide-sm hide-md ${aiLocal ? "ai-on" : ""}`} onClick={() => nav("/settings")} title={m.ai.note || ""}>
+            <span className="dot" />{aiLocal ? `Local AI · ${m.ai.model}` : "AI off · deterministic"}</button>}
+          <button className={`iconbtn ${copilot ? "on" : ""}`} onClick={() => setCopilot((c) => !c)} aria-label="Toggle assistant (Ctrl J)" title="Assistant (Ctrl J)"><Bot size={16} /></button>
           <button className="iconbtn" onClick={cycleTheme} aria-label={`Theme: ${theme}`} title={`Theme: ${theme}`}>{theme === "dark" ? <Moon size={16} /> : theme === "light" ? <Sun size={16} /> : <Monitor size={16} />}</button>
           {user && (
             <div className="usermenu">
@@ -108,6 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {copilot && <Copilot groupId={groupCtx} caseId={caseCtx} onClose={() => setCopilot(false)} />}
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} toggleTheme={cycleTheme} toggleCopilot={() => setCopilot((c) => !c)} />}
+      <Tour showcase={m?.showcase_group_id ?? null} />
     </div>
   );
 }
@@ -119,26 +149,29 @@ function CommandPalette({ onClose, toggleTheme, toggleCopilot }: { onClose: () =
   const [i, setI] = useState(0);
   useEffect(() => { const t = setTimeout(() => setDeb(q), 140); return () => clearTimeout(t); }, [q]);
   const search = useQuery({ queryKey: ["search", deb], queryFn: () => api.get(`/api/search?q=${encodeURIComponent(deb)}`), enabled: deb.trim().length >= 2 });
+  const ents = useQuery({ queryKey: ["entsearch", deb], queryFn: () => api.get(`/api/entities?q=${encodeURIComponent(deb)}&limit=6`), enabled: deb.trim().length >= 2 });
   const items = useMemo(() => {
     const out: { group: string; label: string; sub?: string; run: () => void }[] = [];
     for (const r of (search.data?.results || []) as any[]) out.push({ group: "Obligors", label: r.name, sub: `${r.sector_name} · PD ${pdPct(r.pd_12m)} · exposure ${money(r.total_ead)}${r.kind === "legal_entity" ? ` · via ${r.match}` : ""}`, run: () => nav(`/obligor/${r.group_id}`) });
+    for (const r of ((ents.data?.results || []) as any[]).filter((x) => !x.group_id)) out.push({ group: "Funds, sponsors, lenders", label: r.name, sub: r.kind, run: () => nav(`/entities?node=${r.node}`) });
     const ql = q.toLowerCase();
-    for (const n of NAV) if (!ql || n.label.toLowerCase().includes(ql)) out.push({ group: "Go to", label: n.label, sub: `g ${n.key}`, run: () => nav(n.to) });
+    for (const n of ALL_NAV) if (!ql || n.label.toLowerCase().includes(ql)) out.push({ group: "Go to", label: n.label, sub: `g ${n.key}`, run: () => nav(n.to) });
     const actions = [
-      { label: "Toggle theme", run: toggleTheme }, { label: "Toggle copilot", run: toggleCopilot },
-      { label: "Run severe downturn scenario", run: () => nav("/stress?run=severe_global") }, { label: "Review entity matches", run: () => nav("/data?tab=resolution") },
-      { label: "Upload reporting package", run: () => nav("/data?tab=uploads") },
+      { label: "Start the guided demo", run: () => { startTour(); nav("/overview"); } },
+      { label: "Toggle theme", run: toggleTheme }, { label: "Toggle assistant", run: toggleCopilot },
+      { label: "Run severe downturn scenario", run: () => nav("/scenarios?run=severe_global") }, { label: "Review entity matches", run: () => nav("/data?tab=resolution") },
+      { label: "Import a CSV file", run: () => nav("/data?tab=imports") }, { label: "Open exposure reconciliation", run: () => nav("/portfolio?recon=1") },
     ];
     for (const a of actions) if (!ql || a.label.toLowerCase().includes(ql)) out.push({ group: "Actions", ...a });
     return out;
-  }, [search.data, q, nav, toggleTheme, toggleCopilot]);
+  }, [search.data, ents.data, q, nav, toggleTheme, toggleCopilot]);
   useEffect(() => setI(0), [deb]);
   const run = useCallback((k: number) => { const it = items[k]; if (it) { it.run(); onClose(); } }, [items, onClose]);
   let lastGroup = "";
   return (
     <div className="overlay" onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Command palette">
       <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input autoFocus placeholder="Search obligors and legal entities, or type a command…" value={q} onChange={(e) => setQ(e.target.value)}
+        <input autoFocus placeholder="Search companies, funds and legal entities, or type a command…" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") onClose();
             else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(items.length - 1, x + 1)); }

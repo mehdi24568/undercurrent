@@ -67,7 +67,11 @@ def me(user: CurrentUser = Depends(current_user)):
 @router.get("/meta")
 def meta(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep), settings: Settings = Depends(settings_dep)):
     info = state.info
+    g = state.book.groups
+    hits = g.index[g["name"] == "Varrow Motion Systems"]
+    showcase = int(hits[0]) if len(hits) else (state.queue[0]["group_id"] if state.queue else None)
     return dict(version=__version__, as_of=state.as_of, our_lender=info.get("our_lender"), synthetic=info.get("synthetic") == "true",
+                showcase_group_id=showcase,
                 tier1_capital=state.book.tier1_capital, model_version=state.model_version, analytics_at=info.get("analytics_at"),
                 analytics_stale=info.get("analytics_stale") == "true", seed=info.get("seed"), ai=resolve_ai(settings)[1],
                 knowledge_date=state.book.knowledge_date,

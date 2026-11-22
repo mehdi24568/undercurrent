@@ -30,3 +30,11 @@ artifacts/
 Thumbs.db
 .idea/
 .vscode/
+
+# Desktop build outputs
+desktop/node_modules/
+desktop/dist-backend/
+desktop/build-backend/
+desktop/release/
+desktop/resources/seed.zip
+

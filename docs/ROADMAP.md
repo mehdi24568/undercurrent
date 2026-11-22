@@ -1,41 +1,39 @@
 # Roadmap
 
-Undercurrent grows outward from one workflow, **Signal → Exposure → Contagion → Evidence → Decision**. Each stage below is gated on evidence from the previous one, not on feature count.
+Undercurrent grows outward from one engine (entities, recorded time, relationships, calculations, signals, evidence, workflow) and from one flagship workflow: **Signal → Exposure → Contagion → Evidence → Decision**. Each stage is gated on evidence from the previous one, not on feature count.
 
-## v0.1 — Demonstrable core (this repository)
-- Synthetic, coherent lender universe (companies, sponsors, funds, lenders, facilities, collateral, quarterly financials 2018Q1–2026Q3) with clearly labelled provenance.
-- Multi-source raw records → validation → entity resolution (learned matcher + review queue) → canonical store.
-- Ratios, covenant tests and headroom; direct, look-through and connected-group exposure; concentrations (HHI).
-- Discrete-time hazard PD model (PD term structure), baselines, calibration, temporal hold-out evaluation, network-feature ablation; anomaly detection; hidden-leverage reconciliation.
-- Exposure and dependency graph, Basel-LEX-style connected groups, DebtRank contagion, correlated-default Monte Carlo with and without contagion, stress scenarios.
-- Case workspace: memo drafting by LLM (Anthropic or OpenAI-compatible, both optional) or a deterministic composer; claim typing; numeric verification; four-eyes approval; audit log; Markdown/HTML export.
-- Reporting-package upload (CSV/XLSX) with line-item mapping and analyst confirmation.
-- Optional SEC EDGAR XBRL connector (public companies), optional public bankruptcy benchmark.
+## v0.1 — Demonstrable core (delivered)
+Synthetic lender universe; ingestion, validation and learned entity resolution; ratios and covenants; direct, look-through and connected-group exposure; hazard PD model with temporal evaluation; anomaly detection; hidden-leverage reconciliation; DebtRank contagion; copula Monte Carlo; stress scenarios; evidence-verified memos; four-eyes cases; audit log.
 
-## v0.2 — Pilot readiness (≈ 8 weeks)
-- **Ingestion adapters** for real formats: loan-system extracts, borrowing-base templates from 3–5 common fund formats, lien-search exports.
-- **Unstructured extraction**: compliance certificates and financial statements from PDF via LLM with field-level provenance (page and bounding box) and a mandatory review step.
-- **Credit-agreement covenant definitions**: per-facility EBITDA definitions, add-back caps, equity-cure tracking.
-- **PD prior blending** with consensus PDs (e.g. Credit Benchmark) where licensed.
-- Alembic migrations, PostgreSQL as default, SSO (OIDC), row-level data isolation per business unit.
+## v0.2 — Financial intelligence platform (this release)
+- Correctness: identity confirmation before linking, recorded time and a knowledge frame, exact look-through reconciliation, consistent PD handling, stricter verification.
+- Workspaces: daily brief, intelligence feed with triage, investigations, watchlist, relationship registry and paths, financial analysis with traces and peers, scenario sensitivity, value realisation, CSV import, source and connector registry.
+- Optional local AI through Ollama (retrieval-first, verified, read-only), with adversarial tests.
+- Windows desktop installer (Electron + bundled backend), backups, restore, demo reset, diagnostics; new brand and design system; CI and release workflows.
 
-## v0.3 — Learning from the client (pilot weeks 1–12)
-- Re-estimate the hazard model on the client's watchlist and default history; recalibrate; independent model validation pack.
-- Measure lead time and precision@k against the bank's real watchlist decisions; tune the priority score to analyst capacity.
-- Feedback loop: analyst dispositions on alerts and ER merges become training labels.
-- Contagion weights learned from observed co-deterioration rather than assumed.
+## v0.3 — Pilot readiness (≈ 8 weeks)
+- **Ingestion adapters** for real formats: loan-system extracts, borrowing-base templates from 3–5 common fund formats, lien-search exports; data contracts and freshness alerts per source.
+- **Document extraction**: compliance certificates and financial statements from PDF, with field-level provenance (page and bounding box) and a mandatory review step (optional local AI).
+- **Credit-agreement definitions**: per-facility EBITDA definitions, add-back caps, equity-cure tracking.
+- **Connectors**: SEC EDGAR company facts (public filers); licensed market and news feeds behind the existing connector registry.
+- Alembic migrations, PostgreSQL by default for teams, SSO (OIDC), row-level entitlements; signed installers and an update channel.
+
+## v0.4 — Learning from a pilot (weeks 1–12)
+- Re-estimate and recalibrate on the client's watchlist and default history; independent model validation; resolve the champion–challenger question on a fresh window.
+- Measure lead time, precision@k and alert usefulness against real decisions; tune the priority score to analyst capacity.
+- Turn analyst dispositions on alerts and entity matches into training labels.
+- Measure value against a documented pre-pilot baseline (time per workflow, discrepancies found).
 
 ## v1.0 — Product
-- Continuous monitoring with event ingestion (news, filings, lien filings) and alert SLAs.
-- Large-exposure monitoring pack (connected groups, thresholds, breach workflow) aligned with the bank's regulatory reporting definitions.
-- Cross-lender mark-dispersion signal for publicly disclosed BDC holdings (EDGAR schedules of investments).
-- Scenario library aligned with supervisory exercises (e.g. BoE SWES-style narratives), with an audit trail for scenario assumptions.
-- Deployment: Helm chart, SOC 2 controls, dependency SBOM.
+- Continuous monitoring from licensed event feeds (filings, liens, news) with source attribution and alert SLAs.
+- Large-exposure monitoring pack aligned with the bank's regulatory definitions.
+- Workspaces for adjacent users on the same engine: investment due diligence (target, sponsor and lender graph), counterparty assessment, and fund-finance portfolio monitoring.
+- Deployment: server edition (Helm), SOC 2 controls, SBOM, WORM audit storage.
 
 ## Explicitly not on the roadmap
-Automated credit decisions, trading, AML/sanctions screening, consumer credit.
+Automated credit or investment decisions, trading, regulated AML or sanctions screening, consumer credit.
 
-## Research backlog (do only if evidence justifies)
+## Research backlog (only if evidence justifies it)
 - Graph neural networks for contagion weights: only with real multi-lender panels large enough to validate out of sample.
-- Sequence models over reporting histories: v0.1 evaluation shows no gain over gradient boosting on this data size (see MODEL_EVALUATION.md).
+- Sequence models over reporting histories: no gain over gradient boosting at this data size (see MODEL_CARD.md).
 - Bayesian hierarchical PDs for sparse sectors.

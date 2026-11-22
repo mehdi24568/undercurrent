@@ -161,7 +161,7 @@ def feed(user: CurrentUser = Depends(current_user), state: AppState = Depends(st
     by_group: dict[int, list[dict]] = defaultdict(list)
     for x in state.signals_asof:
         rv = reviews.get((x["group_id"], x["code"], x["period"]))
-        by_group[x["group_id"]].append(dict(code=x["code"], family=x["family"], severity=x["severity"], title=x["title"], detail=x["detail"],
+        by_group[x["group_id"]].append(dict(code=x["code"], period=x["period"], family=x["family"], severity=x["severity"], title=x["title"], detail=x["detail"],
                                             observed_at=x.get("observed_at"), first_seen=x.get("first_seen"),
                                             change="new" if (x["group_id"], x["code"]) not in prev_codes else "continuing",
                                             review=rv, why=CATALOG.get(x["code"], {}).get("why"), next=CATALOG.get(x["code"], {}).get("next"),

@@ -3,18 +3,21 @@ import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { Mark, POSITIONING } from "../components/Brand";
 import { initials } from "../lib/format";
 
-function Contours() {
-  const lines = Array.from({ length: 14 }, (_, i) => i);
+// Currents running beneath a surface line, from near the surface to depth: the brand idea, drawn large and quiet.
+function Currents() {
+  const lines = Array.from({ length: 10 }, (_, i) => i);
   return (
-    <svg viewBox="0 0 600 600" style={{ position: "absolute", right: -260, top: -170, width: 760, opacity: 0.5 }} aria-hidden="true">
+    <svg viewBox="0 0 600 600" style={{ position: "absolute", right: -160, bottom: -230, width: 680, opacity: 0.9 }} aria-hidden="true">
+      <path d="M60 120 H560" stroke="#f3f1e9" strokeOpacity=".22" strokeWidth="2" />
       {lines.map((i) => (
-        <path key={i} fill="none" stroke="#ece8df" strokeOpacity={0.08 + i * 0.012} strokeWidth={1}
-          d={`M${40 + i * 6},${300 - i * 4} C ${140 + i * 10},${120 - i * 8} ${360 - i * 6},${90 + i * 4} ${470 - i * 8},${230 + i * 3} S ${400 - i * 5},${520 - i * 9} ${220 + i * 4},${470 - i * 7} S ${40 + i * 6},${400 - i * 4} ${40 + i * 6},${300 - i * 4}`} />
+        <path key={i} fill="none" stroke="#a9c9be" strokeOpacity={0.05 + i * 0.02} strokeWidth={1.2}
+          d={`M60 ${180 + i * 18} C 260 ${180 + i * 18}, 300 ${360 + i * 20}, 540 ${360 + i * 20}`} />
       ))}
-      <circle cx="388" cy="296" r="7" fill="#ef6a42" />
-      <circle cx="388" cy="296" r="22" fill="none" stroke="#ef6a42" strokeOpacity=".5" />
+      <circle cx="60" cy="342" r="6" fill="#3b8580" />
+      <circle cx="540" cy="540" r="7" fill="#a99468" /><circle cx="540" cy="540" r="20" fill="none" stroke="#a99468" strokeOpacity=".4" />
     </svg>
   );
 }
@@ -35,22 +38,24 @@ export function Login() {
   return (
     <div className="login">
       <section className="login-art">
-        <Contours />
-        <div style={{ position: "relative" }}>
-          <div className="eyebrow" style={{ color: "#8a867c" }}><span className="dot" />Connected-exposure early warning</div>
+        <Currents />
+        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12 }}>
+          <Mark size={40} reverse />
+          <div><div style={{ font: "600 22px/1 var(--font-serif)" }}>Undercurrent</div>
+            <div className="eyebrow" style={{ color: "#a9c9be", marginTop: 6 }}>Financial intelligence &amp; decision platform</div></div>
         </div>
         <div style={{ position: "relative" }}>
-          <h1>See what your book <i>owes</i> beneath the surface.</h1>
-          <p className="mt16">Undercurrent resolves every borrower across loan systems, fund look-through reports and collateral registries, then shows what a failure would actually cost you, and why, with every number traced to a source.</p>
+          <h1>See what connects. <i>Understand what changes.</i> Act with evidence.</h1>
+          <p className="mt16">Undercurrent links fragmented financial records (loan systems, fund reports, registries, statements) into one picture of positions and relationships, surfaces what changed, traces every figure to its source and carries the work through investigation to a reviewed decision.</p>
         </div>
-        <div className="footer-note" style={{ position: "relative", color: "#8a867c" }}>Demonstration build · synthetic dataset · all organisations fictional</div>
+        <div className="footer-note" style={{ position: "relative", color: "#8fa5a6" }}>Demonstration build · synthetic dataset · all organisations fictional · decision support only</div>
       </section>
       <section className="login-form">
         <div className="eyebrow">Sign in</div>
-        <h2 className="page-title" style={{ marginBottom: 16 }}>Halvane Bank <em>· credit portfolio</em></h2>
+        <h2 className="page-title" style={{ marginBottom: 16 }}>Halvane Bank <em>· portfolio intelligence</em></h2>
         {demo ? (
           <>
-            <p className="lede small" style={{ marginBottom: 16 }}>Demo mode: choose a persona. Roles are enforced server-side. Analysts draft; credit officers approve (four-eyes).</p>
+            <p className="lede small" style={{ marginBottom: 16 }}>Demo mode: choose a persona. Roles are enforced on the server: analysts investigate and draft, credit officers approve (four-eyes), administrators manage settings.</p>
             {(users.data?.users || []).map((u: any) => (
               <button key={u.username} className="persona" onClick={() => go(u.username)} disabled={!!busy}>
                 <span className="avatar">{initials(u.display_name)}</span>
@@ -66,8 +71,9 @@ export function Login() {
             <button className="btn primary" disabled={!username || !password || !!busy}>Sign in</button>
           </form>
         )}
-        {users.isError && <div className="errorbox mt16">API unreachable. Is the server running? (<span className="mono">run.ps1</span> / <span className="mono">run.sh</span>)</div>}
+        {users.isError && <div className="errorbox mt16">The local service is not reachable yet. If you started it yourself, check that it is running.</div>}
         {err && <div className="errorbox mt16">{err}</div>}
+        <p className="footer-note" style={{ marginTop: 24 }}>{POSITIONING}</p>
       </section>
     </div>
   );

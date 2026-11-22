@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "undercurrent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Connected-exposure early warning for credit portfolios (demonstration build on synthetic data)."
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -48,6 +48,10 @@ ignore = ["E501", "S101", "S311", "B008", "S608", "SIM108"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "B"]
+"**/tests/*" = ["S", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["undercurrent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

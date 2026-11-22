@@ -1,0 +1,2 @@
+# One lint configuration for the whole repository (backend, scripts, desktop backend entry point).
+extend = "backend/pyproject.toml"
