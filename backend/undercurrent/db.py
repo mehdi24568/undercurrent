@@ -1,0 +1,496 @@
+"""Database engine, session factory and ORM models (SQLAlchemy 2.0).
+
+SQLite is the zero-configuration default; PostgreSQL works by setting DATABASE_URL
+(see docker-compose.yml). The schema is created with ``create_all`` and versioned
+through the ``schema_info`` table (Alembic migrations are on the roadmap).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+)
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+
+from .config import get_settings
+
+SCHEMA_VERSION = 1
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# ----------------------------------------------------------------- reference & provenance
+class SchemaInfo(Base):
+    __tablename__ = "schema_info"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class SourceDocument(Base):
+    __tablename__ = "source_document"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(48), index=True)
+    path: Mapped[str] = mapped_column(String(400))
+    sha256: Mapped[str] = mapped_column(String(64))
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ObligorGroup(Base):
+    __tablename__ = "obligor_group"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    top_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id", use_alter=True, name="fk_group_top_entity"), nullable=True)
+    sector: Mapped[str] = mapped_column(String(64), default="Unclassified", index=True)
+    country: Mapped[str] = mapped_column(String(8), default="")
+    sponsor_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id", use_alter=True, name="fk_group_sponsor"), nullable=True)
+    bank_direct: Mapped[bool] = mapped_column(Boolean, default=False)
+    lookthrough: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(24), default="performing")
+    default_period: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    obligor_ids: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Entity(Base):
+    __tablename__ = "entity"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ref: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    legal_form: Mapped[str] = mapped_column(String(32), default="")
+    kind: Mapped[str] = mapped_column(String(24), index=True)
+    country: Mapped[str] = mapped_column(String(8), default="")
+    city: Mapped[str] = mapped_column(String(64), default="")
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    ownership_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    is_ours: Mapped[bool] = mapped_column(Boolean, default=False)
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class Alias(Base):
+    """A raw name as recorded by some source, and how it was resolved."""
+
+    __tablename__ = "alias"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(48), index=True)
+    raw_name: Mapped[str] = mapped_column(String(300), index=True)
+    country: Mapped[str] = mapped_column(String(8), default="")
+    entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True, index=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(24), default="model")
+    status: Mapped[str] = mapped_column(String(16), default="auto", index=True)
+    candidates: Mapped[list] = mapped_column(JSON, default=list)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ----------------------------------------------------------------- exposures
+class Facility(Base):
+    __tablename__ = "facility"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    facility_ref: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    lender_entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    borrower_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    borrower_alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    fund_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    facility_type: Mapped[str] = mapped_column(String(48))
+    seniority: Mapped[str] = mapped_column(String(8))
+    collateral: Mapped[str] = mapped_column(String(200))
+    is_ours: Mapped[bool] = mapped_column(Boolean, default=True)
+    rate_type: Mapped[str] = mapped_column(String(16))
+    spread_bps: Mapped[float] = mapped_column(Float)
+    maturity: Mapped[str] = mapped_column(String(16))
+    covenants: Mapped[dict] = mapped_column(JSON, default=dict)
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class FacilityBalance(Base):
+    __tablename__ = "facility_balance"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    facility_id: Mapped[int] = mapped_column(ForeignKey("facility.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    commitment: Mapped[float] = mapped_column(Float)
+    drawn: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16))
+    internal_grade: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lgd_realised: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class Holding(Base):
+    """A position in a fund look-through (borrowing-base / investor) report."""
+
+    __tablename__ = "holding"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fund_entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"), index=True)
+    borrower_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True, index=True)
+    alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    instrument: Mapped[str] = mapped_column(String(64))
+    par: Mapped[float] = mapped_column(Float)
+    fair_value: Mapped[float] = mapped_column(Float)
+    mark: Mapped[float] = mapped_column(Float)
+    pik: Mapped[bool] = mapped_column(Boolean, default=False)
+    non_accrual: Mapped[bool] = mapped_column(Boolean, default=False)
+    ltm_ebitda: Mapped[float | None] = mapped_column(Float, nullable=True)
+    net_leverage: Mapped[float | None] = mapped_column(Float, nullable=True)
+    interest_cover: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class CollateralClaim(Base):
+    __tablename__ = "collateral_claim"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    filing_no: Mapped[str] = mapped_column(String(32), index=True)
+    debtor_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    debtor_alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    secured_party_raw: Mapped[str] = mapped_column(String(200))
+    secured_party_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    collateral: Mapped[str] = mapped_column(String(200))
+    filed_date: Mapped[str] = mapped_column(String(16))
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class TradeLink(Base):
+    __tablename__ = "trade_link"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    supplier_group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    customer_group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    supplier_alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    customer_alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    share: Mapped[float] = mapped_column(Float)
+    confidence: Mapped[str] = mapped_column(String(16))
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class DebtScheduleLine(Base):
+    __tablename__ = "debt_schedule_line"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    instrument: Mapped[str] = mapped_column(String(64))
+    lender_or_agent: Mapped[str] = mapped_column(String(200))
+    borrower_entity: Mapped[str] = mapped_column(String(200))
+    outstanding: Mapped[float] = mapped_column(Float)
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+# ----------------------------------------------------------------- financials & events
+FIN_ITEMS = [
+    "revenue", "cogs", "gross_profit", "opex", "ebitda", "ebitda_addbacks", "adjusted_ebitda", "d_and_a", "ebit",
+    "interest_cash", "interest_pik", "tax", "net_income", "cash", "receivables", "inventory", "payables", "ppe",
+    "intangibles", "total_assets", "total_debt", "other_liabilities", "equity", "capex", "operating_cash_flow",
+]
+
+
+class FinancialStatement(Base):
+    __tablename__ = "financial_statement"
+    __table_args__ = (Index("ix_fs_group_period", "group_id", "period", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"))
+    entity_id: Mapped[int | None] = mapped_column(ForeignKey("entity.id"), nullable=True)
+    period: Mapped[str] = mapped_column(String(8))
+    period_end: Mapped[str] = mapped_column(String(10))
+    values: Mapped[dict] = mapped_column(JSON)
+    unit_reported: Mapped[str] = mapped_column(String(12), default="USD m")
+    mapping: Mapped[dict] = mapped_column(JSON, default=dict)
+    quality_status: Mapped[str] = mapped_column(String(16), default="ok")
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+    upload_id: Mapped[int | None] = mapped_column(ForeignKey("upload.id"), nullable=True)
+
+
+class DataIssue(Base):
+    __tablename__ = "data_issue"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    period: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    severity: Mapped[str] = mapped_column(String(12))
+    issue_type: Mapped[str] = mapped_column(String(48), index=True)
+    item: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    detail: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CreditEvent(Base):
+    __tablename__ = "credit_event"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True, index=True)
+    alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    event_date: Mapped[str] = mapped_column(String(10))
+    event_type: Mapped[str] = mapped_column(String(32), index=True)
+    description: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(48))
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
+
+
+class Macro(Base):
+    __tablename__ = "macro"
+    period: Mapped[str] = mapped_column(String(8), primary_key=True)
+    period_end: Mapped[str] = mapped_column(String(10))
+    base_rate: Mapped[float] = mapped_column(Float)
+    gdp_yoy: Mapped[float] = mapped_column(Float)
+    hy_spread_bp: Mapped[float] = mapped_column(Float)
+
+
+# ----------------------------------------------------------------- analytics outputs
+class MetricRow(Base):
+    __tablename__ = "metric_row"
+    __table_args__ = (Index("ix_metric_group_period", "group_id", "period", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"))
+    period: Mapped[str] = mapped_column(String(8))
+    values: Mapped[dict] = mapped_column(JSON)
+
+
+class Score(Base):
+    __tablename__ = "score"
+    __table_args__ = (Index("ix_score_group_period", "group_id", "period", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"))
+    period: Mapped[str] = mapped_column(String(8))
+    model_version: Mapped[str] = mapped_column(String(64))
+    pd_12m: Mapped[float] = mapped_column(Float)
+    pd_term: Mapped[list] = mapped_column(JSON)
+    drivers: Mapped[list] = mapped_column(JSON, default=list)
+    anomaly_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    anomaly_drivers: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Signal(Base):
+    __tablename__ = "signal"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    code: Mapped[str] = mapped_column(String(40), index=True)
+    family: Mapped[str] = mapped_column(String(24))
+    severity: Mapped[str] = mapped_column(String(12), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str] = mapped_column(Text)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class ModelRun(Base):
+    __tablename__ = "model_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16), default="challenger")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    artifact: Mapped[str] = mapped_column(String(400), default="")
+    data_hash: Mapped[str] = mapped_column(String(64), default="")
+
+
+# ----------------------------------------------------------------- workflow
+class User(Base):
+    __tablename__ = "app_user"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(24))  # analyst | credit_officer | admin | viewer
+    title: Mapped[str] = mapped_column(String(120), default="")
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Case(Base):
+    __tablename__ = "credit_case"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("obligor_group.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)
+    priority: Mapped[str] = mapped_column(String(12), default="high")
+    period: Mapped[str] = mapped_column(String(8))
+    created_by: Mapped[str] = mapped_column(String(64))
+    assigned_to: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    recommendation: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    decision: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    decision_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Memo(Base):
+    __tablename__ = "memo"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("credit_case.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    content: Mapped[dict] = mapped_column(JSON)
+    generator: Mapped[str] = mapped_column(String(120))
+    verification: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    object_type: Mapped[str] = mapped_column(String(32))
+    object_id: Mapped[str] = mapped_column(String(64))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class Scenario(Base):
+    __tablename__ = "scenario"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(48), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    params: Mapped[dict] = mapped_column(JSON)
+    builtin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str] = mapped_column(String(64), default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ScenarioRun(Base):
+    __tablename__ = "scenario_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scenario_id: Mapped[int] = mapped_column(ForeignKey("scenario.id"), index=True)
+    run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    run_by: Mapped[str] = mapped_column(String(64))
+    results: Mapped[dict] = mapped_column(JSON)
+
+
+class Upload(Base):
+    __tablename__ = "upload"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    filename: Mapped[str] = mapped_column(String(200))
+    sha256: Mapped[str] = mapped_column(String(64))
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("obligor_group.id"), nullable=True)
+    period: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="preview")
+    mapping: Mapped[list] = mapped_column(JSON, default=list)
+    issues: Mapped[list] = mapped_column(JSON, default=list)
+    values: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ----------------------------------------------------------------- engine / sessions
+_engine: Engine | None = None
+_SessionLocal: sessionmaker[Session] | None = None
+
+
+def get_engine() -> Engine:
+    global _engine, _SessionLocal
+    if _engine is None:
+        settings = get_settings()
+        url = settings.resolved_database_url
+        kwargs: dict = {"future": True}
+        if url.startswith("sqlite"):
+            settings.data_dir.mkdir(parents=True, exist_ok=True)
+            kwargs["connect_args"] = {"check_same_thread": False}
+        _engine = create_engine(url, **kwargs)
+        if url.startswith("sqlite"):
+            @event.listens_for(_engine, "connect")
+            def _sqlite_pragmas(dbapi_conn, _record):  # pragma: no cover - trivial
+                cur = dbapi_conn.cursor()
+                cur.execute("PRAGMA journal_mode=WAL")
+                cur.execute("PRAGMA foreign_keys=ON")
+                cur.close()
+        _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
+    return _engine
+
+
+def reset_engine() -> None:
+    global _engine, _SessionLocal
+    if _engine is not None:
+        _engine.dispose()
+    _engine, _SessionLocal = None, None
+
+
+def init_db(drop: bool = False) -> None:
+    settings = get_settings()
+    url = settings.resolved_database_url
+    if drop and url.startswith("sqlite:///"):
+        # a rebuild of the local demo database: recreate the file (circular FKs make DROP awkward in SQLite)
+        reset_engine()
+        path = url.replace("sqlite:///", "", 1)
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(path + suffix)
+            if p.exists():
+                p.unlink()
+        drop = False
+    engine = get_engine()
+    if drop:
+        Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    with session_scope() as s:
+        s.merge(SchemaInfo(key="schema_version", value=str(SCHEMA_VERSION)))
+
+
+def sync_sequences(session: Session) -> None:
+    """After bulk inserts with explicit ids, move PostgreSQL serial sequences past the max id."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    from sqlalchemy import text
+    for table in Base.metadata.sorted_tables:
+        if "id" in table.c and isinstance(table.c.id.type, Integer):
+            session.execute(text(f"SELECT setval(pg_get_serial_sequence('{table.name}', 'id'), "
+                                 f"COALESCE((SELECT MAX(id) FROM {table.name}), 0) + 1, false)"))
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    get_engine()
+    assert _SessionLocal is not None
+    session = _SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI dependency."""
+    get_engine()
+    assert _SessionLocal is not None
+    session = _SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

@@ -1,0 +1,219 @@
+"""Contextual copilot: answers questions about the selected obligor, case or portfolio.
+
+With an LLM configured, the model works through platform tools (read-only queries over the
+analytics state) and must cite tool outputs; every number in the answer is checked against
+those outputs. Without an LLM, a deterministic intent router composes the answer from the
+evidence pack. Either way the response states which mode produced it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from .evidence import build_evidence
+from .verify import verify_answer_numbers
+
+SYSTEM = """You are the analyst copilot inside Undercurrent, a credit-risk workspace for a bank's portfolio team.
+Answer the user's question using ONLY data returned by the tools. Call tools as needed (get_evidence is the richest source for one obligor).
+Rules: cite the evidence IDs or tool names you used in square brackets, e.g. [E4] or [get_exposure]; copy numbers exactly as the tools return or display them, never invent or recompute figures;
+label inferences and hypotheses explicitly; say what information is missing; you do not make credit decisions. The dataset is synthetic: never present it as real companies. Answer in at most 180 words."""
+
+
+def _obj(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+TOOLS = [
+    dict(name="get_evidence", description="Typed evidence pack (IDs E1..En) for one obligor group: financials, ratios, covenants, exposure, model PD and drivers, reconciliation, network, events, missing info.",
+         input_schema=_obj({"group_id": {"type": "integer"}}, ["group_id"])),
+    dict(name="get_exposure", description="Our direct, look-through and connected-group exposure for one obligor group.",
+         input_schema=_obj({"group_id": {"type": "integer"}}, ["group_id"])),
+    dict(name="get_network", description="Key customers, suppliers in our book and connected-group membership of an obligor group.",
+         input_schema=_obj({"group_id": {"type": "integer"}}, ["group_id"])),
+    dict(name="simulate_default", description="DebtRank contagion if an obligor group is impaired with the given severity (0-1).",
+         input_schema=_obj({"group_id": {"type": "integer"}, "severity": {"type": "number"}}, ["group_id", "severity"])),
+    dict(name="get_portfolio_summary", description="Book totals, concentrations, large exposures and the top of the priority queue.",
+         input_schema=_obj({}, [])),
+    dict(name="search_obligors", description="Find obligor groups by (partial) name.",
+         input_schema=_obj({"query": {"type": "string"}}, ["query"])),
+]
+
+
+class ToolBox:
+    def __init__(self, state):
+        self.state = state
+        self.outputs: list = []
+
+    def __call__(self, name: str, args: dict):
+        s = self.state
+        if name == "get_evidence":
+            pack = build_evidence(s, int(args["group_id"]))
+            out = dict(items=[{k: e[k] for k in ("id", "kind", "label", "display", "period")} for e in pack["items"]], missing=pack["missing"])
+        elif name == "get_exposure":
+            prof = s.group_profile(int(args["group_id"]))
+            out = dict(name=prof["card"]["name"], exposure=prof["exposure"], connected_group=prof["connected_group"], tier1_capital=s.book.tier1_capital)
+        elif name == "get_network":
+            prof = s.group_profile(int(args["group_id"]))
+            out = dict(customers=[{k: c[k] for k in ("name", "share", "pd_12m", "status", "total_ead")} for c in prof["customers"]],
+                       suppliers=[{k: c[k] for k in ("name", "share", "pd_12m", "total_ead")} for c in prof["suppliers"]],
+                       connected_group=prof["connected_group"])
+        elif name == "simulate_default":
+            r = s.contagion([int(args["group_id"])], float(min(max(args.get("severity", 1.0), 0.0), 1.0)), 0.6)
+            out = {k: r[k] for k in ("affected_count", "affected_in_book", "contagion_exposure_at_stress", "direct_loss_estimate", "funds", "note")}
+            out["top_affected"] = [{k: a[k] for k in ("name", "stress", "total_ead", "exposure_at_stress", "via_name")} for a in r["affected"][:8]]
+        elif name == "get_portfolio_summary":
+            out = dict(summary=s.summary, top_sectors=s.concentrations["sector"][:5], top_sponsors=s.concentrations["sponsor"][:5],
+                       large_exposures=[{k: g[k] for k in ("name", "total_ead", "pct_tier1", "direct_pct_tier1", "hidden_by_direct_view")} for g in s.cgroups if g["pct_tier1"] >= 0.10],
+                       top_queue=[dict(s.group_card(q["group_id"]), priority=q["priority"]) for q in s.queue[:8]])
+        elif name == "search_obligors":
+            out = [{k: r[k] for k in ("group_id", "name", "sector_name", "total_ead", "pd_12m")} for r in s.search(str(args["query"]), 6)]
+        else:
+            raise ValueError(f"unknown tool {name}")
+        self.outputs.append(out)
+        return out
+
+
+def _flatten_numbers(obj, out: list) -> None:
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _flatten_numbers(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _flatten_numbers(v, out)
+    elif isinstance(obj, bool):
+        return
+    elif isinstance(obj, (int, float)):
+        out.append(dict(value=float(obj), unit="", display=str(obj)))
+        out.append(dict(value=float(obj), unit="%", display=""))
+    elif isinstance(obj, str):
+        out.append(dict(value=None, unit="text", display=obj))
+
+
+# ---------------------------------------------------------------- deterministic mode
+INTENTS = [
+    ("contagion", r"\b(what if|default|contagion|simulat|knock[- ]on|spill)"),
+    ("network", r"\b(connected|depend|supplier|customer|network|who else|related|interconnect)"),
+    ("exposure", r"\b(exposure|how much|look[- ]?through|lend|ead|tier 1|large exposure)"),
+    ("hidden", r"\b(hidden|off[- ]balance|schedule|lien|filing|registry|pledg|spv|factoring|reconcil)"),
+    ("covenant", r"\b(covenant|headroom|breach|waiver|liquidity|revolver)"),
+    ("compare", r"\b(compare|change|year ago|trend|last year|versus|vs\.?|deteriorat)"),
+    ("missing", r"\b(missing|gap|unknown|don't know|need to know)"),
+    ("why", r"\b(why|flag|signal|alert|risk|concern|explain|driver)"),
+]
+
+
+def _intent(q: str) -> str:
+    ql = q.lower()
+    for name, rx in INTENTS:
+        if re.search(rx, ql):
+            return name
+    return "why"
+
+
+def _deterministic_group(state, gid: int, question: str) -> dict:
+    pack = build_evidence(state, gid)
+    items = {e["id"]: e for e in pack["items"]}
+    ids = pack["ids"]
+    used: list[str] = []
+
+    def line(text: str, *keys: str) -> str | None:
+        cites = [ids[k] for k in keys if k in ids]
+        if not cites:
+            return None
+        used.extend(cites)
+        return f"- {text} [{', '.join(cites)}]"
+
+    def d(k: str) -> str:
+        return items[ids[k]]["display"] if k in ids else "n/a"
+
+    intent = _intent(question)
+    name = pack["context"]["name"]
+    out: list[str | None] = []
+    if intent == "exposure":
+        out += [line(f"Total exposure {d('total_ead')}: direct {d('direct_ead')}, look-through {d('lt_ead')}.", "total_ead", "direct_ead", "lt_ead"),
+                line(f"Look-through multiplies the direct figure by {d('multiple')}.", "multiple"),
+                line(f"Connected group: {d('cg_total')}, {d('cg_pct')} of Tier 1 (direct-only view {d('cg_direct_pct')}).", "cg_total", "cg_pct", "cg_direct_pct")]
+        for e in [e for e in pack["items"] if e["label"].startswith("Look-through via ")][:4]:
+            used.append(e["id"])
+            out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
+    elif intent in ("network", "contagion"):
+        out += [line(f"{d('suppliers_n')} of our borrowers supply this group; our exposure to them is {d('suppliers_ead')}.", "suppliers_n", "suppliers_ead"),
+                line(f"If it defaulted, DebtRank stresses {d('dr_count')} other borrowers in our book; contagion exposure-at-stress {d('dr_eas')}.", "dr_count", "dr_eas")]
+        for a in pack["context"]["contagion"]["affected"][:4]:
+            out.append(f"- Stressed: {a['name']} (stress index {a['stress']:.2f}) [simulate_default]")
+        for e in [e for e in pack["items"] if e["label"].startswith(("Supplier ", "Key customer "))][:4]:
+            used.append(e["id"])
+            out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
+    elif intent == "hidden":
+        out.append(line(f"Debt schedule total {d('sched')}.", "sched"))
+        for e in [e for e in pack["items"] if e["label"].startswith(("Position not in debt schedule", "Registry filing by"))][:6]:
+            used.append(e["id"])
+            out.append(f"- {e['label']}{': ' + e['display'] if e['unit'] != 'text' else ''} [{e['id']}]")
+        out.append(line(f"Unreported claims equal {d('unreported_ratio')} of scheduled debt.", "unreported_ratio"))
+        out.append(line(f"Unexplained cash movement {d('bridge')} of revenue.", "bridge"))
+        if len(out) > 1:
+            out.append("- *Hypotheses*: undisclosed receivables financing; permitted true-sale facility omitted from the schedule; or an entity-linkage error. Verify with the intercreditor agreement and a receivables field exam.")
+    elif intent == "covenant":
+        out += [line(f"Headroom {d('headroom')} against max leverage {d('cov_max')}.", "headroom", "cov_max"),
+                line(f"Without add-backs, leverage headroom would be {d('headroom_rep')}.", "headroom_rep"),
+                line(f"Revolver utilisation {d('rcf')}; cash covers {d('cash_icr')} quarterly interest.", "rcf", "cash_icr")]
+    elif intent == "compare":
+        out += [line(f"12-month PD {d('pd')} vs {d('pd_prev')} a year ago.", "pd", "pd_prev"),
+                line(f"Leverage {d('lev')} vs {d('lev_prev')}.", "lev", "lev_prev"),
+                line(f"Reported EBITDA {d('ebitda')} vs {d('ebitda_prev')}.", "ebitda", "ebitda_prev"),
+                line(f"Add-back share {d('addback')} vs {d('addback_prev')}.", "addback", "addback_prev"),
+                line(f"DSO {d('dso')} vs {d('dso_prev')}.", "dso", "dso_prev")]
+    elif intent == "missing":
+        out += [f"- {m['item']}: {m['why']}" for m in pack["missing"]]
+    else:
+        out.append(line(f"12-month PD {d('pd')} (year ago {d('pd_prev')}).", "pd", "pd_prev"))
+        out.append(line(f"Drivers: {d('drivers')}.", "drivers"))
+        for sg in pack["context"]["signals"][:6]:
+            out.append(f"- Signal ({sg['severity']}): {sg['title']} [signals]")
+    lines = [x for x in out if x]
+    if not lines:
+        lines = ["- No evidence in the pack addresses this question directly. Try asking about exposure, covenants, hidden leverage, network or changes."]
+    answer = f"**{name}** · deterministic answer ({intent})\n\n" + "\n".join(lines)
+    ver = verify_answer_numbers(answer, pack["items"] + [dict(value=a["stress"], unit="", display=f"{a['stress']:.2f}") for a in pack["context"]["contagion"]["affected"]])
+    return dict(answer=answer, mode="deterministic", intent=intent, citations=[dict(id=i, label=items[i]["label"], display=items[i]["display"], kind=items[i]["kind"])
+                                                                            for i in dict.fromkeys(used)], verification=ver, trace=[])
+
+
+def _deterministic_portfolio(state, question: str) -> dict:
+    s = state.summary
+    lines = [f"- Total exposure {s['total_ead']:,.1f}m across {s['obligors']} obligor groups: direct {s['direct_ead']:,.1f}m, look-through {s['lt_ead']:,.1f}m [get_portfolio_summary]",
+             f"- {s['overlap_obligors']} obligors are exposed both directly and through financed funds [get_portfolio_summary]",
+             f"- 12-month expected loss {s['expected_loss_12m']:,.1f}m; exposure-weighted PD {s['ewpd'] * 100:.2f}% [get_portfolio_summary]"]
+    for g in [g for g in state.cgroups if g["pct_tier1"] >= 0.10][:5]:
+        lines.append(f"- Large exposure: {g['name']} at {g['pct_tier1'] * 100:.1f}% of Tier 1" + (" (only visible with look-through)" if g["hidden_by_direct_view"] else "") + " [get_portfolio_summary]")
+    for q in state.queue[:5]:
+        c = state.group_card(q["group_id"])
+        lines.append(f"- Priority {q['rank']}: {c['name']} (PD {c['pd_12m'] * 100:.1f}%, exposure {c['total_ead']:,.1f}m) [get_portfolio_summary]" if c["pd_12m"] is not None else f"- Priority {q['rank']}: {c['name']} [get_portfolio_summary]")
+    answer = "**Portfolio** · deterministic answer\n\n" + "\n".join(lines)
+    return dict(answer=answer, mode="deterministic", intent="portfolio", citations=[dict(id="get_portfolio_summary", label="Portfolio summary", display="", kind="calculated")],
+                verification=dict(numbers=0, unsupported=[], verified=True, note="composed directly from computed summary"), trace=[])
+
+
+def answer(state, question: str, context: dict, provider=None) -> dict:
+    question = question.strip()[:2000]
+    gid = context.get("group_id")
+    if provider is not None:
+        tb = ToolBox(state)
+        ctx_txt = f"Context: obligor group_id={gid} ({state.book.group_name(gid)})." if gid else "Context: whole portfolio."
+        if context.get("case_id"):
+            ctx_txt += f" Open case #{context['case_id']}."
+        try:
+            text, trace, meta = provider.tool_chat(SYSTEM, f"{ctx_txt}\nAs-of date: {state.as_of}.\nQuestion: {question}", TOOLS, tb)
+            sources: list = []
+            for o in tb.outputs:
+                _flatten_numbers(o, sources)
+            ver = verify_answer_numbers(text, sources)
+            return dict(answer=text, mode=f"llm:{meta.get('provider')}:{meta.get('model')}", intent=None,
+                        citations=[dict(id=t["tool"], label=t["tool"], display=json.dumps(t.get("input")), kind="tool") for t in trace],
+                        verification=ver, trace=[dict(tool=t["tool"], input=t.get("input"), error=t.get("error")) for t in trace])
+        except Exception as exc:  # noqa: BLE001 - degrade to deterministic mode
+            res = _deterministic_group(state, gid, question) if gid else _deterministic_portfolio(state, question)
+            res["warning"] = f"AI provider failed ({type(exc).__name__}: {exc}); deterministic answer shown."
+            return res
+    return _deterministic_group(state, gid, question) if gid else _deterministic_portfolio(state, question)
