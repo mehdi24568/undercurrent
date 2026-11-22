@@ -8,7 +8,15 @@ from __future__ import annotations
 
 PERIODS: list[str] = [f"{y}Q{q}" for y in range(2018, 2027) for q in (1, 2, 3, 4)][:35]
 T = len(PERIODS)
-AS_OF = PERIODS[-1]  # 2026Q3 — statements for the quarter ending 30 Sep 2026
+AS_OF = PERIODS[-1]  # 2026Q3 — the latest reporting period (quarter ending 30 Sep 2026)
+# The knowledge date: what the bank has *received* by this date is in the raw extracts. Borrower packages
+# and fund reports arrive weeks after quarter end, so a few 2026Q3 packages are still outstanding.
+KNOWLEDGE_DATE = "2026-11-20"
+
+
+def add_days(iso_date: str, days: int) -> str:
+    from datetime import date, timedelta
+    return (date.fromisoformat(iso_date) + timedelta(days=int(days))).isoformat()
 
 # fmt: off
 BASE_RATE = [1.6, 1.9, 2.1, 2.4, 2.4, 2.4, 1.9, 1.6, 1.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1,

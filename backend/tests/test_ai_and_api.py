@@ -21,7 +21,9 @@ def test_verifier_accepts_supported_and_rejects_fabricated_numbers():
     ev = {"E1": dict(id="E1", value=0.288, unit="%", display="28.8%"), "E2": dict(id="E2", value=169.2155, unit="USD m", display="169.2m")}
     assert verify_claim(dict(text="PD is 28.8% on 169.2m.", type="model", evidence=["E1", "E2"]), ev)["status"] == "verified"
     assert verify_claim(dict(text="PD is 31.0%.", type="model", evidence=["E1"]), ev)["status"] == "unsupported"
-    assert verify_claim(dict(text="Exposure 169.2m.", type="calculated", evidence=["E1"]), ev)["status"] == "warning"
+    # v0.2: a factual claim whose figure belongs to an uncited item is mis-cited and blocks (v0.1 only warned)
+    assert verify_claim(dict(text="Exposure 169.2m.", type="calculated", evidence=["E1"]), ev)["status"] == "miscited"
+    assert verify_claim(dict(text="Exposure may be nearer 169.2m.", type="inference", evidence=["E1"]), ev)["status"] == "warning"
     assert verify_claim(dict(text="Exposure 169.2m.", type="observed", evidence=[]), ev)["status"] == "uncited"
     assert verify_claim(dict(text="Exposure 169.2m.", type="observed", evidence=["E99"]), ev)["status"] == "invalid_citation"
     assert verify_claim(dict(text="The sponsor may inject equity.", type="hypothesis", evidence=[]), ev)["status"] == "verified"

@@ -2,7 +2,13 @@
 
 SQLite is the zero-configuration default; PostgreSQL works by setting DATABASE_URL
 (see docker-compose.yml). The schema is created with ``create_all`` and versioned
-through the ``schema_info`` table (Alembic migrations are on the roadmap).
+through the ``schema_info`` table; ``migrate()`` applies additive changes to an existing
+database in place, so user work survives an upgrade (see docs/ARCHITECTURE.md).
+
+Time is bitemporal where it matters: ``period`` / ``period_end`` are *effective* time
+(what the figure describes); ``received_date`` / ``report_date`` / ``filed_date`` are
+*recorded* time (when the bank had it). The ``knowledge_date`` in ``schema_info`` is the
+cut-off of the current extract.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 
 from .config import get_settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def utcnow() -> datetime:
@@ -162,6 +168,7 @@ class Holding(Base):
     ltm_ebitda: Mapped[float | None] = mapped_column(Float, nullable=True)
     net_leverage: Mapped[float | None] = mapped_column(Float, nullable=True)
     interest_cover: Mapped[float | None] = mapped_column(Float, nullable=True)
+    report_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # recorded time: when the fund report arrived
     source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
 
 
@@ -188,6 +195,7 @@ class TradeLink(Base):
     customer_alias_id: Mapped[int | None] = mapped_column(ForeignKey("alias.id"), nullable=True)
     share: Mapped[float] = mapped_column(Float)
     confidence: Mapped[str] = mapped_column(String(16))
+    as_of: Mapped[str | None] = mapped_column(String(10), nullable=True)  # vendor snapshot date (validity)
     source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
 
 
@@ -200,6 +208,7 @@ class DebtScheduleLine(Base):
     lender_or_agent: Mapped[str] = mapped_column(String(200))
     borrower_entity: Mapped[str] = mapped_column(String(200))
     outstanding: Mapped[float] = mapped_column(Float)
+    received_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
     source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
 
 
@@ -223,6 +232,7 @@ class FinancialStatement(Base):
     unit_reported: Mapped[str] = mapped_column(String(12), default="USD m")
     mapping: Mapped[dict] = mapped_column(JSON, default=dict)
     quality_status: Mapped[str] = mapped_column(String(16), default="ok")
+    received_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # recorded time
     source_document_id: Mapped[int | None] = mapped_column(ForeignKey("source_document.id"), nullable=True)
     upload_id: Mapped[int | None] = mapped_column(ForeignKey("upload.id"), nullable=True)
 
@@ -299,6 +309,8 @@ class Signal(Base):
     detail: Mapped[str] = mapped_column(Text)
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
     evidence: Mapped[list] = mapped_column(JSON, default=list)
+    observed_at: Mapped[str | None] = mapped_column(String(10), nullable=True)  # when the evidence was available to the bank
+    first_seen: Mapped[str | None] = mapped_column(String(8), nullable=True)  # first period of the current uninterrupted run
 
 
 class ModelRun(Base):
@@ -341,8 +353,11 @@ class Case(Base):
     decision: Mapped[str | None] = mapped_column(String(48), nullable=True)
     decision_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence_snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    investigation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Memo(Base):
@@ -406,6 +421,119 @@ class Upload(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# ----------------------------------------------------------------- intelligence workflow
+class SignalReview(Base):
+    """Analyst triage of a signal. Keyed by (group, code, period) because signals are regenerated on re-analysis."""
+
+    __tablename__ = "signal_review"
+    __table_args__ = (Index("ix_sigrev_key", "group_id", "code", "period", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(Integer, index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    period: Mapped[str] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(16), default="acknowledged")  # acknowledged | investigating | dismissed
+    usefulness: Mapped[str | None] = mapped_column(String(16), nullable=True)  # useful | not_useful
+    note: Mapped[str] = mapped_column(Text, default="")
+    investigation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reviewed_by: Mapped[str] = mapped_column(String(64))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Investigation(Base):
+    __tablename__ = "investigation"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    subject_type: Mapped[str] = mapped_column(String(24))  # group | fund | portfolio | relationship
+    subject_id: Mapped[str] = mapped_column(String(64))
+    subject_label: Mapped[str] = mapped_column(String(200))
+    purpose: Mapped[str] = mapped_column(String(32), default="monitoring")  # monitoring | due_diligence | counterparty | portfolio_review
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open | in_review | closed
+    priority: Mapped[str] = mapped_column(String(12), default="high")
+    owner: Mapped[str] = mapped_column(String(64))
+    origin: Mapped[dict] = mapped_column(JSON, default=dict)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Finding(Base):
+    """A finding, open question or note inside an investigation; evidence refs point at source records."""
+
+    __tablename__ = "finding"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[int] = mapped_column(ForeignKey("investigation.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # finding | question | note
+    title: Mapped[str] = mapped_column(String(240))
+    body: Mapped[str] = mapped_column(Text, default="")
+    claim_type: Mapped[str] = mapped_column(String(16), default="observed")  # observed | calculated | model | inference | hypothesis
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | supported | refuted | answered | closed
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Task(Base):
+    __tablename__ = "task"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[int | None] = mapped_column(ForeignKey("investigation.id"), nullable=True, index=True)
+    case_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(240))
+    assignee: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    due: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="open")  # open | done
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WatchItem(Base):
+    """Monitoring list: obligors under closer review, usually after an approved case."""
+
+    __tablename__ = "watch_item"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(Integer, index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(24), default="manual")  # manual | case | investigation
+    source_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    review_by: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="active")  # active | closed
+    added_by: Mapped[str] = mapped_column(String(64))
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ValueAssumption(Base):
+    """Declared baselines used by value-realisation estimates (never measured values)."""
+
+    __tablename__ = "value_assumption"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(24))
+    label: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(32), default="illustrative default")  # illustrative default | organisation baseline
+    updated_by: Mapped[str] = mapped_column(String(64), default="system")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppSetting(Base):
+    """Runtime settings editable in the app (e.g. local AI provider and model). No secrets are stored here."""
+
+    __tablename__ = "app_setting"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(64), default="system")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# Tables holding user work (kept across re-analysis and upgrades; cleared by a demo reset).
+WORK_TABLES = ["finding", "task", "signal_review", "watch_item", "memo", "credit_case", "investigation", "upload"]
+
+
 # ----------------------------------------------------------------- engine / sessions
 _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
@@ -446,17 +574,63 @@ def init_db(drop: bool = False) -> None:
         # a rebuild of the local demo database: recreate the file (circular FKs make DROP awkward in SQLite)
         reset_engine()
         path = url.replace("sqlite:///", "", 1)
-        for suffix in ("", "-wal", "-shm"):
-            p = Path(path + suffix)
-            if p.exists():
-                p.unlink()
-        drop = False
+        try:
+            for suffix in ("", "-wal", "-shm"):
+                p = Path(path + suffix)
+                if p.exists():
+                    p.unlink()
+            drop = False
+        except PermissionError:
+            # Windows: another handle still has the file open. Drop the tables in place instead.
+            _drop_sqlite_tables()
+            drop = False
     engine = get_engine()
     if drop:
         Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    applied = migrate(engine)
     with session_scope() as s:
         s.merge(SchemaInfo(key="schema_version", value=str(SCHEMA_VERSION)))
+        if applied:
+            s.merge(SchemaInfo(key="last_migration", value=f"{utcnow().isoformat()}: {', '.join(applied)}"))
+
+
+def _drop_sqlite_tables() -> None:
+    from sqlalchemy import inspect, text
+    engine = get_engine()
+    names = inspect(engine).get_table_names()
+    with engine.begin() as conn:
+        conn.execute(text("PRAGMA foreign_keys=OFF"))
+        for n in names:
+            conn.execute(text(f'DROP TABLE IF EXISTS "{n}"'))
+        conn.execute(text("PRAGMA foreign_keys=ON"))
+
+
+def migrate(engine: Engine) -> list[str]:
+    """Additive, in-place schema migration for databases created by an earlier version.
+
+    New tables are created by ``create_all``; this adds columns that later versions introduced
+    (all nullable), so an upgrade never requires dropping user work. Destructive changes are not
+    supported here by design: they would need an explicit, reviewed migration.
+    """
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    existing = set(insp.get_table_names())
+    applied: list[str] = []
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing:
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                if not col.nullable:
+                    raise RuntimeError(f"Cannot add NOT NULL column {table.name}.{col.name} in place")
+                ddl = col.type.compile(dialect=engine.dialect)
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {ddl}'))
+                applied.append(f"{table.name}.{col.name}")
+    return applied
 
 
 def sync_sequences(session: Session) -> None:

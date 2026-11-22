@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .. import db
 from ..ai import copilot
 from ..ai.memo import ACTIONS
-from ..ai.providers import get_provider
+from ..ai.runtime import resolve as resolve_ai
 from ..analytics import stress
 from ..analytics.portfolio import simulate
 from ..config import Settings
@@ -91,9 +91,9 @@ class DraftIn(BaseModel):
 def draft(case_id: int, body: DraftIn, user: CurrentUser = Depends(require("write_case")), state: AppState = Depends(state_dep),
           s: Session = Depends(session_dep), settings: Settings = Depends(settings_dep)):
     c = _get_case(s, case_id)
-    provider = get_provider(settings) if body.mode != "deterministic" else None
+    provider = resolve_ai(settings)[0] if body.mode != "deterministic" else None
     if body.mode == "llm" and provider is None:
-        raise HTTPException(400, "No AI provider is configured; use deterministic mode")
+        raise HTTPException(400, "No AI model is available; use deterministic mode or connect a local model in Settings")
     try:
         cs.draft_memo(s, state, c, user.username, provider=provider, mode=body.mode)
         s.commit()
@@ -208,7 +208,7 @@ def ask(body: AskIn, user: CurrentUser = Depends(current_user), state: AppState 
         s: Session = Depends(session_dep)):
     if body.group_id is not None and body.group_id not in state.book.groups.index:
         raise HTTPException(404, "Unknown obligor group")
-    res = copilot.answer(state, body.question, dict(group_id=body.group_id, case_id=body.case_id), provider=get_provider(settings))
+    res = copilot.answer(state, body.question, dict(group_id=body.group_id, case_id=body.case_id), provider=resolve_ai(settings)[0])
     record(s, user.username, "copilot.ask", "group" if body.group_id else "portfolio", body.group_id or "-",
            dict(question=body.question[:300], mode=res["mode"], verified=res["verification"].get("verified")))
     s.commit()

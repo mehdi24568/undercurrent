@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import threading
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -70,8 +71,15 @@ class AppState:
         if digest != info.get("panel_sha256"):
             raise NotReady("Panel artifact checksum mismatch; re-run analytics.")
         self.panel: pd.DataFrame = pd.read_pickle(panel_path)  # noqa: S301 - integrity verified above (own artifact)
+        eff_path = s.artifact_dir / "panel_effective.pkl"
+        self.panel_effective = self.panel
+        if eff_path.exists() and hashlib.sha256(eff_path.read_bytes()).hexdigest() == info.get("panel_effective_sha256"):
+            self.panel_effective = pd.read_pickle(eff_path)  # noqa: S301 - integrity verified (own artifact)
         self.scores = sc.set_index(["group_id", "period"]).sort_index()
-        self.prod = joblib.load(info["model_artifact"])
+        art = Path(info["model_artifact"])
+        if not art.exists():  # relocated data directory (desktop install, restore): resolve by file name
+            art = s.artifact_dir / art.name
+        self.prod = joblib.load(art)
         self.model_version = info.get("model_version", "")
         recon = json.loads((s.artifact_dir / "reconciliation.json").read_text(encoding="utf-8"))
         self.recon = {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in recon.items()}
@@ -99,6 +107,39 @@ class AppState:
         self.queue_by_group = {q["group_id"]: q for q in self.queue}
         self.G = build_graph(b, self.exposures, self.pd_asof)
         self.centrality = centrality(self.G)
+        self.reconciliation = expo.book_reconciliation(b, self.exposures)
+        self._rel = None
+
+    def relationships(self) -> list[dict]:
+        if getattr(self, "_rel", None) is None:
+            from ..services.relationships import build_registry
+            with db.session_scope() as s:
+                aliases = {a.id: dict(status=a.status, confidence=a.confidence, raw_name=a.raw_name)
+                           for a in s.execute(select(db.Alias)).scalars()}
+            self._rel = build_registry(self.book, aliases, self.cgroups)
+        return self._rel
+
+    def portfolio_history(self, n: int = 12) -> list[dict]:
+        periods = [shift_period(self.as_of, -k) for k in range(n - 1, -1, -1)]
+        eff = self.panel_effective
+        out, prev = [], None
+        for p in periods:
+            try:
+                dx = eff.xs(p, level=1)["direct_ead"].fillna(0)
+            except KeyError:
+                continue
+            lt = self.lt_hist.xs(p, level=1)["lt_ead"] if p in self.lt_hist.index.get_level_values(1) else pd.Series(dtype=float)
+            tot = dx.add(lt, fill_value=0)
+            tot = tot[tot > 0]
+            cur = set(int(x) for x in tot.index)
+            pdp = self.scores.xs(p, level=1)["pd_12m"] if p in self.scores.index.get_level_values(1) else pd.Series(dtype=float)
+            common = tot.index.intersection(pdp.index)
+            out.append(dict(period=p, direct_ead=float(dx.sum()), lt_ead=float(lt.sum()), total_ead=float(tot.sum()), obligors=len(cur),
+                            new_obligors=len(cur - prev) if prev is not None else None, exited_obligors=len(prev - cur) if prev is not None else None,
+                            ewpd=float((tot[common] * pdp[common]).sum() / tot[common].sum()) if tot[common].sum() else None,
+                            top10_share=float(tot.sort_values(ascending=False).head(10).sum() / tot.sum()) if tot.sum() else None))
+            prev = cur
+        return out
 
     def invalidate(self) -> None:
         with self.lock:
@@ -235,6 +276,8 @@ class AppState:
                 suppliers.append(dict(self.group_card(sgid), share=float(r["share"]), confidence=r["confidence"]))
         latest = {c: self.metric(gid, asof, c) for c in RATIO_SERIES}
         prev = {c: self.metric(gid, shift_period(asof, -4), c) for c in RATIO_SERIES}
+        info_basis = dict(reported_period=self.metric(gid, asof, "reported_period"), reported_at=self.metric(gid, asof, "reported_at"),
+                          info_age_q=self.metric(gid, asof, "info_age_q"), knowledge_date=b.knowledge_date)
         with db.session_scope() as s:
             issues = [dict(id=i.id, period=i.period, severity=i.severity, type=i.issue_type, item=i.item, detail=i.detail, status=i.status)
                       for i in s.execute(select(db.DataIssue).where(db.DataIssue.group_id == gid).order_by(db.DataIssue.period.desc())).scalars()]
@@ -245,8 +288,9 @@ class AppState:
             card=self.group_card(gid), as_of=asof, sector_name=self.sector_name(g["sector"]), country_name=COUNTRY_NAMES.get(g["country"], g["country"]),
             obligor_ids=g["obligor_ids"], legal_entities=legal, facilities=facilities, exposure=exposure,
             connected_group=cg, model=model, pd_history=pd_hist, signals=sigs, signal_timeline=timeline, events=ev,
-            claims=cl, debt_schedule=dict(period=last_sched_p, lines=sched_lines), reconciliation=self.recon.get(key),
-            customers=customers, suppliers=suppliers, latest=latest, year_ago=prev, data_issues=issues[:50], cases=cases,
+            claims=cl, debt_schedule=dict(period=last_sched_p, lines=sched_lines),
+            reconciliation=self.recon.get((gid, info_basis["reported_period"])) if info_basis.get("reported_period") else self.recon.get(key),
+            customers=customers, suppliers=suppliers, latest=latest, year_ago=prev, info_basis=info_basis, data_issues=issues[:50], cases=cases,
             centrality=cent, queue=self.queue_by_group.get(gid), tier1_capital=b.tier1_capital,
             data_basis="borrower package" if latest.get("ltm_revenue") is not None else ("fund look-through" if gid in self.exposures.index and self.exposures.at[gid, "lt_ead"] > 0 else "none"),
         )
@@ -260,8 +304,9 @@ class AppState:
         quality = st["quality_status"].tolist() if len(st) else []
         docs = st["source_document_id"].tolist() if len(st) else []
         ratios = {}
-        if gid in self.panel.index.get_level_values(0):
-            sub = self.panel.loc[gid]
+        pe = self.panel_effective  # statement-period history (effective time)
+        if gid in pe.index.get_level_values(0):
+            sub = pe.loc[gid]
             for c in RATIO_SERIES:
                 if c in sub.columns:
                     ratios[c] = [dict(period=p, value=None if pd.isna(v) else float(v)) for p, v in sub[c].items()]

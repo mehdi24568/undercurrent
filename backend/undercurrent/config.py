@@ -40,8 +40,15 @@ class Settings(BaseSettings):
     seed: int = Field(default=20261122, alias="UC_SEED")
     n_groups: int = Field(default=600, alias="UC_N_GROUPS", ge=150, le=3000)
 
+    # Desktop shell: when set, every request must carry this per-session token (cookie or header)
+    desktop_token: str = Field(default="", alias="UC_DESKTOP_TOKEN")
+
     # AI (all optional; the platform works without any of these)
-    ai_provider: Literal["none", "anthropic", "openai"] = Field(default="none", alias="AI_PROVIDER")
+    ai_provider: Literal["none", "anthropic", "openai", "ollama"] = Field(default="none", alias="AI_PROVIDER")
+    ollama_url: str = Field(default="http://127.0.0.1:11434", alias="OLLAMA_URL")
+    ollama_model: str = Field(default="", alias="OLLAMA_MODEL")
+    ollama_timeout_seconds: float = Field(default=300.0, alias="OLLAMA_TIMEOUT_SECONDS")
+    allow_remote_ai: bool = Field(default=False, alias="UC_ALLOW_REMOTE_AI")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
     anthropic_model: str = Field(default="claude-opus-5-5", alias="ANTHROPIC_MODEL")
     anthropic_effort: str = Field(default="medium", alias="ANTHROPIC_EFFORT")
@@ -86,6 +93,8 @@ class Settings(BaseSettings):
         if self.ai_provider == "openai":
             return bool(self.openai_model) and (bool(self.openai_api_key) or "localhost" in self.openai_base_url
                                                 or "127.0.0.1" in self.openai_base_url)
+        if self.ai_provider == "ollama":
+            return bool(self.ollama_model)
         return False
 
 

@@ -1,0 +1,147 @@
+"""Local storage operations: backup, staged restore, demo reset.
+
+Backups are zip files with a consistent SQLite snapshot (SQLite's online backup API) plus the model
+artifacts needed to serve it. A restore is *staged* and applied at the next start, before the
+database is opened, so an open file is never replaced underneath the running service.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sqlite3
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from .. import __version__, db
+from ..config import Settings
+from .audit import record
+
+NAME_RX = re.compile(r"^undercurrent-backup-\d{8}-\d{6}\.zip$")
+
+
+def _sqlite_path(settings: Settings) -> Path | None:
+    url = settings.resolved_database_url
+    return Path(url.replace("sqlite:///", "", 1)) if url.startswith("sqlite:///") else None
+
+
+def backup_dir(settings: Settings) -> Path:
+    d = settings.data_dir / "backups"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def create_backup(settings: Settings) -> dict:
+    src = _sqlite_path(settings)
+    if src is None or not src.exists():
+        raise RuntimeError("Backups are supported for the local SQLite database only")
+    ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    out = backup_dir(settings) / f"undercurrent-backup-{ts}.zip"
+    tmp = out.with_suffix(".db.tmp")
+    a, b = sqlite3.connect(src), sqlite3.connect(tmp)
+    try:
+        a.backup(b)
+    finally:
+        b.close()
+        a.close()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.write(tmp, "undercurrent.db")
+        art = settings.artifact_dir
+        for p in sorted(art.glob("*")):
+            if p.is_file() and p.suffix in (".pkl", ".json", ".joblib"):
+                z.write(p, f"artifacts/{p.name}")
+        z.writestr("BACKUP.json", json.dumps(dict(version=__version__, created_at=ts, schema_version=db.SCHEMA_VERSION)))
+    tmp.unlink(missing_ok=True)
+    return dict(name=out.name, bytes=out.stat().st_size, created_at=ts)
+
+
+def list_backups(settings: Settings) -> list[dict]:
+    return [dict(name=p.name, bytes=p.stat().st_size, modified=datetime.fromtimestamp(p.stat().st_mtime, UTC).isoformat())
+            for p in sorted(backup_dir(settings).glob("undercurrent-backup-*.zip"), reverse=True)]
+
+
+def stage_restore(settings: Settings, name: str) -> dict:
+    if not NAME_RX.match(name):
+        raise ValueError("Invalid backup name")
+    src = backup_dir(settings) / name
+    if not src.exists():
+        raise FileNotFoundError(name)
+    with zipfile.ZipFile(src) as z:
+        names = set(z.namelist())
+        if "undercurrent.db" not in names or "BACKUP.json" not in names:
+            raise ValueError("Not an Undercurrent backup")
+        for n in names:  # zip-slip guard
+            if n.startswith("/") or ".." in Path(n).parts:
+                raise ValueError("Unsafe path in backup")
+        stage = settings.data_dir / "restore_pending"
+        if stage.exists():
+            shutil.rmtree(stage)
+        stage.mkdir(parents=True)
+        z.extractall(stage)
+    return dict(staged=name, note="Restart the application to apply the restore.")
+
+
+def apply_pending_restore(settings: Settings) -> str | None:
+    """Called at startup before the database is opened."""
+    stage = settings.data_dir / "restore_pending"
+    if not (stage / "undercurrent.db").exists():
+        return None
+    dst = _sqlite_path(settings)
+    if dst is None:
+        return None
+    for suffix in ("-wal", "-shm"):
+        Path(str(dst) + suffix).unlink(missing_ok=True)
+    shutil.copy2(stage / "undercurrent.db", dst)
+    art = stage / "artifacts"
+    if art.exists():
+        settings.artifact_dir.mkdir(parents=True, exist_ok=True)
+        for p in art.iterdir():
+            shutil.copy2(p, settings.artifact_dir / p.name)
+    meta = (stage / "BACKUP.json").read_text(encoding="utf-8") if (stage / "BACKUP.json").exists() else "{}"
+    shutil.rmtree(stage, ignore_errors=True)
+    return meta
+
+
+def reset_workflow(s: Session, user: str) -> dict:
+    """Return the demo to its initial workflow state without rebuilding data or models."""
+    counts = {}
+    uploaded = s.execute(select(db.FinancialStatement.id).where(db.FinancialStatement.upload_id.is_not(None))).scalars().all()
+    if uploaded:
+        s.execute(delete(db.FinancialStatement).where(db.FinancialStatement.id.in_(uploaded)))
+    counts["uploaded_statements"] = len(uploaded)
+    imported_docs = s.execute(select(db.SourceDocument.id).where(db.SourceDocument.source_type.like("import:%"))).scalars().all()
+    if imported_docs:
+        s.execute(delete(db.TradeLink).where(db.TradeLink.source_document_id.in_(imported_docs)))
+    for t in ("finding", "task", "signal_review", "watch_item", "memo", "credit_case", "investigation", "upload"):
+        model = next(m for m in db.Base.registry.mappers if m.class_.__tablename__ == t).class_
+        counts[t] = s.execute(delete(model)).rowcount
+    if imported_docs:
+        s.execute(delete(db.SourceDocument).where(db.SourceDocument.id.in_(imported_docs)))
+    # revert analyst entity-resolution decisions to the matcher's proposal (unlinked, pending review)
+    reverted = 0
+    ents = {e.ref: e for e in s.execute(select(db.Entity)).scalars()}
+    for a in s.execute(select(db.Alias).where(db.Alias.reviewed_by.is_not(None))).scalars().all():
+        top = (a.candidates or [{}])[0] if a.candidates else {}
+        prop = ents.get(top.get("ref")) if top else None
+        a.status, a.entity_id, a.reviewed_by, a.reviewed_at = "pending", prop.id if prop else None, None, None
+        a.confidence = float(top.get("p", top.get("confidence", a.confidence))) if top else a.confidence
+        a.method = "model"
+        for tbl, col, ent_col in ((db.Holding, db.Holding.alias_id, "borrower_entity_id"), (db.CollateralClaim, db.CollateralClaim.debtor_alias_id, "debtor_entity_id"),
+                                  (db.Facility, db.Facility.borrower_alias_id, "borrower_entity_id")):
+            s.execute(update(tbl).where(col == a.id).values(**{ent_col: None, "group_id": None}))
+        s.execute(update(db.TradeLink).where(db.TradeLink.supplier_alias_id == a.id).values(supplier_group_id=None))
+        s.execute(update(db.TradeLink).where(db.TradeLink.customer_alias_id == a.id).values(customer_group_id=None))
+        s.execute(update(db.CreditEvent).where(db.CreditEvent.alias_id == a.id).values(group_id=None))
+        reverted += 1
+    counts["entity_decisions_reverted"] = reverted
+    s.execute(delete(db.ValueAssumption))
+    from .value import seed_assumptions
+    seed_assumptions(s)
+    s.merge(db.SchemaInfo(key="analytics_stale", value="false"))
+    record(s, user, "demo.reset", "dataset", "workflow", counts)
+    return counts

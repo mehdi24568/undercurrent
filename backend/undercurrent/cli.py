@@ -29,8 +29,13 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("password")
     sub.add_parser("verify-audit", help="Verify the hash chain of the audit log")
     sub.add_parser("info", help="Show dataset and model information")
+    d = sub.add_parser("desktop", help="Run as the desktop app's local backend (loopback only)")
+    d.add_argument("--port", type=int, required=True)
+    d.add_argument("--seed", help="Zip with an initial demo dataset, unpacked on first run")
     args = parser.parse_args(argv)
     settings = get_settings()
+    if args.cmd == "desktop":
+        return _desktop(settings, args.port, args.seed)
     _setup_logging(settings.log_level)
 
     if args.cmd == "bootstrap":
@@ -76,6 +81,57 @@ def main(argv: list[str] | None = None) -> int:
                               ai_configured=settings.ai_configured, **info), indent=2))
         return 0
     return 1
+
+
+def _desktop(settings, port: int, seed: str | None) -> int:
+    """Desktop backend: restore → first-run seed → migrate → serve on 127.0.0.1 only."""
+    import logging.handlers
+    import os
+    import zipfile
+    from pathlib import Path
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    log_file = os.environ.get("UC_LOG_FILE") or str(settings.data_dir / "logs" / "backend.log")
+    Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+    os.environ["UC_LOG_FILE"] = log_file
+    handler = logging.handlers.RotatingFileHandler(log_file, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.setLevel(getattr(logging, settings.log_level.upper(), logging.INFO))
+    root.addHandler(handler)
+    log = logging.getLogger("undercurrent.desktop")
+    log.info("Desktop backend starting (data: %s)", settings.data_dir)
+
+    from . import db
+    from .services.storage import apply_pending_restore
+    restored = apply_pending_restore(settings)
+    if restored:
+        log.info("Applied staged restore %s", restored)
+    db_file = Path(settings.resolved_database_url.replace("sqlite:///", "", 1))
+    if not db_file.exists() and seed and Path(seed).exists():
+        log.info("First run: unpacking demo dataset from %s", seed)
+        with zipfile.ZipFile(seed) as z:
+            for n in z.namelist():
+                if n.startswith("/") or ".." in Path(n).parts:
+                    raise RuntimeError("Unsafe path in seed archive")
+            for n in z.namelist():
+                target = (settings.artifact_dir / n[len("artifacts/"):]) if n.startswith("artifacts/") else (settings.data_dir / n[len("data/"):])
+                if n.endswith("/"):
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(n) as src, open(target, "wb") as dst:
+                    dst.write(src.read())
+    if db_file.exists():
+        db.init_db()  # create new tables and apply additive migrations; never drops user work
+    else:
+        log.info("No dataset found: building the demo dataset (one to two minutes)")
+        from .bootstrap import bootstrap
+        bootstrap(settings, regenerate=True)
+    import uvicorn
+
+    from .api.app import create_app
+    uvicorn.run(create_app(), host="127.0.0.1", port=port, log_config=None, access_log=False)
+    return 0
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ from ..config import get_settings
 from .deps import CleanJSONResponse
 from .routes_core import router as core_router
 from .routes_data import router as data_router
+from .routes_intel import router as intel_router
+from .routes_platform import router as platform_router
 from .routes_work import router as work_router
 
 log = logging.getLogger("undercurrent.api")
@@ -30,11 +32,19 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Undercurrent API", version=__version__, default_response_class=CleanJSONResponse,
                   description="Connected-exposure early warning for credit portfolios. Demonstration build on synthetic data.")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
-                       allow_credentials=False, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"])
+                       allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH"], allow_headers=["Authorization", "Content-Type"])
+
+    desktop_token = settings.desktop_token
 
     @app.middleware("http")
     async def headers_and_timing(request: Request, call_next):
         t0 = time.perf_counter()
+        if desktop_token:
+            # Desktop mode: the local server answers only the app window that holds this session's token.
+            presented = request.cookies.get("uc_desktop") or request.headers.get("x-uc-desktop") or ""
+            import hmac
+            if not hmac.compare_digest(presented, desktop_token):
+                return JSONResponse(status_code=403, content={"detail": "This local service belongs to an Undercurrent desktop session."})
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -57,6 +67,8 @@ def create_app() -> FastAPI:
     app.include_router(core_router)
     app.include_router(work_router)
     app.include_router(data_router)
+    app.include_router(intel_router)
+    app.include_router(platform_router)
 
     dist = settings.frontend_dist
     if dist.exists() and (dist / "index.html").exists():

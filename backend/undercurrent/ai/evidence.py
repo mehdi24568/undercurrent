@@ -93,6 +93,9 @@ def build_evidence(state, gid: int) -> dict:
     reg_doc = next((k for k, v in docs.items() if "Collateral registry" in v["description"]), None)
     trade_doc = next((k for k, v in docs.items() if "supply-chain" in v["description"]), None)
     ids: dict[str, str] = {}
+    basis = prof.get("info_basis") or {}
+    rp = basis.get("reported_period") or asof
+    rat = basis.get("reported_at")
 
     # ---------------------------------------------------------- identity
     ids["name"] = p.add("reference", "identity", "Obligor group", card["name"], "text", None, dict(type="registry", record=prof["legal_entities"][0]["ref"] if prof["legal_entities"] else None))
@@ -106,6 +109,12 @@ def build_evidence(state, gid: int) -> dict:
     if spvs:
         ids["spv"] = p.add("observed", "identity", "Special-purpose entity in group", spvs[0]["name"], "text", None, dict(type="registry", record=spvs[0]["ref"]))
 
+    if basis.get("reported_period"):
+        ids["basis"] = p.add("observed", "data", "Latest reported period used for financial figures", rp, "text", rp,
+                             doc(st_doc, f"package {rp}" + (f", received {rat}" if rat else "")) if st_doc is not None else dict(type="fund_report", record=rp))
+        if rp < asof and card.get("bank_direct"):
+            p.missing.append(dict(item=f"Borrower package for {asof}",
+                                  why=f"Not received by {basis.get('knowledge_date')}; financial figures are from {rp} and may be stale.", category="financials"))
     # ---------------------------------------------------------- exposure
     ex = prof["exposure"]
     if ex:
@@ -134,54 +143,54 @@ def build_evidence(state, gid: int) -> dict:
     p.add("reference", "concentration", "Tier 1 capital (demo lender)", state.book.tier1_capital, "USD m", None, dict(type="reference", record="schema_info"))
 
     # ---------------------------------------------------------- financials
-    src = doc(st_doc, f"package {asof}") if st_doc is not None else dict(type="fund_report", record="median of financed-fund reported metrics")
+    src = doc(st_doc, f"package {rp}") if st_doc is not None else dict(type="fund_report", record="median of financed-fund reported metrics")
     if L.get("ltm_revenue") is not None:
-        ids["rev"] = p.add("observed", "financials", "LTM revenue", L["ltm_revenue"], "USD m", asof, src)
-        ids["ebitda"] = p.add("observed", "financials", "LTM EBITDA (reported)", L["ltm_ebitda"], "USD m", asof, src)
-        ids["adj"] = p.add("observed", "financials", "LTM adjusted EBITDA (covenant basis)", L["ltm_adjusted_ebitda"], "USD m", asof, src)
+        ids["rev"] = p.add("observed", "financials", "LTM revenue", L["ltm_revenue"], "USD m", rp, src)
+        ids["ebitda"] = p.add("observed", "financials", "LTM EBITDA (reported)", L["ltm_ebitda"], "USD m", rp, src)
+        ids["adj"] = p.add("observed", "financials", "LTM adjusted EBITDA (covenant basis)", L["ltm_adjusted_ebitda"], "USD m", rp, src)
         if Y.get("ltm_ebitda") is not None:
             ids["ebitda_prev"] = p.add("observed", "financials", "LTM EBITDA (reported), year ago", Y["ltm_ebitda"], "USD m", prev, doc(state.metric(gid, prev, "statement_doc"), f"package {prev}"))
-        ids["debt"] = p.add("observed", "financials", "Total debt (reported)", L["total_debt"], "USD m", asof, src)
-        ids["cash"] = p.add("observed", "financials", "Cash", L["cash"], "USD m", asof, src)
-        ids["net_debt"] = p.add("calculated", "financials", "Net debt", L["net_debt"], "USD m", asof, calc("total debt − cash", [ids["debt"], ids["cash"]]))
-        ab = state.metric(gid, asof, "addback_share")
-        ids["addback"] = p.add("calculated", "earnings_quality", "Add-backs share of adjusted EBITDA", ab, "%", asof, calc("LTM add-backs / LTM adjusted EBITDA", [ids["adj"]]))
+        ids["debt"] = p.add("observed", "financials", "Total debt (reported)", L["total_debt"], "USD m", rp, src)
+        ids["cash"] = p.add("observed", "financials", "Cash", L["cash"], "USD m", rp, src)
+        ids["net_debt"] = p.add("calculated", "financials", "Net debt", L["net_debt"], "USD m", rp, calc("total debt − cash", [ids["debt"], ids["cash"]]))
+        ab = state.metric(gid, rp, "addback_share")
+        ids["addback"] = p.add("calculated", "earnings_quality", "Add-backs share of adjusted EBITDA", ab, "%", rp, calc("LTM add-backs / LTM adjusted EBITDA", [ids["adj"]]))
         ab_prev = state.metric(gid, prev, "addback_share")
         if ab_prev is not None:
             ids["addback_prev"] = p.add("calculated", "earnings_quality", "Add-backs share, year ago", ab_prev, "%", prev, calc("same, 4 quarters earlier", []))
-        ids["lev_rep"] = p.add("calculated", "credit", "Net leverage on reported EBITDA", L["lev_rep"], "x", asof, calc("net debt / LTM reported EBITDA", [ids["net_debt"], ids["ebitda"]]))
+        ids["lev_rep"] = p.add("calculated", "credit", "Net leverage on reported EBITDA", L["lev_rep"], "x", rp, calc("net debt / LTM reported EBITDA", [ids["net_debt"], ids["ebitda"]]))
         if L.get("dso") is not None:
-            ids["dso"] = p.add("calculated", "earnings_quality", "Days sales outstanding", L["dso"], "days", asof, calc("receivables / quarterly revenue × 91", []))
+            ids["dso"] = p.add("calculated", "earnings_quality", "Days sales outstanding", L["dso"], "days", rp, calc("receivables / quarterly revenue × 91", []))
             if Y.get("dso") is not None:
                 ids["dso_prev"] = p.add("calculated", "earnings_quality", "Days sales outstanding, year ago", Y["dso"], "days", prev, calc("same, 4 quarters earlier", []))
         if L.get("ocf_conversion") is not None:
-            ids["ocf"] = p.add("calculated", "earnings_quality", "Cash conversion (LTM OCF / LTM EBITDA)", L["ocf_conversion"], "%", asof, calc("LTM operating cash flow / LTM EBITDA", []))
+            ids["ocf"] = p.add("calculated", "earnings_quality", "Cash conversion (LTM OCF / LTM EBITDA)", L["ocf_conversion"], "%", rp, calc("LTM operating cash flow / LTM EBITDA", []))
         if L.get("cash_bridge_gap") is not None:
-            ids["bridge"] = p.add("calculated", "hidden_leverage", "Unexplained cash movement / LTM revenue", L["cash_bridge_gap"], "%", asof,
+            ids["bridge"] = p.add("calculated", "hidden_leverage", "Unexplained cash movement / LTM revenue", L["cash_bridge_gap"], "%", rp,
                                   calc("(Δcash − (OCF − capex + Δdebt − PIK)) / LTM revenue, trailing 4 quarters", []))
         if L.get("cash_icr") is not None:
-            ids["cash_icr"] = p.add("calculated", "liquidity", "Cash / quarterly cash interest", L["cash_icr"], "x", asof, calc("cash / quarterly cash interest", []))
+            ids["cash_icr"] = p.add("calculated", "liquidity", "Cash / quarterly cash interest", L["cash_icr"], "x", rp, calc("cash / quarterly cash interest", []))
     else:
         p.missing.append(dict(item="Borrower financial statements", why="Not a direct borrower: only fund-reported metrics are available.", category="financials"))
     if L.get("lev_adj") is not None:
-        ids["lev"] = p.add("calculated", "credit", "Net leverage (adjusted EBITDA)", L["lev_adj"], "x", asof, calc("net debt / LTM adjusted EBITDA", []))
+        ids["lev"] = p.add("calculated", "credit", "Net leverage (adjusted EBITDA)", L["lev_adj"], "x", rp, calc("net debt / LTM adjusted EBITDA", []))
     if Y.get("lev_adj") is not None:
         ids["lev_prev"] = p.add("calculated", "credit", "Net leverage (adjusted EBITDA), year ago", Y["lev_adj"], "x", prev, calc("same, 4 quarters earlier", []))
     if L.get("icr") is not None:
-        ids["icr"] = p.add("calculated", "credit", "Interest cover (adjusted EBITDA / interest)", L["icr"], "x", asof, calc("LTM adjusted EBITDA / LTM interest", []))
+        ids["icr"] = p.add("calculated", "credit", "Interest cover (adjusted EBITDA / interest)", L["icr"], "x", rp, calc("LTM adjusted EBITDA / LTM interest", []))
     if L.get("headroom_min") is not None:
-        ids["cov_max"] = p.add("calculated", "covenant", "Maximum net leverage covenant (after step-downs and resets)", L["cov_max_lev"], "x", asof,
-                               dict(type="covenant_package", record=state.metric(gid, asof, "cov_facility")))
-        ids["headroom"] = p.add("calculated", "covenant", "Covenant headroom (credit-agreement basis)", L["headroom_min"], "%", asof, calc("min of leverage and cover headroom", [ids.get("cov_max", "")]))
+        ids["cov_max"] = p.add("calculated", "covenant", "Maximum net leverage covenant (after step-downs and resets)", L["cov_max_lev"], "x", rp,
+                               dict(type="covenant_package", record=state.metric(gid, rp, "cov_facility")))
+        ids["headroom"] = p.add("calculated", "covenant", "Covenant headroom (credit-agreement basis)", L["headroom_min"], "%", rp, calc("min of leverage and cover headroom", [ids.get("cov_max", "")]))
         if L.get("headroom_reported") is not None:
-            ids["headroom_rep"] = p.add("calculated", "covenant", "Leverage covenant headroom if add-backs were disallowed", L["headroom_reported"], "%", asof,
+            ids["headroom_rep"] = p.add("calculated", "covenant", "Leverage covenant headroom if add-backs were disallowed", L["headroom_reported"], "%", rp,
                                         calc("(max leverage − leverage on reported EBITDA) / max leverage", [ids.get("cov_max", ""), ids.get("lev_rep", "")]))
     if L.get("rcf_utilization") is not None:
         ids["rcf"] = p.add("calculated", "liquidity", "Our revolver utilisation", L["rcf_utilization"], "%", asof, doc(loan_doc, "facility balances"))
     # ---------------------------------------------------------- marks
     if L.get("mark_min") is not None:
-        ids["mark_min"] = p.add("observed", "market", "Lowest mark among financed funds", L["mark_min"], "pts", asof, dict(type="fund_report"))
-        ids["mark_disp"] = p.add("calculated", "market", "Mark dispersion across holders (same instrument)", L["mark_dispersion"], "pts", asof, calc("max − min mark", [ids["mark_min"]]))
+        ids["mark_min"] = p.add("observed", "market", "Lowest mark among financed funds", L["mark_min"], "pts", rp, dict(type="fund_report"))
+        ids["mark_disp"] = p.add("calculated", "market", "Mark dispersion across holders (same instrument)", L["mark_dispersion"], "pts", rp, calc("max − min mark", [ids["mark_min"]]))
     # ---------------------------------------------------------- model
     m = prof["model"]
     if m:
@@ -207,18 +216,18 @@ def build_evidence(state, gid: int) -> dict:
     if rec:
         for u in rec.get("unreported", []):
             ids.setdefault("unreported_first", None)
-            eid = p.add("observed", "hidden_leverage", f"Position not in debt schedule: {u['fund']} – {u['instrument']} to {u['borrower']}", u["amount"], "USD m", asof,
+            eid = p.add("observed", "hidden_leverage", f"Position not in debt schedule: {u['fund']} – {u['instrument']} to {u['borrower']}", u["amount"], "USD m", rp,
                         doc(u.get("source_document_id"), f"holding {u['holding_id']}"))
             if ids["unreported_first"] is None:
                 ids["unreported_first"] = eid
         total_unrep = sum(u["amount"] for u in rec.get("unreported", []))
         if total_unrep:
-            ids["unreported_total"] = p.add("calculated", "hidden_leverage", "Claims observed but absent from debt schedule", total_unrep, "USD m", asof, calc("Σ unreported positions", []))
+            ids["unreported_total"] = p.add("calculated", "hidden_leverage", "Claims observed but absent from debt schedule", total_unrep, "USD m", rp, calc("Σ unreported positions", []))
             if L.get("unreported_claims_ratio") is not None:
-                ids["unreported_ratio"] = p.add("calculated", "hidden_leverage", "Unreported claims / scheduled debt", L["unreported_claims_ratio"], "%", asof, calc("unreported / schedule total", []))
+                ids["unreported_ratio"] = p.add("calculated", "hidden_leverage", "Unreported claims / scheduled debt", L["unreported_claims_ratio"], "%", rp, calc("unreported / schedule total", []))
         for u in rec.get("unexplained", []):
             eid = p.add("observed", "hidden_leverage", f"Registry filing by {u['secured_party']} on {u['debtor']} ({u['collateral']}), filed {u['filed_date']}",
-                        u["filing_no"], "text", asof, doc(u.get("source_document_id") or reg_doc, f"filing {u['filing_no']}"))
+                        u["filing_no"], "text", rp, doc(u.get("source_document_id") or reg_doc, f"filing {u['filing_no']}"))
             ids.setdefault("filing_first", eid)
         if rec.get("unexplained"):
             p.missing.append(dict(item="Amounts secured by unexplained registry filings", why="Registry filings record the collateral, not the amount owed.", category="hidden_leverage"))

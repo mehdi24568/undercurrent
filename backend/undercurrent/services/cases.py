@@ -26,7 +26,7 @@ def latest_memo(s: Session, case_id: int) -> db.Memo | None:
     return s.execute(select(db.Memo).where(db.Memo.case_id == case_id).order_by(db.Memo.version.desc()).limit(1)).scalar_one_or_none()
 
 
-def create_case(s: Session, state, gid: int, user: str, title: str | None = None) -> db.Case:
+def create_case(s: Session, state, gid: int, user: str, title: str | None = None, investigation_id: int | None = None) -> db.Case:
     if gid not in state.book.groups.index:
         raise WorkflowError("Unknown obligor group")
     open_case = s.execute(select(db.Case).where(db.Case.group_id == gid, db.Case.status.in_(["open", "drafted", "in_review", "returned"]))).scalar_one_or_none()
@@ -35,10 +35,10 @@ def create_case(s: Session, state, gid: int, user: str, title: str | None = None
     q = state.queue_by_group.get(gid, {})
     case = db.Case(group_id=gid, title=title or f"Watchlist review: {state.book.group_name(gid)}", status="open",
                    priority="high" if (q.get("critical", 0) or (q.get("pd_12m") or 0) >= 0.1) else "normal", period=state.as_of,
-                   created_by=user, assigned_to=user)
+                   created_by=user, assigned_to=user, investigation_id=investigation_id)
     s.add(case)
     s.flush()
-    record(s, user, "case.create", "case", case.id, dict(group_id=gid, title=case.title))
+    record(s, user, "case.create", "case", case.id, dict(group_id=gid, title=case.title, investigation_id=investigation_id))
     return case
 
 
@@ -87,6 +87,7 @@ def submit(s: Session, case: db.Case, user: str, override_comment: str | None = 
     case.status = "in_review"
     case.recommendation = (memo.content.get("recommendation") or {}).get("action")
     case.updated_at = _now()
+    case.submitted_at = case.updated_at
     record(s, user, "case.submit", "case", case.id, dict(memo_version=memo.version, recommendation=case.recommendation,
                                                          override=override_comment or None))
 
@@ -120,7 +121,16 @@ def decide(s: Session, case: db.Case, user: str, decision: str, comment: str, ac
         case.decision_comment = comment
         case.reviewer = user
         record(s, user, "case.approve", "case", case.id, dict(action=final, recommended=case.recommendation, comment=comment))
+        if final != "monitor":
+            # an approved watchlist or workout decision becomes a monitoring item with a review date
+            from datetime import timedelta
+            months = {"watchlist_early_warning": 6, "watchlist_close_monitoring": 3, "workout_referral": 1}.get(final, 3)
+            review_by = (_now() + timedelta(days=30 * months)).date().isoformat()
+            s.add(db.WatchItem(group_id=case.group_id, reason=f"{ACTIONS.get(final, final)} (case #{case.id})", source="case",
+                               source_id=case.id, review_by=review_by, added_by=user))
+            record(s, user, "watchlist.add", "group", case.group_id, dict(source="case", case_id=case.id, review_by=review_by))
     case.updated_at = _now()
+    case.decided_at = case.updated_at
 
 
 TYPE_LABEL = {"observed": "Observed", "calculated": "Calculated", "model": "Model", "inference": "Inference", "hypothesis": "Hypothesis",

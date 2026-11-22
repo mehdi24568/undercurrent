@@ -20,6 +20,10 @@ PERMISSIONS = {
     "resolve_entities": {"analyst", "credit_officer", "admin"},
     "upload": {"analyst", "credit_officer", "admin"},
     "run_scenarios": {"analyst", "credit_officer", "admin"},
+    "investigate": {"analyst", "credit_officer", "admin"},
+    "import": {"analyst", "credit_officer", "admin"},
+    "manage_value": {"admin"},
+    "manage_settings": {"admin"},
     "admin": {"admin"},
 }
 

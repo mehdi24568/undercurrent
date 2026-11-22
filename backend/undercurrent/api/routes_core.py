@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import __version__, db
-from ..ai.providers import provider_status
+from ..ai.runtime import resolve as resolve_ai
 from ..analytics.book import shift_period
 from ..analytics.exposure import fund_positions
 from ..analytics.stress import BUCKET_LABELS, BUCKETS
@@ -69,7 +69,8 @@ def meta(user: CurrentUser = Depends(current_user), state: AppState = Depends(st
     info = state.info
     return dict(version=__version__, as_of=state.as_of, our_lender=info.get("our_lender"), synthetic=info.get("synthetic") == "true",
                 tier1_capital=state.book.tier1_capital, model_version=state.model_version, analytics_at=info.get("analytics_at"),
-                analytics_stale=info.get("analytics_stale") == "true", seed=info.get("seed"), ai=provider_status(settings),
+                analytics_stale=info.get("analytics_stale") == "true", seed=info.get("seed"), ai=resolve_ai(settings)[1],
+                knowledge_date=state.book.knowledge_date,
                 auth_mode=settings.auth_mode, sectors=SECTORS, counts=dict(groups=len(state.book.groups), in_book=len(state.exposures),
                                                                             signals=len(state.signals_asof)),
                 notice="Synthetic demonstration dataset: every organisation, person and figure is fictional and machine-generated.")

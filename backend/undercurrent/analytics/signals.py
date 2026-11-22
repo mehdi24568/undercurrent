@@ -13,7 +13,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
-from .book import Book, shift_period
+from .book import Book, period_end, shift_period
 
 SEV_POINTS = {"critical": 3, "high": 2, "watch": 1}
 
@@ -54,16 +54,30 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
         if row.get("alive", 1) != 1:
             continue
         sigs: list[dict] = []
+        rp = row.get("reported_period")
+        rp = rp if isinstance(rp, str) else None
+        rat = row.get("reported_at")
+        rat = rat if isinstance(rat, str) else None
+        decision_date = (book.knowledge_date if period == book.as_of else period_end(period))
+        # reported information becomes observable when it is received; real-time information at the decision date
+        rep_obs = max(rat, period_end(period)) if rat else period_end(period)
 
-        def add(code, family, sev, title, detail, metrics=None, evidence=None, _sigs=sigs, _gid=gid):
+        def add(code, family, sev, title, detail, metrics=None, evidence=None, observed_at=None, _sigs=sigs, _gid=gid, _rep=rep_obs):
+            reported = any(e.get("type") in ("statement", "holding", "holdings", "debt_schedule", "model") for e in (evidence or []))
+            obs = observed_at or (_rep if reported else period_end(period))
             _sigs.append(dict(group_id=int(_gid), period=period, code=code, family=family, severity=sev, title=title, detail=detail,
-                              metrics=metrics or {}, evidence=evidence or []))
+                              metrics=metrics or {}, evidence=evidence or [], observed_at=obs))
 
-        stmt_ev = [dict(type="statement", id=int(row["statement_id"]), label=f"Borrower package {period}",
-                        source_document_id=int(row["statement_doc"]), period=period)] if pd.notna(row.get("statement_id")) else []
+        stmt_ev = [dict(type="statement", id=int(row["statement_id"]), label=f"Borrower package {rp}" + (f" (received {rat})" if rat else ""),
+                        source_document_id=int(row["statement_doc"]), period=rp)] if pd.notna(row.get("statement_id")) and rp else []
+        if row.get("bank_direct") == 1 and rp and ((period == book.as_of and rp < period) or (period != book.as_of and (row.get("info_age_q") or 0) >= 2)):
+            add("PACKAGE_OVERDUE", "data", "watch", f"Latest package is {rp}",
+                f"No borrower package for {period if period == book.as_of else shift_period(period, -1)} had been received by {decision_date}; "
+                f"figures are from {rp}" + (f" (received {rat})." if rat else "."),
+                dict(reported_period=rp, info_age_q=_f(row.get("info_age_q"))), stmt_ev, observed_at=decision_date)
         pd_now = _f(scores["pd_12m"].get(key)) if key in scores.index else None
         pd_prev = _f(scores["pd_12m"].get((gid, prev))) if (gid, prev) in scores.index else None
-        model_ev = [dict(type="model", id=model_version, label=f"PD model {model_version}", period=period)]
+        model_ev = [dict(type="model", id=model_version, label=f"PD model {model_version} (inputs as known on {rep_obs if rat else decision_date})", period=period)]
         if pd_now is not None:
             if pd_now >= 0.05:
                 sev = "critical" if pd_now >= 0.20 else ("high" if pd_now >= 0.10 else "watch")
@@ -118,15 +132,15 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
             add("CASH_BRIDGE_GAP", "hidden_leverage", "high", f"Unexplained cash inflow {_pct(cb)} of revenue",
                 "Cash rose more than operating cash flow, capex and reported debt movements explain. Possible sources: sponsor equity, asset sales, or financing not on the balance sheet.",
                 dict(cash_bridge_gap=cb), stmt_ev)
-        rd = recon.get(key)
+        rd = recon.get((gid, rp)) if rp else None
         ur = _f(row.get("unreported_claims_ratio"))
         if ur is not None and ur > 0.02 and rd:
             amt = sum(x["amount"] for x in rd["unreported"])
             add("UNREPORTED_CLAIMS", "hidden_leverage", "critical", f"{amt:,.0f}m of debt not in borrower's debt schedule",
-                f"Positions in fund look-through reports on group entities are absent from the borrower's reported debt schedule ({_pct(ur)} of reported debt).",
+                f"Positions in fund look-through reports on group entities are absent from the borrower's reported debt schedule ({_pct(ur)} of reported debt, {rp}).",
                 dict(unreported_claims=amt, unreported_claims_ratio=ur, items=rd["unreported"]),
-                [dict(type="holding", id=x["holding_id"], label=f"{x['fund']}: {x['instrument']} to {x['borrower']}", source_document_id=x["source_document_id"], period=period) for x in rd["unreported"]]
-                + [dict(type="debt_schedule", id=int(gid), label=f"Debt schedule {period}", period=period)])
+                [dict(type="holding", id=x["holding_id"], label=f"{x['fund']}: {x['instrument']} to {x['borrower']}", source_document_id=x["source_document_id"], period=rp) for x in rd["unreported"]]
+                + [dict(type="debt_schedule", id=int(gid), label=f"Debt schedule {rp}", period=rp)])
         us = _f(row.get("unexplained_secured_parties"))
         if us and rd and rd["unexplained"]:
             parties = rd["parties"]
@@ -186,8 +200,9 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
         wv = _f(row.get("waivers_8q"))
         if wv and wv >= 2:
             add("REPEATED_WAIVERS", "covenant", "high", f"{int(wv)} covenant waivers in 2 years", "Repeated amendments reset covenants.", dict(waivers_8q=wv))
-        if key in anomaly.index:
-            a = anomaly.loc[key]
+        akey = (gid, rp) if rp else key
+        if akey in anomaly.index:
+            a = anomaly.loc[akey]
             sc = _f(a["anomaly_score"])
             if sc is not None and sc >= 0.95:
                 drv = a["anomaly_drivers"] or []
@@ -207,23 +222,32 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
 
 
 def priority_queue(signals: list[dict], exposures: pd.DataFrame, scores_asof: pd.Series, period: str) -> list[dict]:
+    """Priority = 100 × (0.45 risk + 0.30 impact + 0.25 corroborating evidence); see SIGNAL_CATALOG for rules.
+
+    Obligors without a model PD use the same declared assumption as the book (median PD of scored obligors)
+    and are flagged ``pd_imputed``.
+    """
+    from .exposure import pd_with_assumption
     by_group: dict[int, list[dict]] = defaultdict(list)
     for s in signals:
         if s["period"] == period:
             by_group[s["group_id"]].append(s)
     rows = []
+    filled, _info = pd_with_assumption(exposures, scores_asof) if len(exposures) else (pd.Series(dtype=float), {})
     for gid in exposures.index:
         sigs = by_group.get(gid, [])
-        pd12 = float(scores_asof.get(gid, np.nan)) if gid in scores_asof.index else np.nan
+        observed = gid in scores_asof.index and not math.isnan(float(scores_asof.get(gid, np.nan)))
+        pd12 = float(scores_asof.get(gid)) if observed else np.nan
         ead = float(exposures.at[gid, "total_ead"])
         lgd = float(exposures.at[gid, "lgd"])
-        risk = min(1.0, math.sqrt(max(pd12, 0.0) / 0.30)) if not math.isnan(pd12) else 0.3
+        risk = min(1.0, math.sqrt(max(pd12 if observed else float(filled.get(gid, 0.02)), 0.0) / 0.30))
         impact = min(1.0, math.log10(1 + ead * lgd) / math.log10(1 + 400))
         evid = min(1.0, sum(SEV_POINTS[s["severity"]] for s in sigs) / 12)
         prio = 100 * (0.45 * risk + 0.30 * impact + 0.25 * evid)
         rows.append(dict(group_id=int(gid), priority=round(prio, 1), components=dict(risk=round(risk, 3), impact=round(impact, 3), evidence=round(evid, 3)),
                          pd_12m=None if math.isnan(pd12) else pd12, total_ead=ead, direct_ead=float(exposures.at[gid, "direct_ead"]),
                          lt_ead=float(exposures.at[gid, "lt_ead"]), expected_loss=None if math.isnan(pd12) else pd12 * ead * lgd,
+                         pd_imputed=not observed,
                          signals=len(sigs), critical=sum(1 for s in sigs if s["severity"] == "critical"),
                          high=sum(1 for s in sigs if s["severity"] == "high"), families=sorted({s["family"] for s in sigs})))
     rows.sort(key=lambda r: -r["priority"])

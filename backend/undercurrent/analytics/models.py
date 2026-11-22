@@ -317,7 +317,44 @@ class TrainedModels:
     scores: pd.DataFrame  # index (group, period): pd_12m, pd_term (list), drivers
 
 
-def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed: int = 7) -> TrainedModels:
+STATEMENT_FEATURES = ["lev_adj", "icr", "margin", "rev_growth_yoy", "lev_change_4q", "cash_icr", "ebitda_growth_yoy", "log_revenue",
+                      "lev_rep", "icr_rep", "dso", "dso_change_4q", "ar_minus_rev_growth", "addback_share", "addback_change_4q",
+                      "ocf_conversion", "pik_share", "capex_change_4q", "equity_ratio", "cash_bridge_gap", "headroom_min", "headroom_reported"]
+
+
+def _fit_hazard(tr: pd.DataFrame, va: pd.DataFrame, seed: int):
+    hf = FULL_FEATURES + ["horizon"]
+    htr = expand_hazard(tr, shift_n(TRAIN[1], 4))
+    hva = expand_hazard(va, shift_n(VAL[1], 4))
+    hz = fit_gbm(htr[hf], htr["target"].to_numpy(), hva[hf], hva["target"].to_numpy(), seed=seed)
+    cal = Platt().fit(hazard_term(hz, va[FULL_FEATURES])[:, 3], va["default_in_4q"].to_numpy())
+    return hz, cal, htr
+
+
+def segment_performance(te: pd.DataFrame, y: np.ndarray, p: np.ndarray, min_pos: int = 5) -> dict:
+    from ..ingest.taxonomy import SECTORS
+    masks = {"Direct borrowers (packages)": (te["bank_direct"] == 1).to_numpy(),
+             "Look-through only (fund-reported data)": (te["bank_direct"] != 1).to_numpy(),
+             "Sponsor-backed": (te["sponsored"] == 1).to_numpy(), "No sponsor": (te["sponsored"] != 1).to_numpy()}
+    for sec in sorted(te["sector"].dropna().unique()):
+        masks[f"Sector: {SECTORS.get(sec, sec)}"] = (te["sector"] == sec).to_numpy()
+    out = {}
+    for name, m in masks.items():
+        pos = int(y[m].sum())
+        if pos >= min_pos and pos < m.sum():
+            out[name] = dict(rows=int(m.sum()), positives=pos, auc=round(float(roc_auc_score(y[m], p[m])), 4),
+                             pr_auc=round(float(average_precision_score(y[m], p[m])), 4), mean_pd=round(float(p[m].mean()), 4),
+                             observed=round(float(y[m].mean()), 4))
+        else:
+            out[name] = dict(rows=int(m.sum()), positives=pos, note=f"fewer than {min_pos} positives: not evaluated")
+    return out
+
+
+def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed: int = 7,
+                       naive_panel: pd.DataFrame | None = None) -> TrainedModels:
+    """Train and evaluate on the knowledge frame (``panel``). If ``naive_panel`` (the effective panel, which
+    assumes a quarter's package is known at quarter end) is given, the champion is re-fitted on it with the
+    same splits to measure how much the reporting-lag look-ahead would have flattered the results."""
     df = model_frame(panel)
     tr, va, te = df[_in(df, TRAIN)], df[_in(df, VAL)], df[_in(df, TEST)]
     ytr, yva, yte = (x["default_in_4q"].to_numpy() for x in (tr, va, te))
@@ -409,6 +446,27 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
                                      pr_auc=round(float(average_precision_score(yte[net_mask], s)), 4),
                                      brier=round(float(brier_score_loss(yte[net_mask], s)), 5))
     results["network_evidence_subset"] = conditional
+    segments = segment_performance(te, yte, p_hz)
+    # data-quality sensitivity: a quarter of test rows lose their borrower-package features (late or missing packages)
+    rng = np.random.default_rng(seed + 5)
+    te_deg = te.copy()
+    drop = rng.random(len(te_deg)) < 0.25
+    te_deg.loc[drop, STATEMENT_FEATURES] = np.nan
+    p_deg = hazard_term(hz, te_deg[FULL_FEATURES], hcal)[:, 3]
+    dq_sensitivity = dict(description="25% of test rows with borrower-package features removed (random), champion re-scored",
+                          rows_degraded=int(drop.sum()), baseline=core_metrics(yte, p_hz), degraded=core_metrics(yte, p_deg))
+    lookahead = None
+    if naive_panel is not None:
+        ndf = model_frame(naive_panel)
+        ntr, nva, nte = ndf[_in(ndf, TRAIN)], ndf[_in(ndf, VAL)], ndf[_in(ndf, TEST)]
+        nhz, ncal, _ = _fit_hazard(ntr, nva, seed)
+        nyte = nte["default_in_4q"].to_numpy()
+        np_te = hazard_term(nhz, nte[FULL_FEATURES], ncal)[:, 3]
+        lookahead = dict(
+            description=("Same champion, same splits, but features built as if each quarter's borrower package and fund report "
+                         "were known at quarter end (the v0.1 design). The difference is the look-ahead from reporting lags."),
+            knowledge_frame=dict(core_metrics(yte, p_hz), rows=int(len(te)), positives=int(yte.sum())),
+            contemporaneous=dict(core_metrics(nyte, np_te), rows=int(len(nte)), positives=int(nyte.sum())))
     ci = cluster_bootstrap(te.index.get_level_values(0).to_numpy(), yte, test_scores)
     calib = dict(hazard_gbm_full=calibration_curve(yte, p_hz), lr_ratio_scorecard=calibration_curve(yte, test_scores["lr_ratio_scorecard"]))
     raw_tr12 = hazard_term(hz, tr[FULL_FEATURES], hcal)[:, 3]
@@ -453,7 +511,12 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
                    test_defaulting_groups=int(te[te["default_in_4q"] == 1].index.get_level_values(0).nunique())),
         models=results, operational=ops, bootstrap_ci=ci, calibration=calib, stability=stability,
         importance=importance, lead_time=lead, champion="hazard_gbm_full", version=version, data_hash=data_hash,
-        production=dict(n_estimators=n_iter, train_rows=int(len(hptr))),
+        production=dict(n_estimators=n_iter, train_rows=int(len(hptr))), segments=segments,
+        data_quality_sensitivity=dq_sensitivity, lookahead_sensitivity=lookahead,
+        information_design=("Each decision row uses information received by its decision date (quarter end for history; the "
+                            "knowledge date for the current quarter): borrower packages and fund reports via an as-of join on "
+                            "recorded time, loan-system balances, events, registry filings and market rates in real time, GDP "
+                            "one quarter lagged. Known residual look-ahead: the trade-dependency snapshot (2026) is applied to history."),
     )
     scores = pd.DataFrame(index=df.index)
     scores["pd_12m"] = term_all[:, 3]

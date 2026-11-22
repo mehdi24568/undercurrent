@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from .book import Book
-from .exposure import LT_LGD, fund_positions
+from .exposure import LT_LGD, fund_positions, pd_with_assumption
 from .network import dependency_edges
 
 
@@ -27,7 +27,8 @@ def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000
     ids = list(exp.index)
     n = len(ids)
     pos = {g: i for i, g in enumerate(ids)}
-    p = pd12.reindex(ids).fillna(float(pd12.median())).clip(1e-5, 0.999).to_numpy()
+    p_filled, pd_info = pd_with_assumption(exp, pd12)
+    p = p_filled.reindex(ids).clip(1e-5, 0.999).to_numpy()
     thr = norm.ppf(p)
     lgd = np.clip(exp["lgd"].to_numpy() + lgd_addon, 0.05, 0.98)
     lt_lgd = np.clip(LT_LGD + lgd_addon, 0.05, 0.98)
@@ -119,6 +120,8 @@ def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000
     out["contagion_addon"] = dict(el=w["el"] - wo["el"], var_99=w["var_99"] - wo["var_99"], es_99=w["es_99"] - wo["es_99"],
                                   es_99_pct=(w["es_99"] / wo["es_99"] - 1) if wo["es_99"] else 0.0)
     out["params"] = dict(n_sims=n_sims, rho=rho, sector_weight=sector_weight, kappa=kappa, lgd_addon=lgd_addon, seed=seed,
-                         obligors=n, funds=len(funds))
+                         obligors=n, funds=len(funds), pd_assumption=pd_info,
+                         scope="Performing obligors in our book (direct and look-through). Fund positions on unresolved names "
+                               "are outside the simulated pool loss; fund equity cushions use the full pool.")
     out["analytic_el"] = float((p * (direct_loss_vec + par.sum(axis=1) * 0)).sum())
     return out

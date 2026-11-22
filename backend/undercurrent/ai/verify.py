@@ -3,8 +3,10 @@
 Rules
 * Claims typed observed / calculated / model must cite at least one existing evidence ID.
 * Every number in a claim must equal (within display precision) the value of a cited
-  evidence item. A number that only matches an *uncited* item is a warning (mis-cited);
-  a number found in no evidence is **unsupported** and blocks submission.
+  evidence item. In an observed / calculated / model claim, a number that only matches an
+  *uncited* item is **mis-cited** and blocks submission (two sources can disagree; the claim must
+  cite the one it uses); in inferences and hypotheses it is a warning. A number found in no
+  evidence is **unsupported** and blocks submission.
 * Structural numbers are exempt: years, period labels (2026Q3), ISO dates, record IDs
   (FAC-700026), and small counts ≤ 12 written without a unit.
 """
@@ -98,7 +100,8 @@ def verify_claim(claim: dict, evidence: dict[str, dict]) -> dict:
     elif ctype in EVIDENCE_BOUND and not valid:
         status = "uncited"
     elif miscited:
-        status = "warning"
+        # a factual claim whose figure only matches a *different* source is wrong, not merely untidy
+        status = "miscited" if ctype in EVIDENCE_BOUND else "warning"
     else:
         status = "verified"
     return dict(status=status, numbers=len(nums), matched=matched, unsupported=unsupported, miscited=miscited, invalid_citations=invalid)
@@ -107,7 +110,7 @@ def verify_claim(claim: dict, evidence: dict[str, dict]) -> dict:
 def verify_memo(memo: dict, pack: dict) -> dict:
     evidence = {e["id"]: e for e in pack["items"]}
     results = []
-    counts = {k: 0 for k in ("verified", "warning", "unsupported", "uncited", "invalid_citation")}
+    counts = {k: 0 for k in ("verified", "warning", "miscited", "unsupported", "uncited", "invalid_citation")}
     all_claims = []
     for si, sec in enumerate(memo.get("sections", [])):
         for ci, cl in enumerate(sec.get("claims", [])):
@@ -124,7 +127,7 @@ def verify_memo(memo: dict, pack: dict) -> dict:
         results.append(dict(claim=key, type=cl.get("type"), **r))
     numbers = sum(r["numbers"] for r in results)
     supported = sum(len(r["matched"]) for r in results)
-    blocking = any(r["status"] in ("unsupported", "uncited", "invalid_citation", "invalid_type") for r in results)
+    blocking = any(r["status"] in ("unsupported", "miscited", "uncited", "invalid_citation", "invalid_type") for r in results)
     return dict(claims=len(results), counts=counts, numbers=numbers, numbers_supported=supported,
                 numeric_support_rate=round(supported / numbers, 4) if numbers else 1.0, blocking=blocking, results=results)
 

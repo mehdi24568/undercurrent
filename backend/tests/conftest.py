@@ -77,6 +77,11 @@ def viewer(client):
 
 
 @pytest.fixture(scope="session")
+def admin(client):
+    return _token(client, "admin")
+
+
+@pytest.fixture(scope="session")
 def showcase_gid(state):
     g = state.book.groups
     return int(g.index[g["name"] == "Varrow Motion Systems"][0])

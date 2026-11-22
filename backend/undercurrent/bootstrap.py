@@ -53,8 +53,11 @@ def bootstrap(settings: Settings, regenerate: bool = True) -> dict:
         ing = Ingestor(s, settings.raw_dir, er).run()
         manifest = json.loads((settings.raw_dir / "MANIFEST.json").read_text(encoding="utf-8"))
         for k, v in dict(as_of=manifest["as_of"], tier1_capital_usd_m=TIER1_CAPITAL_USD_M, seed=settings.seed,
-                         generator_version=manifest["generator_version"], our_lender=manifest["our_lender"], synthetic="true").items():
+                         knowledge_date=manifest.get("knowledge_date", ""), generator_version=manifest["generator_version"],
+                         our_lender=manifest["our_lender"], synthetic="true").items():
             s.merge(db.SchemaInfo(key=k, value=str(v)))
+        from .services.value import seed_assumptions
+        seed_assumptions(s)
     report["ingestion"] = ing
     from .analytics.run import evaluate_entity_resolution, run_analytics
     with db.session_scope() as s:

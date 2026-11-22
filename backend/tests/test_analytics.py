@@ -106,18 +106,75 @@ def test_direct_ead_applies_ccf_on_undrawn_revolvers(state):
     assert state.exposures.at[gid, "direct_ead"] == pytest.approx(expected)
 
 
-def test_lookthrough_allocation_sums_to_fund_finance_exposure(state):
-    from undercurrent.analytics.exposure import fund_positions
+def test_lookthrough_allocation_reconciles_to_back_leverage_ead(state):
+    """Every unit of back-leverage EAD is allocated exactly once: to a resolved obligor or to the unallocated line."""
+    from undercurrent.analytics.exposure import book_reconciliation, fund_positions
     fp = fund_positions(state.book, state.as_of)
+    rec = book_reconciliation(state.book, state.exposures)
     lt_total = state.exposures["lt_ead"].sum()
-    resolved_share = []
-    h = state.book.holdings[(state.book.holdings["period"] == state.as_of) & (~state.book.holdings["non_accrual"])]
+    assert rec["allocated_ead"] == pytest.approx(lt_total, rel=1e-9)
+    assert rec["allocated_ead"] + rec["unallocated_ead"] == pytest.approx(fp["bl_ead"].sum(), rel=1e-9)
+    for f in rec["funds"]:
+        assert abs(f["check"]) < 1e-6
+    assert rec["book_total_ead"] == pytest.approx(state.exposures["direct_ead"].sum() + lt_total + rec["unallocated_ead"])
+
+
+def test_non_accrual_positions_stay_in_the_lookthrough_pool(state):
+    """A non-accrual position keeps its pro-rata share; dropping it would shift our exposure onto performing names."""
+    from undercurrent.analytics.exposure import fund_positions
+    b = state.book
+    h = b.holdings[b.holdings["period"] == state.as_of]
+    fp = fund_positions(b, state.as_of)
     for fid, f in fp.iterrows():
-        sub = h[h["fund_entity_id"] == fid]
-        resolved_share.append(f["bl_ead"] * sub.loc[sub["group_id"].notna(), "par"].sum() / sub["par"].sum())
-    # look-through equals fund-finance EAD except the share of pools whose borrowers are unresolved
-    assert lt_total == pytest.approx(sum(resolved_share), rel=1e-6)
-    assert lt_total <= fp["bl_ead"].sum() + 1e-6
+        assert f["pool_par"] == pytest.approx(h.loc[h["fund_entity_id"] == fid, "par"].sum())
+
+
+def test_exposure_trace_reproduces_headline_numbers(state, showcase_gid):
+    from undercurrent.analytics.exposure import exposure_trace
+    tr = exposure_trace(state.book, showcase_gid)
+    e = state.exposures.loc[showcase_gid]
+    assert tr["direct_ead"] == pytest.approx(e["direct_ead"])
+    assert tr["lt_ead"] == pytest.approx(e["lt_ead"])
+    assert tr["total_ead"] == pytest.approx(e["total_ead"])
+    for line in tr["lookthrough"]:
+        assert line["ead"] == pytest.approx(line["bl_ead"] * line["par"] / line["pool_par"])
+
+
+def test_missing_pd_rule_is_single_and_disclosed(state):
+    s = state.summary
+    assert s["pd_assumption"]["rule"].startswith("median PD")
+    assert s["pd_assumption"]["obligors"] >= 0
+    # expected loss covers performing obligors only; defaulted exposure is reported separately
+    perf = state.exposures[state.exposures["status"] != "default"]
+    assert s["defaulted_ead"] == pytest.approx(state.exposures.loc[state.exposures["status"] == "default", "total_ead"].sum())
+    assert s["expected_loss_12m"] <= (perf["total_ead"] * perf["lgd"]).sum()
+
+
+def test_pending_entity_matches_do_not_link_records(state):
+    """Uncertain matches (analyst review queue) must not become identities until confirmed."""
+    from sqlalchemy import select
+
+    from undercurrent import db
+    with db.session_scope() as s:
+        pending = {a.id for a in s.execute(select(db.Alias).where(db.Alias.status == "pending")).scalars()}
+        assert pending, "the demo data should contain matches awaiting review"
+        linked = s.execute(select(db.Holding).where(db.Holding.alias_id.in_(pending), db.Holding.group_id.is_not(None))).scalars().all()
+        linked += s.execute(select(db.CollateralClaim).where(db.CollateralClaim.debtor_alias_id.in_(pending),
+                                                            db.CollateralClaim.group_id.is_not(None))).scalars().all()
+        assert linked == []
+
+
+def test_knowledge_frame_uses_only_information_received_by_the_decision_date(state):
+    from undercurrent.analytics.book import period_end
+    kf = state.panel
+    rows = kf[kf["reported_at"].notna()]
+    for (_gid, period), r in rows.sample(400, random_state=3).iterrows():
+        cutoff = state.book.knowledge_date if period == state.as_of else period_end(period)
+        assert r["reported_at"] <= cutoff
+        assert r["reported_period"] <= period
+    hist = kf[(kf.index.get_level_values(1) < state.as_of) & (kf["has_statement"] == 1)]
+    # packages arrive after quarter end, so historical decisions never use the same quarter's package
+    assert (hist["reported_period"] < hist.index.get_level_values(1)).all()
 
 
 def test_connected_groups_merge_on_economic_interdependence(state):

@@ -1,10 +1,20 @@
-"""Point-in-time metrics panel, one row per (obligor group, quarter).
+"""Metrics panels, one row per (obligor group, quarter).
 
-Every value at period *t* uses only information reported for periods ≤ *t*
-(statements for quarter *t* are assumed delivered before the as-of date of row *t*).
-Sections: spread-statement ratios, fund look-through metrics, our exposure,
-covenant headroom, debt-schedule reconciliation (hidden-leverage tests),
-network/sponsor contagion features, event counts, macro, labels.
+Two views are built:
+
+* the **effective panel** (``compute_panel``): row *t* describes quarter *t* using information
+  *about* periods ≤ *t*, whenever it arrived. Used for statement-period history only.
+* the **knowledge frame** (``knowledge_frame``): row *t* holds what the bank actually *had* at the
+  decision date: quarter end for history, the knowledge date for the current quarter. Reported
+  information (borrower packages, fund reports, and the covenant tests and reconciliations built
+  on them) comes from the latest period whose package or report had been *received* by then (an
+  as-of join on recorded time). Loan-system balances, events, registry filings and market rates
+  are real-time. Models, signals and dossiers use this frame, so evaluation has no look-ahead
+  from reporting lags.
+
+Sections: spread-statement ratios, fund look-through metrics, our exposure, covenant headroom,
+debt-schedule reconciliation (hidden-leverage tests), network/sponsor contagion features,
+event counts, macro, labels.
 """
 
 from __future__ import annotations
@@ -47,10 +57,16 @@ def statement_metrics(book: Book) -> pd.DataFrame:
     st = book.statements
     if st.empty:
         return pd.DataFrame()
-    cols = ["group_id", "period", "quality_status", "id", "source_document_id"] + [c for c in st.columns if c in set(FLOW_ITEMS) | {
+    st = st.copy()
+    if "received_date" not in st.columns:
+        st["received_date"] = None
+    # packages without a recorded date (legacy data) are assumed received 45 days after period end
+    from .book import add_days, period_end
+    st["received_date"] = [r if isinstance(r, str) and r else add_days(period_end(p), 45) for r, p in zip(st["received_date"], st["period"], strict=True)]
+    cols = ["group_id", "period", "quality_status", "id", "source_document_id", "received_date"] + [c for c in st.columns if c in set(FLOW_ITEMS) | {
         "cash", "receivables", "inventory", "payables", "total_debt", "equity", "total_assets", "other_liabilities", "d_and_a", "cogs"}]
     df = st[cols].sort_values(["group_id", "period"]).reset_index(drop=True)
-    df = df.rename(columns={"id": "statement_id", "source_document_id": "statement_doc"})
+    df = df.rename(columns={"id": "statement_id", "source_document_id": "statement_doc", "received_date": "stmt_received"})
     g = df.groupby("group_id", sort=False)
     for c in FLOW_ITEMS:
         df[f"ltm_{c}"] = g[c].transform(lambda s: s.rolling(4, min_periods=4).sum())
@@ -84,7 +100,7 @@ def statement_metrics(book: Book) -> pd.DataFrame:
     df["cash_bridge_gap"] = np.clip(_div(bridge, df["ltm_revenue"]), -1, 1)
     df["log_revenue"] = np.log(np.clip(df["ltm_revenue"].astype(float), 1, None))
     df["has_statement"] = 1
-    keep = ["group_id", "period", "statement_id", "statement_doc", "quality_status", "revenue", "ebitda", "adjusted_ebitda",
+    keep = ["group_id", "period", "statement_id", "statement_doc", "stmt_received", "quality_status", "revenue", "ebitda", "adjusted_ebitda",
             "cash", "receivables", "total_debt", "equity", "total_assets", "interest_cash", "interest_pik",
             "ltm_revenue", "ltm_ebitda", "ltm_adjusted_ebitda", "ltm_ebitda_addbacks", "ltm_interest", "ltm_operating_cash_flow",
             "ltm_capex", "net_debt", "lev_adj_stmt", "lev_rep", "icr_stmt", "icr_rep", "cash_icr", "margin", "rev_growth_yoy",
@@ -100,6 +116,11 @@ def lookthrough_metrics(book: Book) -> pd.DataFrame:
         return pd.DataFrame()
     h["group_id"] = h["group_id"].astype(int)
     h["is_spv"] = h["instrument"].str.contains("SPV", case=False)
+    if "report_date" not in h.columns:
+        h["report_date"] = None
+    from .book import add_days, period_end
+    h["report_date"] = [r if isinstance(r, str) and r else add_days(period_end(p), 45) for r, p in zip(h["report_date"], h["period"], strict=True)]
+    rep = h.groupby(["group_id", "period"])["report_date"].max().rename("lt_report_date")
     base = h[~h["is_spv"]]
     agg = base.groupby(["group_id", "period"]).agg(
         n_holders=("fund_entity_id", "nunique"), mark_min=("mark", "min"), mark_mean=("mark", "mean"),
@@ -108,7 +129,7 @@ def lookthrough_metrics(book: Book) -> pd.DataFrame:
     disp = base.groupby(["group_id", "period", "instrument"])["mark"].agg(lambda s: s.max() - s.min() if len(s) > 1 else 0.0)
     agg["mark_dispersion"] = disp.groupby(level=[0, 1]).max()
     spv = h[h["is_spv"]].groupby(["group_id", "period"])["par"].sum().rename("lt_spv_par")
-    agg = agg.join(spv, how="outer")
+    agg = agg.join(spv, how="outer").join(rep, how="left")
     agg["pik_flag"] = agg["pik_flag"].fillna(False).astype(float)
     agg["non_accrual"] = agg["non_accrual"].fillna(False).astype(float)
     agg["has_lookthrough"] = 1
@@ -286,9 +307,11 @@ def compute_panel(book: Book) -> tuple[pd.DataFrame, dict]:
     idx = sm.index.union(lt.index).union(ex.index)
     panel = pd.DataFrame(index=idx)
     panel = panel.join(sm).join(lt).join(ex)
-    panel = panel[panel.index.get_level_values(1) <= book.as_of]
+    panel = panel[panel.index.get_level_values(1) <= book.as_of].sort_index()
     panel["has_statement"] = panel["has_statement"].fillna(0)
     panel["has_lookthrough"] = panel["has_lookthrough"].fillna(0)
+    # recorded time of the reported information in this row: the borrower package, else the fund report
+    panel["reported_at"] = panel["stmt_received"].where(panel["has_statement"] == 1, panel.get("lt_report_date"))
     # best-available leverage / coverage: borrower package first, then fund-reported metrics
     panel["lev_adj"] = np.clip(panel["lev_adj_stmt"].where(panel["has_statement"] == 1, panel["fund_net_leverage"]), -5, 25)
     panel["icr"] = np.clip(panel["icr_stmt"].where(panel["has_statement"] == 1, panel["fund_icr"]), -5, 20)
@@ -339,6 +362,55 @@ def compute_panel(book: Book) -> tuple[pd.DataFrame, dict]:
     panel["quarters_to_default"] = [horizon(p, d) for p, d in zip(pervals, dp, strict=True)]
     panel["default_in_4q"] = ((panel["quarters_to_default"] >= 1) & (panel["quarters_to_default"] <= 4)).astype(float)
     return panel, rec_detail
+
+
+# Information available in real time at the decision date (loan system, servicing events, market rates,
+# static attributes, labels). Everything else in the panel is *reported* and arrives with a lag.
+REALTIME_COLS = {
+    "direct_drawn", "direct_commitment", "direct_ead", "rcf_drawn", "rcf_commit", "internal_grade", "rcf_utilization",
+    "late_reporting_4q", "mgmt_change_4q", "pik_events_4q", "rcf_full_draw_4q", "equity_injection_4q",
+    "base_rate", "hy_spread", "base_rate_change_4q", "sector", "sponsored", "bank_direct",
+    "alive", "default_period", "quarters_to_default", "default_in_4q",
+}
+NETWORK_COLS = {"customer_distress", "n_key_customers", "key_customer_max_share", "sponsor_defaults_8q"}
+LAGGED_MACRO = {"gdp_yoy"}  # published after quarter end: use the previous quarter's print
+
+
+def knowledge_frame(book: Book, panel: pd.DataFrame) -> pd.DataFrame:
+    """As-of join on recorded time: for each (group, decision quarter t), reported columns come from the
+    latest period s ≤ t whose package/report was received by the decision date (quarter end for history,
+    the knowledge date for the current quarter). Adds ``reported_period``, ``reported_at`` and
+    ``info_age_q`` (t − s, in quarters)."""
+    from .book import period_end
+    kd = book.knowledge_date or period_end(book.as_of)
+    reported = [c for c in panel.columns if c not in REALTIME_COLS and c not in NETWORK_COLS and c not in LAGGED_MACRO]
+    src: list[tuple[int, str] | None] = []
+    for gid, sub in panel.groupby(level=0, sort=False):
+        periods = list(sub.index.get_level_values(1))
+        recs = list(sub["reported_at"])
+        for t in periods:
+            cutoff = kd if t == book.as_of else period_end(t)
+            best = None
+            for s, r in zip(periods, recs, strict=True):
+                if s > t:
+                    break
+                if isinstance(r, str) and r <= cutoff:
+                    best = s
+            src.append((gid, best) if best is not None else None)
+    out = panel.copy()
+    filler = (-1, "0000Q0")
+    vals = panel[reported].reindex([k if k is not None else filler for k in src])
+    for c in reported:
+        out[c] = vals[c].to_numpy()
+    out["reported_period"] = [k[1] if k is not None else None for k in src]
+    t_n = np.array([int(p[:4]) * 4 + int(p[-1]) for p in out.index.get_level_values(1)])
+    s_n = np.array([int(k[1][:4]) * 4 + int(k[1][-1]) if k is not None else np.nan for k in src], dtype=float)
+    out["info_age_q"] = t_n - s_n
+    out["has_statement"] = out["has_statement"].fillna(0)
+    out["has_lookthrough"] = out["has_lookthrough"].fillna(0)
+    per = out.index.get_level_values(1)
+    out["gdp_yoy"] = book.macro["gdp_yoy"].reindex([shift_period(p, -1) for p in per]).to_numpy()
+    return network_metrics(book, out)
 
 
 def network_metrics(book: Book, panel: pd.DataFrame) -> pd.DataFrame:

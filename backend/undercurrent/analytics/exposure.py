@@ -1,12 +1,24 @@
 """Exposure aggregation: direct, look-through (fund finance) and connected-group views.
 
-* **Direct EAD** = drawn + 50% of undrawn revolver commitments (term loans: drawn).
-* **Look-through EAD** (Basel LEX look-through logic): our exposure to a financed fund's facility is
-  allocated to the fund's underlying borrowers pro rata to their share of the fund's loan pool.
+Definitions (USD m; every figure is reproducible with ``exposure_trace`` / ``book_reconciliation``):
+
+* **Direct EAD** = drawn + CCF × undrawn for revolving facilities (CCF 50%); term loans: drawn.
+  Facilities in status performing or default count; repaid/closed do not.
+* **Back-leverage EAD** (our facility to a financed fund) uses the same rule (it is a revolving
+  borrowing-base facility).
+* **Look-through EAD** (pro-rata look-through in the spirit of the Basel large-exposures framework):
+  each fund's back-leverage EAD is allocated to the fund's positions pro rata to par:
+  ``LT_i = BL_EAD_f × par_i / Σ par_f``. **All** positions are in the pool, including non-accrual
+  ones (flagged), because our claim is secured by the whole pool. Positions on names that are not
+  (yet) resolved to an entity keep their allocation in an **unallocated** line, so
+  Σ allocated + unallocated = Σ back-leverage EAD.
+* **Book total** = Σ direct EAD + Σ allocated look-through + unallocated look-through. Distinct claims
+  on the same borrower (a direct loan and a fund's loan) are both exposure and are added; nothing is
+  counted twice because each back-leverage facility is allocated exactly once.
 * **Connected groups**: control relationships are already merged into obligor groups (ownership > 50%);
   economic interdependence links groups when one depends on the other for ≥ a configurable share of
   revenue (default 50%). Groups are compared with Tier 1 capital thresholds (10% large exposure,
-  25% limit).
+  25% limit). Group totals are a view and are never added to the book total.
 """
 
 from __future__ import annotations
@@ -29,7 +41,7 @@ def _ead(drawn: float, commit: float, is_rcf: bool) -> float:
 
 
 def fund_positions(book: Book, period: str) -> pd.DataFrame:
-    h = book.holdings[(book.holdings["period"] == period) & (~book.holdings["non_accrual"])]
+    h = book.holdings[book.holdings["period"] == period]
     pool = h.groupby("fund_entity_id")["par"].sum()
     nobl = h.groupby("fund_entity_id")["group_id"].nunique()
     bal = book.balances[book.balances["period"] == period].set_index("facility_id")
@@ -69,7 +81,7 @@ def current_exposures(book: Book, period: str | None = None) -> pd.DataFrame:
         r["lgd_num"] += e * LGD_BY_SENIORITY.get(sen, 0.45)
         r["facilities"] += 1
     fp = fund_positions(book, period)
-    h = book.holdings[(book.holdings["period"] == period) & book.holdings["group_id"].notna() & (~book.holdings["non_accrual"])]
+    h = book.holdings[(book.holdings["period"] == period) & book.holdings["group_id"].notna()]
     for _, x in h.iterrows():
         fid = x["fund_entity_id"]
         if fid not in fp.index or fp.at[fid, "pool_par"] <= 0:
@@ -81,7 +93,7 @@ def current_exposures(book: Book, period: str | None = None) -> pd.DataFrame:
         r["lt_par"] += float(x["par"])
         r["lgd_num"] += lt * LT_LGD
         r["funds"].append(dict(fund_entity_id=int(fid), fund=fp.at[fid, "name"], par=round(float(x["par"]), 3), lt_ead=round(lt, 3),
-                               instrument=x["instrument"], mark=round(float(x["mark"]), 2)))
+                               instrument=x["instrument"], mark=round(float(x["mark"]), 2), non_accrual=bool(x["non_accrual"])))
     out = []
     for gid, r in rows.items():
         total = r["direct_ead"] + r["lt_ead"]
@@ -102,9 +114,10 @@ def current_exposures(book: Book, period: str | None = None) -> pd.DataFrame:
 
 def lookthrough_history(book: Book) -> pd.DataFrame:
     """Look-through EAD by (group, period) for timeline charts."""
-    h = book.holdings[book.holdings["group_id"].notna() & (~book.holdings["non_accrual"])].copy()
-    pool = h.groupby(["fund_entity_id", "period"])["par"].transform("sum")
-    h["share"] = h["par"] / pool
+    allh = book.holdings.copy()
+    allh["pool"] = allh.groupby(["fund_entity_id", "period"])["par"].transform("sum")
+    h = allh[allh["group_id"].notna()].copy()
+    h["share"] = h["par"] / h["pool"]
     bl = book.funds.dropna(subset=["bl_facility_id"])
     bal = book.balances[book.balances["facility_id"].isin(bl["bl_facility_id"].astype(int))].copy()
     fid_of = {int(v): k for k, v in bl["bl_facility_id"].items()}
@@ -179,16 +192,111 @@ def concentrations(book: Book, exp: pd.DataFrame) -> dict:
     )
 
 
+def pd_with_assumption(exp: pd.DataFrame, pd12: pd.Series) -> tuple[pd.Series, dict]:
+    """One declared rule for obligors without a model PD: the median PD of scored obligors."""
+    p = pd12.reindex(exp.index)
+    missing = p.isna()
+    fill = float(p.dropna().median()) if p.notna().any() else 0.02
+    info = dict(rule="median PD of scored obligors", value=fill, obligors=int(missing.sum()),
+                ead=float(exp.loc[missing, "total_ead"].sum()) if len(exp) else 0.0)
+    return p.fillna(fill), info
+
+
+def book_reconciliation(book: Book, exp: pd.DataFrame, period: str | None = None) -> dict:
+    """Reconcile back-leverage EAD with the look-through allocated to obligors, by fund."""
+    period = period or book.as_of
+    fp = fund_positions(book, period)
+    h = book.holdings[book.holdings["period"] == period]
+    rows = []
+    for fid, f in fp.iterrows():
+        hf = h[h["fund_entity_id"] == fid]
+        pool = float(f["pool_par"])
+        resolved = hf[hf["group_id"].notna()]
+        unresolved = hf[hf["group_id"].isna()]
+        alloc = f["bl_ead"] * float(resolved["par"].sum()) / pool if pool > 0 else 0.0
+        unalloc = f["bl_ead"] * float(unresolved["par"].sum()) / pool if pool > 0 else float(f["bl_ead"])
+        rows.append(dict(fund_entity_id=int(fid), fund=f["name"], facility_id=int(f["facility_id"]), bl_drawn=float(f["bl_drawn"]),
+                         bl_commitment=float(f["bl_commitment"]), bl_ead=float(f["bl_ead"]), pool_par=pool, positions=int(len(hf)),
+                         non_accrual_positions=int(hf["non_accrual"].sum()), non_accrual_par=float(hf.loc[hf["non_accrual"], "par"].sum()),
+                         unresolved_positions=int(len(unresolved)), unresolved_par=float(unresolved["par"].sum()),
+                         allocated_ead=alloc, unallocated_ead=unalloc, check=round(float(f["bl_ead"]) - alloc - unalloc, 9)))
+    alloc_total = float(sum(r["allocated_ead"] for r in rows))
+    unalloc_total = float(sum(r["unallocated_ead"] for r in rows))
+    lt_obligors = float(exp["lt_ead"].sum()) if len(exp) else 0.0
+    direct = float(exp["direct_ead"].sum()) if len(exp) else 0.0
+    return dict(period=period, funds=rows, back_leverage_ead=float(fp["bl_ead"].sum()) if len(fp) else 0.0,
+                allocated_ead=alloc_total, unallocated_ead=unalloc_total, lookthrough_on_obligors=lt_obligors,
+                allocation_difference=round(alloc_total - lt_obligors, 6), direct_ead=direct,
+                book_total_ead=direct + lt_obligors + unalloc_total,
+                formula="Book total = Σ direct EAD + Σ look-through allocated to obligors + unallocated look-through")
+
+
+def exposure_trace(book: Book, gid: int, period: str | None = None) -> dict:
+    """Every line behind one obligor group's exposure, with inputs, rule and result."""
+    period = period or book.as_of
+    fac = book.facilities[(book.facilities["is_ours"]) & (book.facilities["group_id"] == gid)]
+    bal = book.balances[(book.balances["period"] == period) & (book.balances["facility_id"].isin(fac.index))]
+    direct = []
+    for _, b in bal.iterrows():
+        f = fac.loc[b["facility_id"]]
+        counted = b["status"] in ("performing", "default")
+        is_rcf = f["facility_type"] == "Revolving credit facility"
+        undrawn = max(float(b["commitment"]) - float(b["drawn"]), 0.0)
+        ead = _ead(float(b["drawn"]), float(b["commitment"]), is_rcf) if counted else 0.0
+        sen = "super_senior" if "super senior" in str(f["collateral"]).lower() else f["seniority"]
+        direct.append(dict(facility_id=int(b["facility_id"]), facility_ref=f["facility_ref"], type=f["facility_type"], status=b["status"],
+                           commitment=float(b["commitment"]), drawn=float(b["drawn"]), undrawn=undrawn, ccf=CCF if is_rcf else 0.0,
+                           ead=ead, counted=bool(counted), seniority=sen, lgd=LGD_BY_SENIORITY.get(sen, 0.45),
+                           rule="drawn + 50% × undrawn" if is_rcf else "drawn", source_document_id=_int(f.get("source_document_id"))))
+    fp = fund_positions(book, period)
+    h = book.holdings[(book.holdings["period"] == period) & (book.holdings["group_id"] == gid)]
+    lookthrough = []
+    for _, x in h.iterrows():
+        fid = x["fund_entity_id"]
+        if fid not in fp.index:
+            continue
+        f = fp.loc[fid]
+        share = float(x["par"]) / f["pool_par"] if f["pool_par"] > 0 else 0.0
+        lookthrough.append(dict(holding_id=int(x["id"]), fund_entity_id=int(fid), fund=f["name"], instrument=x["instrument"],
+                                par=float(x["par"]), pool_par=float(f["pool_par"]), share=share, bl_facility_id=int(f["facility_id"]),
+                                bl_drawn=float(f["bl_drawn"]), bl_commitment=float(f["bl_commitment"]), bl_ead=float(f["bl_ead"]),
+                                ead=float(f["bl_ead"]) * share, lgd=LT_LGD, mark=float(x["mark"]), non_accrual=bool(x["non_accrual"]),
+                                report_date=x.get("report_date"), source_document_id=_int(x.get("source_document_id")),
+                                rule="back-leverage EAD × par / fund pool par"))
+    d = sum(r["ead"] for r in direct)
+    lt = sum(r["ead"] for r in lookthrough)
+    num = sum(r["ead"] * r["lgd"] for r in direct) + sum(r["ead"] * r["lgd"] for r in lookthrough)
+    return dict(group_id=int(gid), name=book.group_name(gid), period=period, direct=direct, lookthrough=lookthrough,
+                direct_ead=d, lt_ead=lt, total_ead=d + lt, lgd=num / (d + lt) if (d + lt) else None,
+                definitions=dict(ccf=CCF, lt_lgd=LT_LGD, lgd_by_seniority=LGD_BY_SENIORITY),
+                formula="Total EAD = Σ direct EAD + Σ (fund back-leverage EAD × position par / fund pool par); "
+                        "LGD = EAD-weighted average of facility LGDs (assumptions)")
+
+
+def _int(v) -> int | None:
+    try:
+        return None if v is None or pd.isna(v) else int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def summary(book: Book, exp: pd.DataFrame, scores_asof: pd.DataFrame) -> dict:
-    pd12 = scores_asof["pd_12m"].reindex(exp.index)
-    lgd = exp["lgd"]
-    el = (exp["total_ead"] * lgd * pd12.fillna(pd12.median())).sum()
+    """Book headline figures. Expected loss and EAD-weighted PD cover *performing* obligors; exposure already
+    in default is reported separately (it needs a specific provision, not a 12-month PD)."""
+    perf = exp[exp["status"] != "default"]
+    dflt = exp[exp["status"] == "default"]
+    pd12, pd_info = pd_with_assumption(perf, scores_asof["pd_12m"])
+    el = (perf["total_ead"] * perf["lgd"] * pd12).sum()
     fp = fund_positions(book, book.as_of)
+    rec = book_reconciliation(book, exp)
     return dict(
-        as_of=book.as_of, obligors=int(len(exp)), direct_obligors=int((exp["direct_ead"] > 0).sum()),
+        as_of=book.as_of, knowledge_date=book.knowledge_date, obligors=int(len(exp)), direct_obligors=int((exp["direct_ead"] > 0).sum()),
         lookthrough_obligors=int((exp["lt_ead"] > 0).sum()), overlap_obligors=int(((exp["direct_ead"] > 0) & (exp["lt_ead"] > 0)).sum()),
         direct_ead=float(exp["direct_ead"].sum()), lt_ead=float(exp["lt_ead"].sum()), total_ead=float(exp["total_ead"].sum()),
+        unallocated_lt_ead=rec["unallocated_ead"], book_total_ead=rec["book_total_ead"],
+        defaulted_obligors=int(len(dflt)), defaulted_ead=float(dflt["total_ead"].sum()),
         fund_finance_ead=float(fp["bl_ead"].sum()) if len(fp) else 0.0, funds_financed=int(len(fp)),
-        expected_loss_12m=float(el), ewpd=float((exp["total_ead"] * pd12.fillna(0)).sum() / exp["total_ead"].sum()),
-        tier1_capital=book.tier1_capital,
+        expected_loss_12m=float(el), ewpd=float((perf["total_ead"] * pd12).sum() / perf["total_ead"].sum()) if len(perf) else 0.0,
+        pd_assumption=pd_info, tier1_capital=book.tier1_capital,
+        el_formula="Σ over performing obligors of EAD × LGD × PD (pro-rata; ignores fund equity cushions)",
     )

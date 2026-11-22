@@ -29,6 +29,11 @@ def period_end(p: str) -> str:
     return f"{y}-{month:02d}-{31 if month in (3, 12) else 30}"
 
 
+def add_days(iso_date: str, days: int) -> str:
+    from datetime import date, timedelta
+    return (date.fromisoformat(iso_date) + timedelta(days=int(days))).isoformat()
+
+
 @dataclass
 class Book:
     as_of: str
@@ -47,6 +52,7 @@ class Book:
     funds: pd.DataFrame
     ours_id: int
     tier1_capital: float
+    knowledge_date: str = ""  # recorded-time cut-off: latest of the extract date and any later upload
 
     def group_name(self, gid: int) -> str:
         return str(self.groups.at[gid, "name"]) if gid in self.groups.index else f"Group {gid}"
@@ -89,6 +95,12 @@ def load_book(conn: Connection) -> Book:
                               advance_rate=float(attrs.get("advance_rate", 0.0)) if attrs else 0.0,
                               bank_share=float(attrs.get("bank_share_of_senior", 0.0)) if attrs else 0.0))
     funds = pd.DataFrame(fund_rows).set_index("entity_id")
+    kd = info.get("knowledge_date") or period_end(as_of)
+    if len(st) and "received_date" in st.columns:
+        latest = st["received_date"].dropna()
+        if len(latest) and str(latest.max()) > kd:
+            kd = str(latest.max())
     return Book(as_of=as_of, periods=periods_until(as_of), groups=groups, entities=entities, statements=st,
                 facilities=facilities, balances=balances, holdings=holdings, claims=claims, trade=trade,
-                schedules=schedules, events=events, macro=macro, funds=funds, ours_id=ours_id, tier1_capital=tier1)
+                schedules=schedules, events=events, macro=macro, funds=funds, ours_id=ours_id, tier1_capital=tier1,
+                knowledge_date=kd)

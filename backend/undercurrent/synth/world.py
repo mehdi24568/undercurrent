@@ -34,10 +34,21 @@ from pathlib import Path
 
 import numpy as np
 
-from .calendar import AS_OF, BASE_RATE, GDP_YOY, HY_SPREAD_BP, PERIODS, T, macro_factor, period_end
+from .calendar import (
+    AS_OF,
+    BASE_RATE,
+    GDP_YOY,
+    HY_SPREAD_BP,
+    KNOWLEDGE_DATE,
+    PERIODS,
+    T,
+    add_days,
+    macro_factor,
+    period_end,
+)
 from .names import NameFactory, variant
 
-GENERATOR_VERSION = "1.0.0"
+GENERATOR_VERSION = "1.1.0"  # 1.1: recorded time (package received dates, fund report dates, knowledge-date cut-off)
 
 SECTORS: dict[str, dict] = {
     "SWT": dict(name="Software & IT Services", margin=0.27, growth=0.07, beta=0.45, capex=0.03, dso=62, dio=5, dpo=30, opex=0.35, da=0.03, stress=[("2025Q1", "2026Q3", 0.45)]),
@@ -844,6 +855,35 @@ class World:
         groups = b.groups
         ent_by_ref = {e["ref"]: (g, e) for g in groups for e in g.entities}
 
+        # 0. recorded time (separate random streams, so the rest of the world is unchanged).
+        # Borrower packages arrive 20-52 days after quarter end; when the loan system logs a late-reporting
+        # event in quarter t, the package for t-1 arrives 95-125 days after its quarter end. Packages arrive in
+        # order. Fund look-through reports arrive 30-45 days after quarter end. Anything received after the
+        # knowledge date is not in the extract.
+        lag_rng = np.random.default_rng([b.seed, 4417])
+        late_pkg = {(e["gid"], e["t"] - 1) for e in b.events if e["type"] == "late_reporting"}
+        pkg_received: dict[tuple[int, int], str] = {}
+        for g in groups:
+            if not g.bank_direct:
+                continue
+            last = ""
+            for t in range(max(0, g.t0), T):
+                lag = int(lag_rng.integers(95, 126)) if (g.gid, t) in late_pkg else int(lag_rng.integers(20, 53))
+                if g.showcase:
+                    lag = min(lag, 38)
+                d = add_days(period_end(PERIODS[t]), lag)
+                if last and d <= last:
+                    d = add_days(last, 1)
+                last = d
+                pkg_received[(g.gid, t)] = d
+        rep_rng = np.random.default_rng([b.seed, 4418])
+        report_date = {(code, t): add_days(period_end(PERIODS[t]), int(rep_rng.integers(30, 46)))
+                       for code in sorted(c for c, *_ in FUNDS) for t in range(T)}
+
+        def received(gid: int, t: int) -> str | None:
+            d = pkg_received.get((gid, t))
+            return d if d is not None and d <= KNOWLEDGE_DATE else None
+
         # 1. corporate registry (master legal-entity data; clean names, registration numbers)
         reg_rows = []
         for g in groups:
@@ -971,6 +1011,8 @@ class World:
                 for t in sorted(f.history):
                     if t < f.visible_from or (g.default_t is not None and t > g.default_t + 2):
                         continue
+                    if report_date[(code, t)] > KNOWLEDGE_DATE:
+                        continue
                     par = f.history[t] * sh
                     if par <= 0.01:
                         continue
@@ -994,7 +1036,7 @@ class World:
                         spread_bps=round(f.spread * 1e4), pik="Y" if (fin and fin.get("interest_pik", 0) > 0 and f.ftype != "SPV_TL") else "N",
                         non_accrual="Y" if defaulted else "N",
                         ltm_ebitda_usd_m=metrics.get("ltm_ebitda_usd_m", ""), net_leverage_x=metrics.get("net_leverage_x", ""),
-                        interest_coverage_x=metrics.get("interest_coverage_x", "")))
+                        interest_coverage_x=metrics.get("interest_coverage_x", ""), report_date=report_date[(code, t)]))
         for code, rows in fund_rows.items():
             self._write_csv(raw_dir / "fund_reports" / f"lookthrough_{code}.csv", rows, list(rows[0].keys()))
 
@@ -1067,8 +1109,12 @@ class World:
                 corrupt_item = None
                 if rng.random() < 0.008:
                     corrupt_item = str(rng.choice(["revenue", "total_debt", "cash", "ebitda"]))
-                    quality_truth.append(dict(reg_no=g.top_ref, period=PERIODS[t], issue="unit_error", item=corrupt_item))
                 missing = str(rng.choice(LINE_ITEMS)) if rng.random() < 0.005 else None
+                rcv = received(g.gid, t)
+                if rcv is None:
+                    continue  # not yet received at the knowledge date
+                if corrupt_item:
+                    quality_truth.append(dict(reg_no=g.top_ref, period=PERIODS[t], issue="unit_error", item=corrupt_item))
                 if missing:
                     quality_truth.append(dict(reg_no=g.top_ref, period=PERIODS[t], issue="missing_item", item=missing))
                 for item, label in zip(LINE_ITEMS, labels, strict=True):
@@ -1078,7 +1124,8 @@ class World:
                     if item == corrupt_item:
                         v *= 1000.0
                     pkg_rows.append(dict(reporting_entity=legal, registration_no=g.top_ref, period=PERIODS[t],
-                                         period_end=period_end(PERIODS[t]), line_item=label, value=round(v, 3), unit=g.unit))
+                                         period_end=period_end(PERIODS[t]), line_item=label, value=round(v, 3), unit=g.unit,
+                                         received_date=rcv))
         self._write_csv(raw_dir / "borrower_reporting" / "packages.csv", pkg_rows, list(pkg_rows[0].keys()))
 
         # 8b. borrower debt schedules (instrument-level, as described by the borrower; off-balance-sheet items omitted)
@@ -1096,6 +1143,9 @@ class World:
             for t in range(max(0, g.t0), T):
                 if (g.gid, t) not in b.fin or (g.default_t is not None and t >= g.default_t):
                     break
+                rcv = received(g.gid, t)
+                if rcv is None:
+                    continue
                 for f in facs_by_group.get(g.gid, []):
                     if not f.on_balance_sheet or t < f.visible_from or f.history.get(t, 0.0) <= 0.01:
                         continue
@@ -1110,7 +1160,7 @@ class World:
                         lender_desc = b.lenders[lead]["name"] if lead else "Bank syndicate"
                     sched_rows.append(dict(reporting_entity=legal, registration_no=g.top_ref, period=PERIODS[t], instrument=desc[f.ftype],
                                            lender_or_agent=lender_desc, borrower_entity=ent_by_ref[f.borrower_ref][1]["name"],
-                                           outstanding_usd_m=round(f.history[t], 3)))
+                                           outstanding_usd_m=round(f.history[t], 3), received_date=rcv))
         self._write_csv(raw_dir / "borrower_reporting" / "debt_schedules.csv", sched_rows, list(sched_rows[0].keys()))
 
         # 9. credit events log (from loan servicing / workout; only for our obligors) + public default notices
@@ -1158,7 +1208,7 @@ class World:
         b = self.b
         return dict(
             synthetic=True, generator="undercurrent.synth.world", generator_version=GENERATOR_VERSION, seed=self.seed,
-            as_of=AS_OF, as_of_period_end=period_end(AS_OF), currency="USD", amounts="USD millions unless stated",
+            as_of=AS_OF, as_of_period_end=period_end(AS_OF), knowledge_date=KNOWLEDGE_DATE, currency="USD", amounts="USD millions unless stated",
             our_lender=BANK_NAME, n_groups=len(b.groups), n_defaults=sum(1 for g in b.groups if g.default_t is not None),
             notice="All organisations, people, figures and documents in this dataset are fictional and machine-generated.",
             files=files,

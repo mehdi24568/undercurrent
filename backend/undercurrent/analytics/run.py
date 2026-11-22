@@ -18,7 +18,7 @@ from ..entities.resolution import evaluate as er_evaluate
 from . import anomaly as anom
 from .book import load_book, shift_period
 from .exposure import connected_groups, current_exposures
-from .metrics import compute_panel
+from .metrics import compute_panel, knowledge_frame
 from .models import FULL_FEATURES, train_and_evaluate
 from .network import build_graph, layout
 from .portfolio import simulate
@@ -69,17 +69,20 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
     rep: dict = {}
     with db.get_engine().connect() as conn:
         book = load_book(conn)
-    panel, recon = compute_panel(book)
+    effective, recon = compute_panel(book)
+    panel = knowledge_frame(book, effective)  # what the bank knew at each decision date
     rep["panel_rows"] = int(len(panel))
-    tm = train_and_evaluate(panel, book.as_of, settings.artifact_dir, seed=settings.seed % 10_000)
+    rep["knowledge_date"] = book.knowledge_date
+    tm = train_and_evaluate(panel, book.as_of, settings.artifact_dir, seed=settings.seed % 10_000, naive_panel=effective)
     ev = tm.evaluation
-    an_scores, an_meta = anom.fit_score(panel)
+    # anomaly detection describes each package itself, so it runs on the effective (package-period) panel
+    an_scores, an_meta = anom.fit_score(effective)
     truth_hl = settings.truth_dir / "hidden_leverage.csv"
     group_of_ref = {}
     for _eid, e in book.entities.iterrows():
         if pd.notna(e["group_id"]):
             group_of_ref[e["ref"]] = int(e["group_id"])
-    an_eval = anom.evaluate(an_scores, panel, pd.read_csv(truth_hl, dtype=str, keep_default_na=False), group_of_ref) if truth_hl.exists() else {}
+    an_eval = anom.evaluate(an_scores, effective, pd.read_csv(truth_hl, dtype=str, keep_default_na=False), group_of_ref) if truth_hl.exists() else {}
     exp = current_exposures(book)
     cg = connected_groups(book, exp)
     scores = tm.scores
@@ -89,6 +92,13 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
         exp_p = current_exposures(book, p)
         cg_p = connected_groups(book, exp_p) if p == book.as_of else []
         signals += build_signals(book, panel, scores, an_scores, recon, exp_p, cg_p, p, tm.production["version"])
+    # first period of each signal's current uninterrupted run (for "new this quarter" in the intelligence feed)
+    fired = {(s["group_id"], s["code"], s["period"]) for s in signals}
+    for s in signals:
+        start = s["period"]
+        while (s["group_id"], s["code"], shift_period(start, -1)) in fired:
+            start = shift_period(start, -1)
+        s["first_seen"] = start
     pd_asof = scores.xs(book.as_of, level=1)["pd_12m"] if book.as_of in scores.index.get_level_values(1) else pd.Series(dtype=float)
     mc = simulate(book, exp, pd_asof, n_sims=20000)
     G = build_graph(book, exp, pd_asof)
@@ -99,6 +109,9 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
     panel_path = settings.artifact_dir / "panel.pkl"
     panel.to_pickle(panel_path)
     panel_sha = hashlib.sha256(panel_path.read_bytes()).hexdigest()
+    eff_path = settings.artifact_dir / "panel_effective.pkl"
+    effective.to_pickle(eff_path)
+    eff_sha = hashlib.sha256(eff_path.read_bytes()).hexdigest()
     recon_out = {f"{g}|{p}": v for (g, p), v in recon.items() if p in recent}
     (settings.artifact_dir / "reconciliation.json").write_text(json.dumps(_clean(recon_out)), encoding="utf-8")
     (settings.artifact_dir / "layout.json").write_text(json.dumps(pos), encoding="utf-8")
@@ -139,7 +152,7 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
             s.add(db.ModelRun(name="entity_resolution_lr", version="er-1", role="champion", params=_clean(er_meta.get("params", {})),
                               metrics=_clean(er_meta.get("evaluation", {})), artifact="", data_hash=""))
         for k, v in dict(model_version=tm.production["version"], model_artifact=tm.production["artifact"], panel_sha256=panel_sha,
-                         analytics_at=db.utcnow().isoformat()).items():
+                         panel_effective_sha256=eff_sha, analytics_at=db.utcnow().isoformat()).items():
             s.merge(db.SchemaInfo(key=k, value=str(v)))
         # built-in scenarios + cached baseline simulation
         existing = {x.key for x in s.execute(select(db.Scenario)).scalars()}

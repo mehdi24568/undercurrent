@@ -279,10 +279,17 @@ def compose(state, gid: int, provider=None, mode: str = "auto") -> dict:
     memo = None
     if provider is not None and mode in ("auto", "llm"):
         try:
-            user = ("Draft the watchlist memo.\n\nCASE CONTEXT:\n" + json.dumps(pack["context"], default=str)
-                    + "\n\nEVIDENCE PACK:\n" + json.dumps([{k: v for k, v in e.items() if k != "source"} | {"source": e["source"].get("type")} for e in pack["items"]], default=str)
-                    + "\n\nKNOWN GAPS:\n" + json.dumps(pack["missing"], default=str))
-            memo, meta = provider.generate_json(SYSTEM_PROMPT, user, MEMO_SCHEMA)
+            from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
+            items, flagged = sanitise_items([{k: v for k, v in e.items() if k in ("id", "kind", "label", "value", "unit", "display", "period")}
+                                             | {"source": e["source"].get("type")} for e in pack["items"]])
+            ctx = pack["context"]
+            slim_ctx = dict(name=ctx.get("name"), sector=ctx.get("sector"), as_of=state.as_of,
+                            signals=[dict(code=x["code"], severity=x["severity"], title=sanitise(x["title"])[0]) for x in ctx.get("signals", [])][:15])
+            if flagged:
+                warnings.append(f"Instruction-like text was removed from evidence {', '.join(flagged)} before it reached the model.")
+            user = ("Draft the watchlist memo from the data below.\n"
+                    + wrap(json.dumps(dict(case_context=slim_ctx, evidence_pack=items, known_gaps=pack["missing"]), default=str)))
+            memo, meta = provider.generate_json(SYSTEM_PROMPT + "\n\n" + UNTRUSTED_RULES, user, MEMO_SCHEMA)
             generator = f"llm:{meta.get('provider')}:{meta.get('model')}"
             if meta.get("fallback"):
                 warnings.append(f"Served by fallback model {meta.get('model')}")

@@ -89,7 +89,12 @@ class Ingestor:
         return self.docs[rel]
 
     def resolve(self, source: str, raw_name: str, country: str = "", reg_no: str = "") -> tuple[int, int | None, str]:
-        """Returns (alias_id, entity_id or None, status)."""
+        """Returns (alias_id, linked entity_id or None, status).
+
+        Only automatic matches link records. A match sent to analyst review keeps its *proposed* entity on the
+        alias (for the review queue) but links nothing until an analyst confirms it, so an uncertain match never
+        silently becomes an identity that exposures, signals or models rely on.
+        """
         key = (source, raw_name if not reg_no else f"{raw_name}|{reg_no}")
         if key in self.alias_cache:
             return self.alias_cache[key]
@@ -99,9 +104,10 @@ class Ingestor:
         aid = self.ids("alias")
         self.alias_rows.append(dict(id=aid, source_type=source, raw_name=raw_name, country=country, entity_id=ent_id,
                                     confidence=round(r.confidence, 4), method=r.method, status=status, candidates=r.candidates))
-        self.alias_cache[key] = (aid, ent_id, status)
+        linked = ent_id if status == "auto" else None
+        self.alias_cache[key] = (aid, linked, status)
         self.report["resolution"][source.split(":")[0]][status] += 1
-        return aid, ent_id, status
+        return aid, linked, status
 
     def group_of(self, entity_id: int | None) -> int | None:
         if entity_id is None:
@@ -288,7 +294,7 @@ class Ingestor:
                                  ltm_ebitda=float(r.ltm_ebitda_usd_m) if r.ltm_ebitda_usd_m != "" else None,
                                  net_leverage=float(r.net_leverage_x) if r.net_leverage_x != "" else None,
                                  interest_cover=float(r.interest_coverage_x) if r.interest_coverage_x != "" else None,
-                                 source_document_id=self._doc(rel)))
+                                 report_date=(getattr(r, "report_date", "") or None), source_document_id=self._doc(rel)))
                 if gid is not None:
                     g = self.group_rows_by_id[gid]
                     g["lookthrough"] = True
@@ -337,7 +343,7 @@ class Ingestor:
             ca, ce, _ = self.resolve("trade_data", r.customer_name)
             rows.append(dict(id=self.ids("trade_link"), supplier_group_id=self.group_of(se), customer_group_id=self.group_of(ce),
                              supplier_alias_id=sa, customer_alias_id=ca, share=float(r.est_revenue_share),
-                             confidence=r.confidence, source_document_id=self._doc(rel)))
+                             confidence=r.confidence, as_of=str(getattr(r, "as_of", "") or "") or None, source_document_id=self._doc(rel)))
         self.trade_rows = rows
         self.report["sources"][rel] = len(df)
 
@@ -354,8 +360,9 @@ class Ingestor:
             gid = ent["group_id"]
             values, mapping, issues = spread_package(list(zip(sub["line_item"], sub["value"], strict=True)), sub["unit"].iloc[0])
             issues += check_statement(values)
+            rcv = str(sub["received_date"].iloc[0]) if "received_date" in sub.columns and str(sub["received_date"].iloc[0]) else None
             stmts[gid].append(dict(entity_id=ent["id"], period=period, period_end=sub["period_end"].iloc[0], values=values,
-                                   unit=sub["unit"].iloc[0], mapping=mapping, issues=issues))
+                                   unit=sub["unit"].iloc[0], mapping=mapping, issues=issues, received_date=rcv))
         rows = []
         for gid, lst in stmts.items():
             lst.sort(key=lambda x: x["period"])
@@ -378,7 +385,7 @@ class Ingestor:
                 rows.append(dict(id=self.ids("financial_statement"), group_id=gid, entity_id=st["entity_id"], period=st["period"],
                                  period_end=st["period_end"], values={k: round(v, 4) for k, v in st["values"].items()},
                                  unit_reported=st["unit"], mapping=dict(items=st["mapping"]), quality_status=status,
-                                 source_document_id=self._doc(rel), upload_id=None))
+                                 received_date=st["received_date"], source_document_id=self._doc(rel), upload_id=None))
                 for i in st["issues"]:
                     self.issues.append(dict(i, group_id=gid, period=st["period"], source_document_id=self._doc(rel)))
         self.stmt_rows = rows
@@ -394,7 +401,8 @@ class Ingestor:
                 continue
             rows.append(dict(id=self.ids("debt_schedule_line"), group_id=ent["group_id"], period=r.period, instrument=r.instrument,
                              lender_or_agent=r.lender_or_agent, borrower_entity=r.borrower_entity,
-                             outstanding=float(r.outstanding_usd_m), source_document_id=self._doc(rel)))
+                             outstanding=float(r.outstanding_usd_m), received_date=(str(getattr(r, "received_date", "")) or None),
+                             source_document_id=self._doc(rel)))
         self.sched_rows = rows
         self.report["sources"][rel] = len(df)
 
