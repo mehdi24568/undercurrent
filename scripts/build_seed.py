@@ -20,7 +20,7 @@ OUT = ROOT / "desktop" / "resources" / "seed.zip"
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="uc-seed-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="uc-seed-", ignore_cleanup_errors=True) as tmp:
         t = Path(tmp)
         os.environ.update({"UC_DATA_DIR": str(t / "data"), "UC_ARTIFACT_DIR": str(t / "artifacts"), "DATABASE_URL": "", "AI_PROVIDER": "none",
                            "UC_LOG_LEVEL": "WARNING"})
@@ -36,9 +36,11 @@ def main() -> int:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         con.execute("VACUUM")
         con.close()
-        model = None
-        with sqlite3.connect(t / "data" / "undercurrent.db") as con2:
+        con2 = sqlite3.connect(t / "data" / "undercurrent.db")
+        try:
             model = dict(con2.execute("select key, value from schema_info").fetchall()).get("model_artifact")
+        finally:
+            con2.close()
         keep = {Path(model).name} if model else set()
         OUT.parent.mkdir(parents=True, exist_ok=True)
         n = 0

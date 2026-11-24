@@ -32,7 +32,9 @@ The flagship workflow follows a synthetic case: a borrower whose 270m receivable
 ## Install
 
 ### Desktop (Windows)
-Download `Undercurrent-Setup-0.2.0-x64.exe` from the GitHub release (or build it, see below) and run it. The installer is per-user and needs no administrator rights. It installs the app with a bundled backend; no Python, Node.js or database is needed. The app opens with a demo dataset already loaded. User data lives in `%APPDATA%\Undercurrent` and survives upgrades and uninstalls. Builds are unsigned unless signed at build time: SmartScreen may ask you to confirm (*More info → Run anyway*).
+Download `Undercurrent-Setup-0.2.0-x64.exe` from the GitHub release (or build it, see below) and run it. The installer is per-user and needs no administrator rights. It installs the app with a bundled backend; no Python, Node.js or database is needed. The app opens with a demo dataset already loaded. User data lives in `%APPDATA%\Undercurrent` and survives upgrades and uninstalls. Builds are unsigned unless signed at build time: SmartScreen may ask you to confirm (*More info → Run anyway*). The installer is about 194 MB and the installed app about 550 MB. [docs/RELEASE.md](docs/RELEASE.md) lists what was verified on Windows 11.
+
+![Undercurrent desktop app on Windows](docs/screenshots/desktop.jpg)
 
 ### From source (any OS)
 Requirements: Python 3.11+ and Node.js 18+.

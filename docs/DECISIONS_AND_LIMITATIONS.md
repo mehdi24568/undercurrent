@@ -67,6 +67,9 @@ See [ARCHITECTURE.md §4](ARCHITECTURE.md). The most consequential:
 * Background jobs run in-process. A full demo rebuild blocks the dataset for one to two minutes.
 * The Docker/PostgreSQL path is maintained but was **not executed** in this development environment.
 * Installers are **unsigned**. Windows SmartScreen and macOS Gatekeeper will warn. macOS and Linux builds are configured but **not built or tested** here (they need those operating systems or CI runners).
+* The Windows installer was verified with silent install, launch, restart, upgrade and uninstall on one Windows 11 machine ([RELEASE.md](RELEASE.md)). Interactive setup screens, custom install folders and other Windows versions were not tested.
+* Windows' 260-character path limit: the backend bundle must be built from a short folder, and a very long custom install folder could break it.
+* On quit, the desktop shell ends the backend process tree rather than asking it to shut down. Committed data is safe (SQLite transactions), but a request in flight is lost.
 * Elapsed-time value metrics are not effort measurements.
 
 ## F. Before use with real institutional data

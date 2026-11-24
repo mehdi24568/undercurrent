@@ -82,15 +82,15 @@ export function Entities() {
                 </>} />
               {rel.isError ? <ErrorBox error={rel.error} /> : !rel.data ? <Loading /> : (
                 <div className="tablewrap"><table className="t compact">
-                  <thead><tr><th>Type</th><th>From → to</th><th>Verification</th><th>Valid</th><th>Details</th><th>Source</th></tr></thead>
+                  <thead><tr><th>Type</th><th>From → to</th><th>Verification · valid</th><th>Details · source record</th></tr></thead>
                   <tbody>{(rel.data.relationships as any[]).map((r) => (
                     <tr key={r.id} className="relrow">
                       <td title={rel.data.types[r.type]} style={{ whiteSpace: "nowrap" }}>{TYPE_SHORT[r.type] || r.type}</td>
                       <td><div className="ends"><EndLink e={r.source} /><span className="arrow">→</span><EndLink e={r.target} /></div></td>
-                      <td><span className={`ver ${r.verification}`}>{VER_LABEL[r.verification] || r.verification}</span>{r.confidence != null && <span className="sub">confidence {Number(r.confidence).toFixed(2)}</span>}</td>
-                      <td className="num" style={{ whiteSpace: "nowrap" }}>{r.valid_from || "—"} → {r.valid_to || "current"}</td>
-                      <td style={{ maxWidth: 320 }}>{attrs(r)}</td>
-                      <td className="num">{r.record?.ref || `${r.record?.type} ${r.record?.id}`}{r.record?.source_document_id ? <span className="sub">document #{r.record.source_document_id}</span> : null}</td>
+                      <td><span className={`ver ${r.verification}`}>{VER_LABEL[r.verification] || r.verification}</span>
+                        <span className="sub num" style={{ whiteSpace: "nowrap" }}>{r.valid_from || "—"} → {r.valid_to || "current"}</span>
+                        {r.confidence != null && <span className="sub num">confidence {Number(r.confidence).toFixed(2)}</span>}</td>
+                      <td style={{ minWidth: 200 }}>{attrs(r)}<span className="sub num">{r.record?.ref || `${r.record?.type} ${r.record?.id}`}{r.record?.source_document_id ? ` · document #${r.record.source_document_id}` : ""}</span></td>
                     </tr>
                   ))}</tbody>
                 </table></div>

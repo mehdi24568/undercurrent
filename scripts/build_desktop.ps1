@@ -5,6 +5,10 @@ param([switch]$SkipSeed, [switch]$SkipBackend)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+if ($root.Length -gt 60) {
+  # The backend bundle nests files deeply; under a long folder Windows' 260-character path limit breaks DLL loading.
+  Write-Warning "Repository path is $($root.Length) characters long. If the bundled backend fails with 'filename or extension is too long', build from a short folder (e.g. C:\src\undercurrent) or map one: subst U: `"$root`"; then run U:\scripts\build_desktop.ps1"
+}
 $py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { throw "Python environment not found. Run .\install.ps1 first." }
 

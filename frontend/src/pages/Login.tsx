@@ -10,8 +10,10 @@ import { initials } from "../lib/format";
 function Currents() {
   const lines = Array.from({ length: 10 }, (_, i) => i);
   return (
-    <svg viewBox="0 0 600 600" style={{ position: "absolute", right: -160, bottom: -230, width: 680, opacity: 0.9 }} aria-hidden="true">
-      <path d="M60 120 H560" stroke="#f3f1e9" strokeOpacity=".22" strokeWidth="2" />
+    // Anchored bottom-right; the surface line starts right of the headline and the teal node sits above the footer note,
+    // so neither crosses text at small window sizes (e.g. a 1366×768 laptop).
+    <svg viewBox="0 0 600 600" style={{ position: "absolute", right: -160, bottom: -190, width: 680, opacity: 0.9 }} aria-hidden="true">
+      <path d="M200 120 H560" stroke="#f3f1e9" strokeOpacity=".22" strokeWidth="2" />
       {lines.map((i) => (
         <path key={i} fill="none" stroke="#a9c9be" strokeOpacity={0.05 + i * 0.02} strokeWidth={1.2}
           d={`M60 ${180 + i * 18} C 260 ${180 + i * 18}, 300 ${360 + i * 20}, 540 ${360 + i * 20}`} />

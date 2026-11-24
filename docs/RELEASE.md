@@ -18,6 +18,8 @@ The script:
 
 `-SkipSeed` and `-SkipBackend` reuse earlier outputs.
 
+**Build from a short path.** The backend bundle nests files deeply. Under a long folder, Windows' 260-character path limit makes the bundled backend fail with *"DLL load failed … filename or extension is too long"*. Build from a short folder such as `C:\src\undercurrent`, or map the repository to a drive letter (`subst U: <repo>` and run `U:\scripts\build_desktop.ps1`; remove the mapping afterwards with `subst U: /D`). The script warns when the path is long. The default install folder (`%LOCALAPPDATA%\Programs\Undercurrent`) is short enough; a very long custom install folder could hit the same limit.
+
 ### What the installer does
 * Per-user installation (no administrator rights), with a choice of folder. Default: `%LOCALAPPDATA%\Programs\Undercurrent`.
 * Start-menu and desktop shortcuts. The app launches at the end of setup.
@@ -26,6 +28,22 @@ The script:
 
 ### First launch
 The splash screen starts the bundled backend on a free loopback port. On the first run, the backend unpacks the bundled demo dataset (seconds). If the seed is missing, it builds the dataset itself, which takes one to two minutes. Logs: `%APPDATA%\Undercurrent\logs` (`desktop.log`, `backend.log`, `backend-console.log`).
+
+### Verification of the 0.2.0 Windows installer
+Built and tested on 24 November 2026 on Windows 11 Pro (build 26200), x64, with Electron 45.4.1, electron-builder 26.18.0 and PyInstaller 6.22.3 (Python 3.13.3).
+
+| | Result |
+|---|---|
+| Artifact | `Undercurrent-Setup-0.2.0-x64.exe`, 203,409,084 bytes (194 MB), unsigned. Installed size about 552 MB. |
+| Silent per-user install (`/S`) | Exit 0 in 44 s. Files in `%LOCALAPPDATA%\Programs\Undercurrent`; desktop and Start-menu shortcuts; uninstall entry under HKCU only (no machine-wide entry, no elevation). |
+| First launch (no prior data) | Backend healthy in 8–17 s, including unpacking the demo dataset (38.5 MB database). Sign-in screen rendered. |
+| Local service | Listens on `127.0.0.1` only, on a random free port. A request without the session token is refused (HTTP 403). |
+| Quit | Closing the window stops the backend: no `undercurrent-backend.exe` left running. The shell ends the backend process tree; SQLite transactions protect committed data. |
+| Restart | Healthy in 5 s; database not recreated; a marker record written between runs was still present. |
+| Upgrade (0.2.0 → 0.2.1 test build, app running) | Exit 0. The installer closed the running app and its backend, replaced the files and kept the data (marker record present). The upgraded app started in 5 s. |
+| Uninstall (`/S`) | Exit 0. Program folder, shortcuts and uninstall entry removed. `%APPDATA%\Undercurrent` (database, config, logs) kept. |
+
+Not covered by this run: interactive (non-silent) setup screens, a custom install folder, SmartScreen behaviour for a downloaded file, other Windows versions, and macOS or Linux builds. The 0.2.1 build was made only to test the upgrade path and was not kept.
 
 ### Code signing
 Builds are **unsigned** unless a certificate is provided. To sign on Windows, set `CSC_LINK` (path or base64 of a `.pfx`) and `CSC_KEY_PASSWORD` before running electron-builder. Without signing, SmartScreen shows "Windows protected your PC"; users choose *More info → Run anyway*.

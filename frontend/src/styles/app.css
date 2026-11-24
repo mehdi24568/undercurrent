@@ -533,7 +533,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .check.ok { color: var(--good-ink); } .check.bad { color: var(--st-critical-ink); }
 
 /* relationships */
-.relrow td .ends { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.relrow td .ends { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; min-width: 190px; }
 .relrow td .arrow { color: var(--muted); font-family: var(--font-mono); }
 .ver { font: 500 10px var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 6px; border-radius: 2px; border: 1px solid var(--rule-2); color: var(--ink-2); white-space: nowrap; }
 .ver.registry, .ver.system_of_record { border-color: var(--accent-2); color: var(--accent-ink); }

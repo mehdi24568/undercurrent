@@ -5,6 +5,7 @@ copyright: Copyright © 2026 Undercurrent contributors
 directories:
   output: release
   buildResources: build
+electronDist: node_modules/electron/dist   # use the runtime installed by npm (no second download)
 files:
   - main.js
   - preload.js

@@ -115,9 +115,14 @@ def _desktop(settings, port: int, seed: str | None) -> int:
                 if n.startswith("/") or ".." in Path(n).parts:
                     raise RuntimeError("Unsafe path in seed archive")
             for n in z.namelist():
-                target = (settings.artifact_dir / n[len("artifacts/"):]) if n.startswith("artifacts/") else (settings.data_dir / n[len("data/"):])
                 if n.endswith("/"):
                     continue
+                if n.startswith("artifacts/"):
+                    target = settings.artifact_dir / n[len("artifacts/"):]
+                elif n.startswith("data/"):
+                    target = settings.data_dir / n[len("data/"):]
+                else:
+                    target = settings.data_dir / Path(n).name  # e.g. SEED.json (provenance of the demo dataset)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(n) as src, open(target, "wb") as dst:
                     dst.write(src.read())
