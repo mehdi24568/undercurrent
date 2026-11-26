@@ -2,11 +2,39 @@
 
 <p align="center"><b>See what connects. Understand what changes. Act with evidence.</b></p>
 
+<p align="center">
+  <a href="https://github.com/mehdi24568/undercurrent/actions/workflows/ci.yml"><img src="https://github.com/mehdi24568/undercurrent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/mehdi24568/undercurrent/releases"><img src="https://img.shields.io/github/v/release/mehdi24568/undercurrent" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache 2.0 licence"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/mehdi24568/undercurrent/releases/latest"><b>Download for Windows</b></a> ·
+  <a href="#five-minute-demo">Five-minute demo</a> ·
+  <a href="#engineering-worth-a-look">Engineering highlights</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/MODEL_CARD.md">Model card</a>
+</p>
+
 Undercurrent is a **financial intelligence and decision platform**. It turns fragmented financial records (loan systems, fund reports, registry filings, borrower statements, vendor data) into one picture of positions, counterparties and relationships. It shows what changed and why it matters, traces every figure to its source, explores what could happen next, and carries the work through investigation to a reviewed, documented decision.
 
 > **Demonstration build on synthetic data.** Every organisation, person, figure and document in the bundled dataset is fictional and machine-generated (demo lender: *Halvane Bank N.A.*). Model results measure recovery of a known data-generating process, not real-world performance. **Decision support only:** Undercurrent recommends; people decide.
 
 ![Daily brief](docs/screenshots/overview.jpg)
+
+## At a glance
+* **What it is:** a desktop and web app for credit-portfolio teams. It links loan-system, fund-report, registry and statement records into one picture, flags what changed, and takes an analyst from a signal to an approved, audited decision.
+* **Built with:** Python 3.11+ · FastAPI · SQLAlchemy · pandas · scikit-learn · LightGBM · NetworkX · SciPy · React 18 · TypeScript · Vite · TanStack Query · Electron · PyInstaller · optional local LLM through Ollama.
+* **Quality:** 87 backend and 8 frontend tests; ruff, ESLint and TypeScript checks clean; CI on Ubuntu and Windows; the Windows installer was tested through install, restart, upgrade and uninstall.
+
+### Engineering worth a look
+| Problem | Approach | Code |
+|---|---|---|
+| Models quietly using information from the future | Every record carries the date it was received. Models, signals and dossiers use only what had arrived by each decision date. Fixing this lowered test AUC from 0.827 to 0.793, and the lower figure is the one reported. | [metrics.py](backend/undercurrent/analytics/metrics.py) |
+| Exposure totals that don't reconcile | Direct exposure plus look-through exposure via financed funds plus an explicit unallocated line. Every unit is allocated exactly once, and a test enforces it. | [exposure.py](backend/undercurrent/analytics/exposure.py) |
+| The same company under different names in different systems | A learned matcher over 9 similarity features: 100% precision and 96.5% recall on 2,232 synthetic names. Uncertain matches link nothing until an analyst confirms them. | [resolution.py](backend/undercurrent/entities/resolution.py) |
+| Language models that invent numbers | Evidence is retrieved first. Every figure the model writes is checked against the evidence it cites, and mis-cited figures are blocked. Adversarial tests cover prompt injection. | [verify.py](backend/undercurrent/ai/verify.py) · [tests](backend/tests/test_ai_safety.py) |
+| Shipping a Python and React app to non-technical users | An Electron shell around a PyInstaller-bundled backend: loopback-only service, a token for each session, demo data on first run, backups and restore, a per-user installer. | [main.js](desktop/main.js) · [RELEASE.md](docs/RELEASE.md) |
 
 ## What it helps professionals answer
 
@@ -32,7 +60,7 @@ The flagship workflow follows a synthetic case: a borrower whose 270m receivable
 ## Install
 
 ### Desktop (Windows)
-Download `Undercurrent-Setup-0.2.0-x64.exe` from the GitHub release (or build it, see below) and run it. The installer is per-user and needs no administrator rights. It installs the app with a bundled backend; no Python, Node.js or database is needed. The app opens with a demo dataset already loaded. User data lives in `%APPDATA%\Undercurrent` and survives upgrades and uninstalls. Builds are unsigned unless signed at build time: SmartScreen may ask you to confirm (*More info → Run anyway*). The installer is about 194 MB and the installed app about 550 MB. [docs/RELEASE.md](docs/RELEASE.md) lists what was verified on Windows 11.
+Download `Undercurrent-Setup-0.2.0-x64.exe` from the [latest release](https://github.com/mehdi24568/undercurrent/releases/latest) (or build it, see below) and run it. The installer is per-user and needs no administrator rights. It installs the app with a bundled backend; no Python, Node.js or database is needed. The app opens with a demo dataset already loaded. User data lives in `%APPDATA%\Undercurrent` and survives upgrades and uninstalls. Builds are unsigned unless signed at build time: SmartScreen may ask you to confirm (*More info → Run anyway*). The installer is about 194 MB and the installed app about 550 MB. [docs/RELEASE.md](docs/RELEASE.md) lists what was verified on Windows 11.
 
 ![Undercurrent desktop app on Windows](docs/screenshots/desktop.jpg)
 
@@ -48,7 +76,7 @@ Requirements: Python 3.11+ and Node.js 18+.
 On macOS or Linux: `./install.sh && ./run.sh`. Open **http://127.0.0.1:8000** and choose a persona: *Rowan Ellery* (analyst), *Jun Okafor* (credit officer) or *Platform Admin*.
 
 ### Docker (PostgreSQL)
-`docker compose up --build`. Maintained in CI, but not executed in the development environment of this release.
+`docker compose up --build`. CI builds the image on every push; running the full Compose stack was not tested for this release.
 
 ## Five-minute demo
 Use **Guided demo** in the sidebar, or follow these steps:
@@ -74,7 +102,29 @@ Undercurrent works fully without AI. To add a local model: install [Ollama](http
 On this release's test machine (CPU only, Ollama 0.40.16), `qwen3:1.7b` answered dossier questions in about 40–50 s with all claims verified. Larger models were slower. Details are in [CHANGELOG.md](CHANGELOG.md). No model weights are bundled.
 
 ## How it is built
-A modular monolith: FastAPI + SQLAlchemy (SQLite by default, PostgreSQL supported) serving a React/TypeScript app, with analytics in Python (pandas, scikit-learn, LightGBM, NetworkX, SciPy), wrapped in Electron for the desktop. Read: [Architecture](docs/ARCHITECTURE.md) · [Data dictionary](docs/DATA_DICTIONARY.md) · [Model card](docs/MODEL_CARD.md) · [Value realisation](docs/VALUE_REALISATION.md) · [Decisions & limitations](docs/DECISIONS_AND_LIMITATIONS.md) · [Security](SECURITY.md) · [Release & build](docs/RELEASE.md) · [Design](docs/DESIGN.md) · [Product thesis](docs/PRODUCT_THESIS.md) · [Competitive research](docs/COMPETITIVE_RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Audit](docs/AUDIT.md).
+A modular monolith: FastAPI + SQLAlchemy (SQLite by default, PostgreSQL supported) serving a React/TypeScript app, with analytics in Python (pandas, scikit-learn, LightGBM, NetworkX, SciPy), wrapped in Electron for the desktop.
+
+```mermaid
+flowchart LR
+  subgraph SRC["Source records (synthetic)"]
+    L[Loan system]
+    F[Fund reports]
+    R[Registry filings]
+    S[Borrower statements]
+  end
+  SRC --> I["Ingest and validate<br/>(received dates kept)"]
+  I --> E[Entity resolution]
+  E --> DB[("SQLite or PostgreSQL")]
+  DB --> A["Analytics<br/>exposure · PD models · signals · scenarios"]
+  DB --> W["Workflow<br/>investigations · cases · four-eyes · audit log"]
+  A --> API[FastAPI]
+  W --> API
+  AI["Optional local LLM (Ollama)<br/>claims verified against evidence"] -.-> API
+  API --> UI[React + TypeScript interface]
+  UI --> D["Electron desktop app<br/>(bundles the API and interface)"]
+```
+
+Read: [Architecture](docs/ARCHITECTURE.md) · [Data dictionary](docs/DATA_DICTIONARY.md) · [Model card](docs/MODEL_CARD.md) · [Value realisation](docs/VALUE_REALISATION.md) · [Decisions & limitations](docs/DECISIONS_AND_LIMITATIONS.md) · [Security](SECURITY.md) · [Release & build](docs/RELEASE.md) · [Design](docs/DESIGN.md) · [Product thesis](docs/PRODUCT_THESIS.md) · [Competitive research](docs/COMPETITIVE_RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Audit](docs/AUDIT.md).
 
 ### Quantitative integrity, in brief
 * **No look-ahead from reporting lags.** Sources carry the date they were received, and models, signals and dossiers use only what had arrived by each decision date. Measured effect: champion test AUC 0.827 → **0.793** (PR-AUC 0.277 → 0.165).
