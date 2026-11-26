@@ -2,6 +2,7 @@
 # Build:  python -m PyInstaller desktop/backend/undercurrent-backend.spec --noconfirm --distpath desktop/dist-backend --workpath desktop/build-backend
 # -*- mode: python ; coding: utf-8 -*-
 import os
+import sys
 
 from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
@@ -32,6 +33,7 @@ pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz, a.scripts, [], exclude_binaries=True, name="undercurrent-backend", debug=False, strip=False, upx=False,
     console=True,  # the desktop shell hides the window (windowsHide) and captures stdout/stderr to the log folder
-    icon=os.path.join(here, "..", "build", "icon.ico"),
+    # Windows only: the backend runs hidden, and on macOS a .ico would need Pillow to convert
+    icon=os.path.join(here, "..", "build", "icon.ico") if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="undercurrent-backend")  # noqa: F821
