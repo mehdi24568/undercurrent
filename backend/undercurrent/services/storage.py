@@ -15,7 +15,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import __version__, db
@@ -117,27 +117,31 @@ def reset_workflow(s: Session, user: str) -> dict:
     imported_docs = s.execute(select(db.SourceDocument.id).where(db.SourceDocument.source_type.like("import:%"))).scalars().all()
     if imported_docs:
         s.execute(delete(db.TradeLink).where(db.TradeLink.source_document_id.in_(imported_docs)))
-    for t in ("finding", "task", "signal_review", "watch_item", "memo", "credit_case", "investigation", "upload"):
+    for t in db.WORK_TABLES:
         model = next(m for m in db.Base.registry.mappers if m.class_.__tablename__ == t).class_
         counts[t] = s.execute(delete(model)).rowcount
+    # user scenarios and their runs; the built-in definitions stay
+    own = s.execute(select(db.Scenario.id).where(db.Scenario.builtin.is_(False))).scalars().all()
+    counts["scenario_run"] = s.execute(delete(db.ScenarioRun).where((db.ScenarioRun.run_by != "system") | db.ScenarioRun.scenario_id.in_(own))).rowcount
+    counts["scenario"] = s.execute(delete(db.Scenario).where(db.Scenario.id.in_(own))).rowcount
     if imported_docs:
         s.execute(delete(db.SourceDocument).where(db.SourceDocument.id.in_(imported_docs)))
-    # revert analyst entity-resolution decisions to the matcher's proposal (unlinked, pending review)
+    # restore every name to its state before the first analyst decision
+    from .resolution import propagate
     reverted = 0
-    ents = {e.ref: e for e in s.execute(select(db.Entity)).scalars()}
-    for a in s.execute(select(db.Alias).where(db.Alias.reviewed_by.is_not(None))).scalars().all():
-        top = (a.candidates or [{}])[0] if a.candidates else {}
-        prop = ents.get(top.get("ref")) if top else None
-        a.status, a.entity_id, a.reviewed_by, a.reviewed_at = "pending", prop.id if prop else None, None, None
-        a.confidence = float(top.get("p", top.get("confidence", a.confidence))) if top else a.confidence
-        a.method = "model"
-        for tbl, col, ent_col in ((db.Holding, db.Holding.alias_id, "borrower_entity_id"), (db.CollateralClaim, db.CollateralClaim.debtor_alias_id, "debtor_entity_id"),
-                                  (db.Facility, db.Facility.borrower_alias_id, "borrower_entity_id")):
-            s.execute(update(tbl).where(col == a.id).values(**{ent_col: None, "group_id": None}))
-        s.execute(update(db.TradeLink).where(db.TradeLink.supplier_alias_id == a.id).values(supplier_group_id=None))
-        s.execute(update(db.TradeLink).where(db.TradeLink.customer_alias_id == a.id).values(customer_group_id=None))
-        s.execute(update(db.CreditEvent).where(db.CreditEvent.alias_id == a.id).values(group_id=None))
+    first: dict[int, dict] = {}
+    for d in s.execute(select(db.AliasDecision).order_by(db.AliasDecision.id)).scalars():
+        first.setdefault(d.alias_id, d.before)
+    for a in s.execute(select(db.Alias).where(db.Alias.reviewed_by.is_not(None) | db.Alias.id.in_(list(first)))).scalars().all():
+        b = first.get(a.id)
+        if b is None:  # decided before decisions were stored individually: fall back to the matcher's proposal
+            top = (a.candidates or [{}])[0]
+            ent = s.execute(select(db.Entity.id).where(db.Entity.ref == top.get("ref"))).scalar_one_or_none() if top else None
+            b = dict(entity_id=ent, status="pending", confidence=float(top.get("p", a.confidence)), method="model")
+        a.entity_id, a.status, a.confidence, a.method, a.reviewed_by, a.reviewed_at = b["entity_id"], b["status"], b["confidence"], b["method"], None, None
+        propagate(s, a)
         reverted += 1
+    s.execute(delete(db.AliasDecision))
     counts["entity_decisions_reverted"] = reverted
     s.execute(delete(db.ValueAssumption))
     from .value import seed_assumptions

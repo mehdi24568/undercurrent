@@ -155,19 +155,24 @@ def for_group(registry: list[dict], gid: int, entity_ids: set[str]) -> list[dict
 EDGE_TEXT = {
     "supplies": "supplies (revenue dependence)", "sponsors": "is the sponsor of", "holds": "holds a loan to",
     "lends": "lends directly to", "finances": "finances (back-leverage)", "claims": "has a registered claim on",
+    "guarantees": "guarantees debt of", "invests": "holds an interest in",
 }
 
 
-def paths(G: nx.DiGraph, source: str, target: str, k: int = 5, cutoff: int = 4, through_bank: bool = False) -> list[dict]:
+def paths(G: nx.MultiDiGraph, source: str, target: str, k: int = 5, cutoff: int = 4, through_bank: bool = False) -> list[dict]:
     """Up to k shortest relationship paths between two nodes, explained edge by edge.
 
+    Two parties can be linked in several ways at once (a sponsor that also supplies, a fund that also guarantees), so
+    every step lists all parallel relationships, not just one of them.
     Paths through our own bank are excluded by default: "we lend to both" connects everything and explains nothing.
     """
     U = nx.Graph()
     for u, v, d in G.edges(data=True):
         if not through_bank and (G.nodes[u].get("kind") == "bank" or G.nodes[v].get("kind") == "bank"):
             continue
-        U.add_edge(u, v, **d, direction=(u, v))
+        if not U.has_edge(u, v):
+            U.add_edge(u, v, links=[])
+        U.edges[u, v]["links"].append((u, v, d))
     if source not in U or target not in U:
         return []
     out = []
@@ -177,10 +182,9 @@ def paths(G: nx.DiGraph, source: str, target: str, k: int = 5, cutoff: int = 4, 
                 break
             steps = []
             for a, b in zip(p[:-1], p[1:], strict=True):
-                d = U.edges[a, b]
-                u, v = d["direction"]
-                steps.append(dict(source=u, source_label=G.nodes[u].get("label"), target=v, target_label=G.nodes[v].get("label"),
-                                  type=d.get("type"), text=EDGE_TEXT.get(d.get("type"), d.get("type")), weight=d.get("weight")))
+                links = [dict(source=u, source_label=G.nodes[u].get("label"), target=v, target_label=G.nodes[v].get("label"),
+                              type=d.get("type"), text=EDGE_TEXT.get(d.get("type"), d.get("type")), weight=d.get("weight")) for u, v, d in U.edges[a, b]["links"]]
+                steps.append(dict(links[0], parallel=links[1:]))
             out.append(dict(nodes=[dict(id=n, label=G.nodes[n].get("label"), kind=G.nodes[n].get("kind"), group_id=G.nodes[n].get("group_id")) for n in p],
                             steps=steps, length=len(p) - 1))
             if len(out) >= k:

@@ -122,7 +122,10 @@ def test_exposure_trace_and_reconciliation_endpoints(client, analyst, showcase_g
     tr = client.get(f"/api/groups/{showcase_gid}/exposure-trace", headers=analyst).json()
     assert tr["total_ead"] == pytest.approx(tr["direct_ead"] + tr["lt_ead"])
     rec = client.get("/api/exposure/reconciliation", headers=analyst).json()
-    assert rec["allocated_ead"] + rec["unallocated_ead"] == pytest.approx(rec["back_leverage_ead"], rel=1e-9)
+    # each fund facility: linked + unlinked positions = the facility's own EAD
+    assert rec["funds"] and all(f["check"] == pytest.approx(0.0, abs=1e-6) for f in rec["funds"])
+    assert rec["bridge"]["difference"] == pytest.approx(0.0, abs=1e-6)
+    assert {r["system"] for r in rec["bridge"]["systems"]} >= {"loan_system", "fund_report"}
 
 
 def test_csv_import_reports_every_rejected_row(client, analyst, state):

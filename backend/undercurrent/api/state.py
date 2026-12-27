@@ -22,7 +22,7 @@ from .. import db
 from ..analytics import exposure as expo
 from ..analytics.book import Book, load_book, shift_period
 from ..analytics.models import FEATURE_LABELS, model_frame
-from ..analytics.network import build_graph, centrality, debtrank, ego
+from ..analytics.network import build_graph, centrality, debtrank, ego, network_analytics
 from ..analytics.signals import priority_queue
 from ..config import Settings
 from ..ingest.taxonomy import COUNTRY_NAMES, SECTORS
@@ -87,27 +87,32 @@ class AppState:
         self.evaluation = json.loads((s.artifact_dir / "evaluation.json").read_text(encoding="utf-8"))
         self.signals_df = sig
         self.mframe = model_frame(self.panel)
-        self.lt_hist = expo.lookthrough_history(self.book)
         self._derive()
         self.loaded = True
         log.info("State loaded: %d groups, %d exposures, as of %s", len(self.book.groups), len(self.exposures), self.book.as_of)
 
     def _derive(self) -> None:
         b = self.book
-        self.exposures = expo.current_exposures(b)
+        self._history: dict[str, pd.DataFrame] = {}
+        self._net: dict | None = None
+        self.ledger = expo.exposure_ledger(b)
+        self.exposures = expo.current_exposures(b, lines=self.ledger)
         self.cgroups = expo.connected_groups(b, self.exposures)
         self.cg_by_member = {m: g for g in self.cgroups for m in g["members"]}
         self.concentrations = expo.concentrations(b, self.exposures)
         asof = b.as_of
         self.pd_asof = self.scores.xs(asof, level=1)["pd_12m"] if asof in self.scores.index.get_level_values(1) else pd.Series(dtype=float)
-        self.summary = expo.summary(b, self.exposures, self.pd_asof.to_frame())
+        self.summary = expo.summary(b, self.exposures, self.pd_asof.to_frame(), lines=self.ledger)
         sig_now = self.signals_df[self.signals_df["period"] == asof]
-        self.signals_asof = sig_now.to_dict("records")
+        if b.merges:  # alerts raised on a merged group belong to the surviving group
+            sig_now = sig_now.assign(group_id=sig_now["group_id"].map(lambda g: b.merges.get(int(g), int(g)))).sort_values("severity").drop_duplicates(["group_id", "code"])
+        rel = (self.evaluation.get("alert_backtest") or {}).get("by_code", {})
+        self.signals_asof = [dict(x, reliability=signal_reliability(rel.get(x["code"]))) for x in sig_now.to_dict("records") if int(x["group_id"]) in b.groups.index]
         self.queue = priority_queue(self.signals_asof, self.exposures[self.exposures["status"] != "default"], self.pd_asof, asof)
         self.queue_by_group = {q["group_id"]: q for q in self.queue}
         self.G = build_graph(b, self.exposures, self.pd_asof)
         self.centrality = centrality(self.G)
-        self.reconciliation = expo.book_reconciliation(b, self.exposures)
+        self.reconciliation = expo.book_reconciliation(b, self.exposures, lines=self.ledger)
         self._rel = None
 
     def relationships(self) -> list[dict]:
@@ -119,27 +124,47 @@ class AppState:
             self._rel = build_registry(self.book, aliases, self.cgroups)
         return self._rel
 
+    def exposures_at(self, period: str) -> pd.DataFrame:
+        """Exposure by obligor at an earlier period end, from the same ledger rules (computed once, then kept)."""
+        if period == self.as_of:
+            return self.exposures
+        if period not in self._history:
+            self._history[period] = expo.current_exposures(self.book, period)
+        return self._history[period]
+
     def portfolio_history(self, n: int = 12) -> list[dict]:
-        periods = [shift_period(self.as_of, -k) for k in range(n - 1, -1, -1)]
-        eff = self.panel_effective
+        """Book trend. Every point uses the same exposure rules as the headline figures."""
         out, prev = [], None
-        for p in periods:
-            try:
-                dx = eff.xs(p, level=1)["direct_ead"].fillna(0)
-            except KeyError:
+        for p in [shift_period(self.as_of, -k) for k in range(n - 1, -1, -1)]:
+            if p not in self.book.periods:
                 continue
-            lt = self.lt_hist.xs(p, level=1)["lt_ead"] if p in self.lt_hist.index.get_level_values(1) else pd.Series(dtype=float)
-            tot = dx.add(lt, fill_value=0)
-            tot = tot[tot > 0]
+            e = self.exposures_at(p)
+            tot = e["total_ead"]
             cur = set(int(x) for x in tot.index)
             pdp = self.scores.xs(p, level=1)["pd_12m"] if p in self.scores.index.get_level_values(1) else pd.Series(dtype=float)
             common = tot.index.intersection(pdp.index)
-            out.append(dict(period=p, direct_ead=float(dx.sum()), lt_ead=float(lt.sum()), total_ead=float(tot.sum()), obligors=len(cur),
+            out.append(dict(period=p, direct_ead=float(e["direct_ead"].sum()), lt_ead=float(e["lt_ead"].sum()), loan_ead=float(e["loan_ead"].sum()),
+                            other_direct_ead=float((e["direct_ead"] - e["loan_ead"]).sum()), total_ead=float(tot.sum()), obligors=len(cur),
                             new_obligors=len(cur - prev) if prev is not None else None, exited_obligors=len(prev - cur) if prev is not None else None,
                             ewpd=float((tot[common] * pdp[common]).sum() / tot[common].sum()) if tot[common].sum() else None,
                             top10_share=float(tot.sort_values(ascending=False).head(10).sum() / tot.sum()) if tot.sum() else None))
             prev = cur
         return out
+
+    def group_exposure_history(self, gid: int, n: int = 20) -> list[dict]:
+        out = []
+        for p in [shift_period(self.as_of, -k) for k in range(n - 1, -1, -1)]:
+            if p not in self.book.periods:
+                continue
+            e = self.exposures_at(p)
+            r = e.loc[gid] if gid in e.index else None
+            out.append(dict(period=p, direct_ead=float(r["direct_ead"]) if r is not None else 0.0, lt_ead=float(r["lt_ead"]) if r is not None else 0.0))
+        return out
+
+    def network(self) -> dict:
+        if self._net is None:
+            self._net = network_analytics(self.book, self.G, self.exposures, self.pd_asof)
+        return self._net
 
     def invalidate(self) -> None:
         with self.lock:
@@ -150,7 +175,6 @@ class AppState:
         with self.lock:
             with db.get_engine().connect() as conn:
                 self.book = load_book(conn)
-            self.lt_hist = expo.lookthrough_history(self.book)
             self._derive()
 
     # ------------------------------------------------------------------ helpers
@@ -214,7 +238,9 @@ class AppState:
         e = self.exposures.loc[gid] if gid in self.exposures.index else None
         exposure = None
         if e is not None:
-            exposure = dict(direct_ead=float(e["direct_ead"]), direct_drawn=float(e["direct_drawn"]), direct_commitment=float(e["direct_commitment"]),
+            exposure = dict({k: float(e[k]) for k in ("loan_ead", "securities_ead", "contingent_ead", "derivative_ead", "ff_ead", "fi_ead", "gross", "contingent", "secured", "unsecured",
+                                                      "unvalued", "guaranteed", "guarantees_given", "net", "lex_ead")},
+                            direct_ead=float(e["direct_ead"]), direct_drawn=float(e["direct_drawn"]), direct_commitment=float(e["direct_commitment"]),
                             lt_ead=float(e["lt_ead"]), lt_par=float(e["lt_par"]), total_ead=float(e["total_ead"]), lgd=float(e["lgd"]),
                             funds=e["funds"], multiple_of_direct=float(e["total_ead"] / e["direct_ead"]) if e["direct_ead"] > 0 else None)
         cg = self.cg_by_member.get(gid)
@@ -310,10 +336,9 @@ class AppState:
             for c in RATIO_SERIES:
                 if c in sub.columns:
                     ratios[c] = [dict(period=p, value=None if pd.isna(v) else float(v)) for p, v in sub[c].items()]
-        lt = []
-        if gid in self.lt_hist.index.get_level_values(0):
-            lt = [dict(period=p, value=float(v)) for p, v in self.lt_hist.loc[gid]["lt_ead"].items()]
-        ratios["lt_ead"] = lt
+        hist = self.group_exposure_history(gid, 24)
+        ratios["lt_ead"] = [dict(period=h["period"], value=h["lt_ead"]) for h in hist]
+        ratios["direct_ead"] = [dict(period=h["period"], value=h["direct_ead"]) for h in hist]
         holdings = b.holdings[b.holdings["group_id"] == gid]
         marks = {}
         for (fid, inst), sub in holdings.groupby(["fund_entity_id", "instrument"]):
@@ -333,7 +358,7 @@ class AppState:
     def book_graph(self) -> dict:
         nodes = [n for n in self.G.nodes if n in self.layout]
         keep = set(nodes)
-        edges = [(u, v, d) for u, v, d in self.G.edges(data=True) if u in keep and v in keep and d.get("type") != "claims"]
+        edges = [(u, v, d) for u, v, d in self.G.edges(data=True) if u in keep and v in keep and d.get("type") not in ("claims", "guarantees")]
         return self._graph_payload(nodes, edges, center=None)
 
     def _graph_payload(self, nodes: list[str], edges: list, center: str | None) -> dict:
@@ -349,7 +374,7 @@ class AppState:
                                   in_book=d.get("in_book"), critical=gid in crit if gid is not None else False, x=x, y=y,
                                   connected_group=self.cg_by_member.get(gid, {}).get("lead_group_id") if gid is not None else None))
         out_edges = [dict(source=u, target=v, type=d.get("type"), weight=d.get("weight"), lt_ead=d.get("lt_ead"), mark=d.get("mark"),
-                          collateral=d.get("collateral")) for u, v, d in edges]
+                          collateral=d.get("collateral"), instruments=d.get("instruments")) for u, v, d in edges]
         return dict(center=center, nodes=out_nodes, edges=out_edges)
 
     def contagion(self, gids: list[int], severity: float, kappa: float) -> dict:
@@ -377,6 +402,14 @@ class AppState:
                 out.append(dict(self.group_card(gid), score=round(score), match=name, kind="legal_entity"))
         out.sort(key=lambda r: (-r["score"], -(r["total_ead"] or 0)))
         return out[:limit]
+
+
+def signal_reliability(r: dict | None) -> dict | None:
+    """How this alert performed on unseen quarters, in the form shown next to it."""
+    if not r:
+        return None
+    return dict(verdict=r["verdict"], target=r["target"], precision=r["precision"], precision_ci=r["precision_ci"], recall=r["recall"], alerts=r["alerts"], companies=r["companies"],
+                lift=r["lift"], median_lead_quarters=r["lead_time"]["median_quarters"], against_planted_cases=r.get("against_planted_cases"), basis="backtest on synthetic data, unseen quarters")
 
 
 _state: AppState | None = None

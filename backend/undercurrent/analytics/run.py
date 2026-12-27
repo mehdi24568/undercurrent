@@ -16,14 +16,15 @@ from .. import db
 from ..config import Settings
 from ..entities.resolution import evaluate as er_evaluate
 from . import anomaly as anom
+from .backtest import alert_backtest
 from .book import load_book, shift_period
 from .exposure import connected_groups, current_exposures
 from .metrics import compute_panel, knowledge_frame
-from .models import FULL_FEATURES, train_and_evaluate
+from .models import FULL_FEATURES, TEST, train_and_evaluate
 from .network import build_graph, layout
 from .portfolio import simulate
 from .signals import build_signals
-from .stress import BUILTIN_SCENARIOS
+from .stress import BUILTIN_SCENARIOS, normalise
 
 log = logging.getLogger("undercurrent.analytics")
 
@@ -53,8 +54,11 @@ def evaluate_entity_resolution(session, truth_path: Path) -> dict:
     res = {}
     for a in session.execute(select(db.Alias)).scalars():
         src = "fund" if a.source_type.startswith("fund:") else a.source_type
-        status = {"auto": "auto", "pending": "review", "unmatched": "unmatched", "confirmed": "auto", "rejected": "unmatched"}[a.status]
-        res[(a.source_type, a.raw_name)] = Resolution(a.raw_name, ents.get(a.entity_id), a.confidence, status, a.method, [])
+        # analyst decisions are not the matcher's work: a decided name counts as "sent to review" with its original top candidate
+        decided = a.status in ("pending", "confirmed", "rejected")
+        status = "review" if decided else a.status
+        ref = (a.candidates[0]["ref"] if a.candidates else None) if decided else ents.get(a.entity_id)
+        res[(a.source_type, a.raw_name)] = Resolution(a.raw_name, ref, a.confidence, status, a.method, [])
         res.setdefault((src, a.raw_name), res[(a.source_type, a.raw_name)])
     overall = er_evaluate(res, truth)
     by_source = {}
@@ -99,6 +103,14 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
         while (s["group_id"], s["code"], shift_period(start, -1)) in fired:
             start = shift_period(start, -1)
         s["first_seen"] = start
+    hidden = {}
+    if truth_hl.exists():
+        for r in pd.read_csv(truth_hl, dtype=str, keep_default_na=False).to_dict("records"):
+            g = group_of_ref.get(r["top_ref"])
+            if g is not None and r.get("effective") == "Y":
+                hidden[g] = r["hidden_start"]
+    test_periods = [p for p in book.periods if TEST[0] <= p <= TEST[1]]
+    backtest = alert_backtest(book, panel, tm.eval_scores, an_scores, recon, test_periods, "evaluation-model", hidden_truth=hidden)
     pd_asof = scores.xs(book.as_of, level=1)["pd_12m"] if book.as_of in scores.index.get_level_values(1) else pd.Series(dtype=float)
     mc = simulate(book, exp, pd_asof, n_sims=20000)
     G = build_graph(book, exp, pd_asof)
@@ -115,12 +127,14 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
     recon_out = {f"{g}|{p}": v for (g, p), v in recon.items() if p in recent}
     (settings.artifact_dir / "reconciliation.json").write_text(json.dumps(_clean(recon_out)), encoding="utf-8")
     (settings.artifact_dir / "layout.json").write_text(json.dumps(pos), encoding="utf-8")
+    if er_meta is None and (settings.artifact_dir / "evaluation.json").exists():
+        er_meta = json.loads((settings.artifact_dir / "evaluation.json").read_text(encoding="utf-8")).get("entity_resolution") or None
     full_eval = dict(pd_model=ev, anomaly=dict(meta=an_meta, evaluation=an_eval), entity_resolution=er_meta or {},
-                     portfolio_baseline=mc, generated_at=db.utcnow().isoformat(), as_of=book.as_of)
+                     portfolio_baseline=mc, alert_backtest=backtest, generated_at=db.utcnow().isoformat(), as_of=book.as_of)
     (settings.artifact_dir / "evaluation.json").write_text(json.dumps(_clean(full_eval), indent=2), encoding="utf-8")
 
     with db.session_scope() as s:
-        for m in (db.Score, db.Signal, db.ModelRun, db.ScenarioRun):
+        for m in (db.Score, db.Signal, db.ModelRun):
             s.execute(delete(m))
         rows = []
         an = an_scores
@@ -154,15 +168,18 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
         for k, v in dict(model_version=tm.production["version"], model_artifact=tm.production["artifact"], panel_sha256=panel_sha,
                          panel_effective_sha256=eff_sha, analytics_at=db.utcnow().isoformat()).items():
             s.merge(db.SchemaInfo(key=k, value=str(v)))
-        # built-in scenarios + cached baseline simulation
-        existing = {x.key for x in s.execute(select(db.Scenario)).scalars()}
+        # built-in definitions follow the code; user scenarios and every stored run are kept
+        existing = {x.key: x for x in s.execute(select(db.Scenario)).scalars()}
         for sc in BUILTIN_SCENARIOS:
-            if sc["key"] not in existing:
+            if sc["key"] in existing:
+                e = existing[sc["key"]]
+                e.name, e.description, e.params = sc["name"], sc["description"], sc["params"]
+            else:
                 s.add(db.Scenario(key=sc["key"], name=sc["name"], description=sc["description"], params=sc["params"], builtin=True))
         s.flush()
         base = s.execute(select(db.Scenario).where(db.Scenario.key == "baseline")).scalar_one()
         db.sync_sequences(s)
-        s.add(db.ScenarioRun(scenario_id=base.id, run_by="system", results=_clean(dict(portfolio=mc))))
+        s.add(db.ScenarioRun(scenario_id=base.id, run_by="system", results=_clean(dict(portfolio=mc)), config=_clean(normalise(base.params)), data_hash=ev["data_hash"]))
     rep.update(dict(seconds=round(time.time() - t0, 1), signals=len(signals), model_version=tm.production["version"],
                     test_auc=ev["models"]["hazard_gbm_full"]["auc"], exposures=int(len(exp)),
                     connected_groups_large=sum(1 for g in cg if g["pct_tier1"] >= 0.10)))

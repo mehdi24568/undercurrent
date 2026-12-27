@@ -94,7 +94,7 @@ def test_platt_calibration_moves_mean_towards_base_rate():
     assert abs(cal.mean() - y.mean()) < abs(raw.mean() - y.mean())
 
 
-def test_direct_ead_applies_ccf_on_undrawn_revolvers(state):
+def test_loan_ead_applies_ccf_on_undrawn_revolvers(state):
     b = state.book
     fac = b.facilities[(b.facilities["is_ours"]) & (b.facilities["group_id"].notna())]
     bal = b.balances[b.balances["period"] == b.as_of].merge(fac[["group_id", "facility_type"]], left_on="facility_id", right_index=True)
@@ -103,20 +103,44 @@ def test_direct_ead_applies_ccf_on_undrawn_revolvers(state):
     sub = bal[bal["group_id"] == gid]
     rcf = sub["facility_type"] == "Revolving credit facility"
     expected = sub.loc[~rcf, "drawn"].sum() + (sub.loc[rcf, "drawn"] + CCF * (sub.loc[rcf, "commitment"] - sub.loc[rcf, "drawn"]).clip(lower=0)).sum()
-    assert state.exposures.at[gid, "direct_ead"] == pytest.approx(expected)
+    assert state.exposures.at[gid, "loan_ead"] == pytest.approx(expected)
 
 
-def test_lookthrough_allocation_reconciles_to_back_leverage_ead(state):
-    """Every unit of back-leverage EAD is allocated exactly once: to a resolved obligor or to the unallocated line."""
+def test_direct_ead_is_the_sum_of_its_products_recomputed_from_positions(state):
+    """Direct EAD covers loans, bonds, contingent claims and derivatives. Each product is recomputed from the positions."""
+    b = state.book
+    pos = b.positions[b.positions["period"] == b.as_of].merge(b.instruments, left_on="instrument_id", right_index=True, suffixes=("", "_i"))
+    pos = pos[pos["group_id"].notna() & pos["represents_instrument_id"].isna()]
+    ccf = {"standby_letter_of_credit": 1.0, "performance_guarantee": 0.5, "documentary_credit": 0.2}
+    lc = pos[pos["instrument_type"].isin(ccf)]
+    lc_ead = (lc["nominal_usd"] * lc["instrument_type"].map(ccf)).groupby(lc["group_id"]).sum()
+    dv = pos[pos["instrument_type"] == "derivative_netting_set"]
+    dv_ead = pd.Series([max(max(a["positive_mtm"] - a["negative_mtm"], 0) - a["collateral_held"], 0) + 0.005 * n for a, n in zip(dv["attributes"], dv["nominal_usd"], strict=True)],
+                       index=dv["group_id"].astype(int), dtype=float).groupby(level=0).sum()
+    bonds = pos[pos["instrument_type"] == "bond"].groupby("group_id")["carrying_usd"].sum()
+    assert len(lc_ead) and len(dv_ead) and len(bonds)
+    e = state.exposures
+    for col, ref in (("contingent_ead", lc_ead), ("derivative_ead", dv_ead)):
+        for gid, v in ref.items():
+            assert e.at[int(gid), col] == pytest.approx(v)
+    for gid, v in bonds.items():
+        assert e.at[int(gid), "securities_ead"] >= v - 1e-9
+    assert np.allclose(e["direct_ead"], e["loan_ead"] + e["securities_ead"] + e["contingent_ead"] + e["derivative_ead"])
+    assert np.allclose(e["total_ead"], e["direct_ead"] + e["ff_ead"] + e["fi_ead"])
+
+
+def test_fund_facility_is_allocated_exactly_once(state):
+    """Every unit of back-leverage EAD goes either to a linked obligor or to the unallocated line of its fund."""
     from undercurrent.analytics.exposure import book_reconciliation, fund_positions
     fp = fund_positions(state.book, state.as_of)
     rec = book_reconciliation(state.book, state.exposures)
-    lt_total = state.exposures["lt_ead"].sum()
-    assert rec["allocated_ead"] == pytest.approx(lt_total, rel=1e-9)
-    assert rec["allocated_ead"] + rec["unallocated_ead"] == pytest.approx(fp["bl_ead"].sum(), rel=1e-9)
+    unlinked_ff = sum(x["ead"] for x in state.ledger if x["pathway"] == "fund_finance" and x["group_id"] is None)
+    assert state.exposures["ff_ead"].sum() + unlinked_ff == pytest.approx(fp["bl_ead"].sum(), rel=1e-9)
+    assert rec["allocated_ead"] == pytest.approx(state.exposures["lt_ead"].sum(), rel=1e-9)
     for f in rec["funds"]:
         assert abs(f["check"]) < 1e-6
-    assert rec["book_total_ead"] == pytest.approx(state.exposures["direct_ead"].sum() + lt_total + rec["unallocated_ead"])
+    # the book total is the plain sum of the counted ledger lines, whatever the grouping
+    assert rec["book_total_ead"] == pytest.approx(sum(x["ead"] for x in state.ledger if x["counted"]), rel=1e-9)
 
 
 def test_non_accrual_positions_stay_in_the_lookthrough_pool(state):

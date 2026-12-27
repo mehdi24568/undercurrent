@@ -89,9 +89,15 @@ def test_resolver_distinguishes_hard_negatives(resolver):
     assert r.candidates[0]["reasons"], "decisions must carry explanations"
 
 
-def test_registration_number_is_authoritative(resolver):
+def test_registration_number_links_when_the_name_agrees(resolver):
+    r = resolver.resolve("Calder Food Svcs", registration_no="R5")
+    assert r.ref == "R5" and r.method == "registration_no" and r.status == "auto" and r.confidence == 1.0
+
+
+def test_registration_number_that_contradicts_the_name_goes_to_review(resolver):
+    """A mistyped registration number must not silently link the wrong company."""
     r = resolver.resolve("completely different name", registration_no="R5")
-    assert r.ref == "R5" and r.method == "registration_no" and r.confidence == 1.0
+    assert r.ref == "R5" and r.status == "review" and r.confidence < 0.9
 
 
 def test_unrelated_names_are_not_auto_linked(resolver):

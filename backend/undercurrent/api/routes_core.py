@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 
 import numpy as np
-import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -13,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from .. import __version__, db
 from ..ai.runtime import resolve as resolve_ai
-from ..analytics.book import shift_period
 from ..analytics.exposure import fund_positions
 from ..analytics.stress import BUCKET_LABELS, BUCKETS
 from ..config import Settings
@@ -96,30 +94,17 @@ def portfolio_summary(user: CurrentUser = Depends(current_user), state: AppState
     for (_gid, r), b in zip(live.iterrows(), buckets, strict=True):
         matrix[r["sector"]][b] += float(r["total_ead"])
     sector_matrix = [dict(sector=k, label=SECTORS.get(k, k), values=v, total=sum(v)) for k, v in sorted(matrix.items(), key=lambda kv: -sum(kv[1]))]
-    # trend: exposure-weighted PD and exposure, last 12 quarters
-    periods = [shift_period(state.as_of, -k) for k in range(11, -1, -1)]
-    trend = []
-    panel = state.panel
-    for p in periods:
-        try:
-            dx = panel.xs(p, level=1)["direct_ead"].fillna(0)
-        except KeyError:
-            continue
-        lt = state.lt_hist.xs(p, level=1)["lt_ead"] if p in state.lt_hist.index.get_level_values(1) else pd.Series(dtype=float)
-        tot = dx.add(lt, fill_value=0)
-        pdp = state.scores.xs(p, level=1)["pd_12m"] if p in state.scores.index.get_level_values(1) else pd.Series(dtype=float)
-        common = tot.index.intersection(pdp.index)
-        ew = float((tot[common] * pdp[common]).sum() / tot[common].sum()) if tot[common].sum() else None
-        trend.append(dict(period=p, direct_ead=float(dx.sum()), lt_ead=float(lt.sum()), ewpd=ew))
+    trend = state.portfolio_history(12)
     base = s.execute(select(db.ScenarioRun).join(db.Scenario).where(db.Scenario.key == "baseline").order_by(db.ScenarioRun.id.desc()).limit(1)).scalar_one_or_none()
     mc = None
     if base is not None:
         p = base.results.get("portfolio", {})
-        mc = {k: {m: p[k][m] for m in ("el", "ul", "var_99", "var_999", "es_99", "mean_defaults")} for k in ("with_contagion", "without_contagion") if k in p}
+        mc = {k: {m: p[k][m] for m in ("el", "el_se", "ul", "var_99", "var_99_ci", "var_999", "es_99", "es_99_se", "mean_defaults", "convergence")} for k in ("with_contagion", "without_contagion") if k in p}
         mc["contagion_addon"] = p.get("contagion_addon")
         mc["histogram"] = p.get("with_contagion", {}).get("histogram")
         mc["histogram_without"] = p.get("without_contagion", {}).get("histogram")
         mc["params"] = p.get("params")
+        mc["checks"] = p.get("checks")
         mc["tail_contributors"] = p.get("tail_contributors", [])[:10]
     fp = fund_positions(state.book, state.as_of)
     funds = [dict(fund_entity_id=int(fid), **{k: (float(v) if isinstance(v, (int, float, np.floating)) else v) for k, v in r.items()}) for fid, r in fp.iterrows()]

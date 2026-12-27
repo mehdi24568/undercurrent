@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from . import db
 from .config import Settings
-from .entities.resolution import FEATURES, EntityResolver, build_training_pairs
+from .entities.resolution import FEATURES, EntityResolver, build_training_pairs, hard_benchmark
 from .ingest.pipeline import Ingestor
 from .security import hash_password
 from .synth.world import generate
@@ -24,6 +24,19 @@ DEMO_USERS = [
     dict(username="viewer", display_name="Audit Viewer", role="viewer", title="Internal Audit (read-only)"),
 ]
 TIER1_CAPITAL_USD_M = 3000.0  # synthetic demo lender
+ER_BENCHMARK_SEED = 90210  # reported benchmark; thresholds were chosen on seeds 77001-77003
+
+
+def _duplicates(settings: Settings) -> dict:
+    import pandas as pd
+
+    from .analytics.book import load_book
+    from .services.resolution import evaluate_duplicates
+    path = settings.truth_dir / "duplicates_truth.csv"
+    if not path.exists():
+        return {}
+    with db.get_engine().connect() as conn:
+        return evaluate_duplicates(load_book(conn), pd.read_csv(path, dtype=str, keep_default_na=False).to_dict("records"))
 
 
 def seed_users(settings: Settings, demo_password: str | None = None) -> None:
@@ -63,7 +76,10 @@ def bootstrap(settings: Settings, regenerate: bool = True) -> dict:
     with db.session_scope() as s:
         er_eval = evaluate_entity_resolution(s, settings.truth_dir / "entity_name_truth.csv")
     report["entity_resolution"] = er_eval.get("overall", {})
-    report["analytics"] = run_analytics(settings, er_meta=dict(params=er_params, evaluation=er_eval))
+    log.info("Benchmarking the matcher on a harder, independent universe")
+    bench = hard_benchmark(er, seed=ER_BENCHMARK_SEED)
+    report["entity_resolution_hard_benchmark"] = {k: bench[k] for k in ("n", "auto_precision", "auto_recall", "false_merges", "false_splits", "review_rate")}
+    report["analytics"] = run_analytics(settings, er_meta=dict(params=er_params, evaluation=er_eval, hard_benchmark=bench, duplicates=_duplicates(settings)))
     seed_users(settings)
     from .services.audit import record
     with db.session_scope() as s:

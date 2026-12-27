@@ -1,13 +1,15 @@
 """Probability-of-default models: baselines, challengers, champion, evaluation, scoring.
 
-Design choices (see docs/MODEL_EVALUATION.md):
+Design choices (see docs/MODEL_CARD.md):
 * **Temporal validation.** Train on as-of quarters 2018Q4-2022Q4, tune and calibrate on 2023,
   test on 2024Q1-2025Q3 (the last quarters with a fully observed 12-month outcome window).
 * **Champion: discrete-time hazard GBM.** One row per (obligor, as-of, horizon k = 1..8) with target
   "defaults in quarter t+k | survived to t+k-1". Censored horizons are dropped, not mislabelled, and
   the cumulative product gives a PD term structure.
 * **Challengers**: ratio scorecard (LR), full logistic regression, GBM without network features (ablation),
-  GBM with network features, an MLP (neural baseline), plus bank-internal-grade and covenant-breach rules.
+  GBM with network features, a random forest, an MLP (neural baseline), plus bank-internal-grade and covenant-breach rules.
+* **Class imbalance**: defaults are 2-5% of rows. No resampling and no class weights: both would distort the predicted
+  probabilities. Discrimination is judged with PR-AUC and precision/recall at stated cut-offs, not accuracy.
 * **Calibration**: Platt scaling on the validation year (few positives make isotonic unstable).
 """
 
@@ -24,6 +26,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
@@ -135,6 +138,12 @@ def _mlp_pipeline(features: list[str], seed: int) -> Pipeline:
                                                          random_state=seed))])
 
 
+def _rf_pipeline(features: list[str], seed: int) -> Pipeline:
+    num = [f for f in features if f != "sector_code"]
+    pre = ColumnTransformer([("num", SimpleImputer(strategy="median", add_indicator=True), num), ("sec", OneHotEncoder(handle_unknown="ignore"), ["sector_code"])])
+    return Pipeline([("pre", pre), ("rf", RandomForestClassifier(n_estimators=400, min_samples_leaf=15, max_features="sqrt", n_jobs=2, random_state=seed))])
+
+
 class Platt:
     """Logistic recalibration on the log-odds of raw scores."""
 
@@ -207,6 +216,23 @@ def ece(y: np.ndarray, p: np.ndarray, bins: int = 10) -> float:
     order = np.argsort(p)
     chunks = np.array_split(order, bins)
     return float(sum(len(c) * abs(y[c].mean() - p[c].mean()) for c in chunks if len(c)) / len(y))
+
+
+def confusion_at(y: np.ndarray, p: np.ndarray, threshold: float) -> dict:
+    """Confusion matrix and derived rates when every row with p ≥ threshold is flagged."""
+    f = p >= threshold
+    tp, fp, fn, tn = int((f & (y == 1)).sum()), int((f & (y == 0)).sum()), int((~f & (y == 1)).sum()), int((~f & (y == 0)).sum())
+    prec, rec = tp / (tp + fp) if tp + fp else 0.0, tp / (tp + fn) if tp + fn else 0.0
+    return dict(threshold=round(float(threshold), 5), tp=tp, fp=fp, fn=fn, tn=tn, precision=round(prec, 4), recall=round(rec, 4), f1=round(2 * prec * rec / (prec + rec), 4) if prec + rec else 0.0,
+                false_positive_rate=round(fp / (fp + tn), 4) if fp + tn else 0.0, flagged_share=round(float(f.mean()), 4))
+
+
+def calibration_line(y: np.ndarray, p: np.ndarray) -> dict:
+    """Logistic regression of outcomes on the log-odds of the PD. Perfect calibration: intercept 0, slope 1."""
+    z = Platt._logit(np.asarray(p))
+    lr = LogisticRegression(C=1e6, max_iter=1000).fit(z, y)
+    return dict(slope=round(float(lr.coef_[0, 0]), 4), intercept=round(float(lr.intercept_[0]), 4), mean_pd=round(float(np.mean(p)), 5), observed_rate=round(float(np.mean(y)), 5),
+                ratio=round(float(np.mean(p) / np.mean(y)), 3) if np.mean(y) else None)
 
 
 def ks_stat(y: np.ndarray, p: np.ndarray) -> float:
@@ -315,6 +341,7 @@ class TrainedModels:
     production: dict
     evaluation: dict
     scores: pd.DataFrame  # index (group, period): pd_12m, pd_term (list), drivers
+    eval_scores: pd.DataFrame  # pd_12m from the out-of-time evaluation model (trained to 2022Q4), used by the alert backtest
 
 
 STATEMENT_FEATURES = ["lev_adj", "icr", "margin", "rev_growth_yoy", "lev_change_4q", "cash_icr", "ebitda_growth_yoy", "log_revenue",
@@ -386,6 +413,7 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
 
     fit_eval("lr_ratio_scorecard", lambda f: _lr_pipeline(f).fit(tr[f], ytr), RATIO_FEATURES)
     fit_eval("lr_full", lambda f: _lr_pipeline(f, C=0.1).fit(tr[f], ytr), FULL_FEATURES)
+    fit_eval("random_forest", lambda f: _rf_pipeline(f, seed).fit(tr[f], ytr), FULL_FEATURES)
     fit_eval("mlp_full", lambda f: _mlp_pipeline(f, seed).fit(tr[f], ytr), FULL_FEATURES)
     gbm_fin = fit_gbm(tr[FINANCIAL_FEATURES], ytr, va[FINANCIAL_FEATURES], yva, seed=seed)
     fit_eval("gbm_financial", lambda f: gbm_fin, FINANCIAL_FEATURES)
@@ -433,7 +461,11 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
     per_q = {}
     for p, sub in pd.DataFrame({"p": te.index.get_level_values(1), "y": yte, "s": p_hz}).groupby("p"):
         if 0 < sub["y"].sum() < len(sub):
-            per_q[p] = dict(auc=round(float(roc_auc_score(sub["y"], sub["s"])), 4), defaults_next_4q=int(sub["y"].sum()), n=int(len(sub)))
+            per_q[p] = dict(auc=round(float(roc_auc_score(sub["y"], sub["s"])), 4), defaults_next_4q=int(sub["y"].sum()), n=int(len(sub)),
+                            mean_pd=round(float(sub["s"].mean()), 5), observed_rate=round(float(sub["y"].mean()), 5))
+    ops["confusion"] = {f"pd_ge_{int(t * 100)}pct": confusion_at(yte, p_hz, t) for t in (0.05, 0.10, 0.20)}
+    ops["confusion"]["top_decile"] = confusion_at(yte, p_hz, float(np.quantile(p_hz, 0.9)))
+    ops["threshold_note"] = "Cut-offs are review thresholds chosen for this product, not regulatory standards."
     ops["alert_burden"] = {f"pd_ge_{int(t * 100)}pct": alert_burden(te, p_hz, yte, t) for t in (0.05, 0.10, 0.20)}
     # where do network features matter? rows with any network/reconciliation evidence
     net_mask = ((te["customer_distress"].fillna(0) > 0) | (te["unexplained_secured_parties"].fillna(0) > 0)
@@ -470,7 +502,16 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
     ci = cluster_bootstrap(te.index.get_level_values(0).to_numpy(), yte, test_scores)
     calib = dict(hazard_gbm_full=calibration_curve(yte, p_hz), lr_ratio_scorecard=calibration_curve(yte, test_scores["lr_ratio_scorecard"]))
     raw_tr12 = hazard_term(hz, tr[FULL_FEATURES], hcal)[:, 3]
-    stability = dict(psi_train_vs_test=round(psi(raw_tr12, p_hz), 4), auc_by_quarter=per_q)
+    latest = df[df.index.get_level_values(1) == as_of]
+    drift = []
+    for f in FULL_FEATURES:
+        a, b = tr[f].dropna().to_numpy(), latest[f].dropna().to_numpy()
+        if len(a) > 50 and len(b) > 20:
+            drift.append(dict(feature=f, label=FEATURE_LABELS.get(f, f), psi=round(psi(a, b), 4), missing_train=round(float(tr[f].isna().mean()), 4), missing_latest=round(float(latest[f].isna().mean()), 4)))
+    drift.sort(key=lambda d: -d["psi"])
+    stability = dict(psi_train_vs_test=round(psi(raw_tr12, p_hz), 4), auc_by_quarter=per_q, feature_drift=drift[:15],
+                     feature_drift_note="Population stability index, training quarters against the latest quarter. Macro series take one value per quarter, so a high PSI there is expected.")
+    calibration_summary = {n: calibration_line(yte, s) for n, s in test_scores.items()}
     importance = sorted(((f, float(g)) for f, g in zip(hf, hz.booster_.feature_importance("gain"), strict=True)), key=lambda x: -x[1])
     tot = sum(g for _, g in importance) or 1.0
     importance = [dict(feature=f, label=FEATURE_LABELS.get(f, f), gain_share=round(g / tot, 4)) for f, g in importance[:20]]
@@ -509,7 +550,9 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
         sizes=dict(train=int(len(tr)), validation=int(len(va)), test=int(len(te)), train_defaults=int(ytr.sum()),
                    validation_defaults=int(yva.sum()), test_positive_rows=int(yte.sum()),
                    test_defaulting_groups=int(te[te["default_in_4q"] == 1].index.get_level_values(0).nunique())),
-        models=results, operational=ops, bootstrap_ci=ci, calibration=calib, stability=stability,
+        models=results, operational=ops, bootstrap_ci=ci, calibration=calib, calibration_summary=calibration_summary, stability=stability,
+        default_definition="First quarter with a payment default, distressed exchange or insolvency event recorded for the group",
+        prediction_horizon="12 months (four quarters) after the decision date",
         importance=importance, lead_time=lead, champion="hazard_gbm_full", version=version, data_hash=data_hash,
         production=dict(n_estimators=n_iter, train_rows=int(len(hptr))), segments=segments,
         data_quality_sensitivity=dq_sensitivity, lookahead_sensitivity=lookahead,
@@ -522,7 +565,8 @@ def train_and_evaluate(panel: pd.DataFrame, as_of: str, artifact_dir: Path, seed
     scores["pd_12m"] = term_all[:, 3]
     scores["pd_term"] = [list(map(lambda v: round(float(v), 6), r)) for r in term_all]
     scores["drivers"] = contrib
-    return TrainedModels(production=dict(version=version, artifact=str(artifact), n_estimators=n_iter), evaluation=evaluation, scores=scores)
+    return TrainedModels(production=dict(version=version, artifact=str(artifact), n_estimators=n_iter), evaluation=evaluation, scores=scores,
+                         eval_scores=df_eval[["pd_eval"]].rename(columns=dict(pd_eval="pd_12m")))
 
 
 def _contributions(model, X: pd.DataFrame, top: int = 8) -> list[list[dict]]:
