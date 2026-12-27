@@ -239,7 +239,8 @@ def _deterministic_group(state, gid: int, question: str) -> dict:
     elif intent == "missing":
         out += [f"- {m['item']}: {m['why']}" for m in pack["missing"]]
     elif intent == "scenario":
-        out.append(line(f"12-month PD {d('pd')} today and {d('stress_pd')} under the severe global downturn.", "pd", "stress_pd"))
+        out.append(line(f"12-month PD {d('pd')} today. The severe global downturn does not raise the model's score ({d('stress_pd_raw')}), so today's figure is kept.", "pd", "stress_pd_raw")
+                   if "stress_pd_raw" in ids else line(f"12-month PD {d('pd')} today and {d('stress_pd')} under the severe global downturn.", "pd", "stress_pd"))
         out.append("- *Model output under stated assumptions*, not a forecast. Run or compare scenarios in the Scenario Studio.")
     elif intent == "records":
         out += [line(f"Total exposure {d('total_ead')}; {d('net')} remains after collateral and guarantees.", "total_ead", "net"),

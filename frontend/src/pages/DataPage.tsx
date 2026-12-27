@@ -240,8 +240,16 @@ function Audit() {
       </div>
       <table className="t compact">
         <thead><tr><th>#</th><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Object</th><th>Details</th><th>Hash</th></tr></thead>
-        <tbody>{q.data.entries.map((a: any) => <tr key={a.id}><td className="num muted">{a.id}</td><td className="mono tiny">{a.ts.slice(0, 19).replace("T", " ")}</td><td className="small">{a.actor}</td><td className="mono tiny">{a.action}</td><td className="mono tiny">{a.object_type} {a.object_id}</td><td className="tiny muted" style={{ maxWidth: 380 }}><span className="clamp2">{JSON.stringify(a.details)}</span></td><td className="mono tiny">{a.hash}</td></tr>)}</tbody>
+        <tbody>{q.data.entries.map((a: any) => <tr key={a.id}><td className="num muted">{a.id}</td><td className="mono tiny">{a.ts.slice(0, 19).replace("T", " ")}</td><td className="small">{a.actor}</td><td className="mono tiny">{a.action}</td><td className="mono tiny">{a.object_type} {a.object_id}</td><td className="tiny muted" style={{ maxWidth: 380 }}><span className="clamp2" style={{ overflowWrap: "anywhere" }} title={JSON.stringify(a.details)}>{detailText(a.details)}</span></td><td className="mono tiny">{a.hash}</td></tr>)}</tbody>
       </table>
     </>
   );
+}
+
+/** Audit details as "key: value" pairs. The exact JSON stays in the tooltip, because it is what the hash covers. */
+function detailText(d: Record<string, unknown> | null): string {
+  return Object.entries(d || {})
+    .filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0))
+    .map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+    .join(" · ");
 }

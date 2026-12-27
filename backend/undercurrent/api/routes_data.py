@@ -6,7 +6,7 @@ import logging
 import threading
 from collections import Counter
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -50,8 +50,7 @@ def quality(user: CurrentUser = Depends(current_user), s: Session = Depends(sess
 
 @router.get("/data/resolution")
 def resolution_queue(status: str = "pending", user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep),
-                     state: AppState = Depends(state_dep), limit: int = 200):
-    rows = s.execute(select(db.Alias).where(db.Alias.status == status).order_by(db.Alias.confidence.desc()).limit(limit)).scalars().all()
+                     state: AppState = Depends(state_dep), limit: int = Query(200, ge=1, le=1000)):
     out = []
     at_stake: Counter = Counter()
     n_lines: Counter = Counter()
@@ -59,16 +58,16 @@ def resolution_queue(status: str = "pending", user: CurrentUser = Depends(curren
         if x["alias_id"] is not None:
             at_stake[x["alias_id"]] += x["ead"]
             n_lines[x["alias_id"]] += 1
-    for a in rows:
+    # the largest amounts first, before the list is cut: that is where a wrong link costs most
+    rows = sorted(s.execute(select(db.Alias).where(db.Alias.status == status)).scalars().all(), key=lambda a: (-at_stake.get(a.id, 0.0), -a.confidence, a.id))
+    for a in rows[:limit]:
         usage = dict(holdings=s.execute(select(func.count()).select_from(db.Holding).where(db.Holding.alias_id == a.id)).scalar(),
                      filings=s.execute(select(func.count()).select_from(db.CollateralClaim).where(db.CollateralClaim.debtor_alias_id == a.id)).scalar(),
                      trade=s.execute(select(func.count()).select_from(db.TradeLink).where((db.TradeLink.supplier_alias_id == a.id) | (db.TradeLink.customer_alias_id == a.id))).scalar())
         out.append(dict(id=a.id, source=a.source_type, raw_name=a.raw_name, country=a.country, confidence=a.confidence, status=a.status,
                         entity_id=a.entity_id, entity_name=state.entity_name(a.entity_id), candidates=a.candidates, usage=usage,
                         reviewed_by=a.reviewed_by, ead=at_stake.get(a.id, 0.0), ledger_lines=n_lines.get(a.id, 0)))
-    out.sort(key=lambda r: -r["ead"])  # the largest amounts first: that is where a wrong link costs most
-    return dict(rows=out, total=int(s.execute(select(func.count()).select_from(db.Alias).where(db.Alias.status == status)).scalar_one()),
-                ead_at_stake=float(sum(r["ead"] for r in out)))
+    return dict(rows=out, total=len(rows), ead_at_stake=float(sum(at_stake.get(a.id, 0.0) for a in rows)))
 
 
 class ResolveIn(BaseModel):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 
+from ..analytics.signal_catalog import rule_name
 from .evidence import build_evidence
 from .verify import verify_memo
 
@@ -134,7 +135,7 @@ def compose_deterministic(pack: dict) -> dict:
     n_crit = sum(1 for x in ctx["signals"] if x["severity"] == "critical")
     strong = [x for x in ctx["signals"] if x["severity"] in ("critical", "high")]
     if strong:
-        names = ", ".join(dict.fromkeys(x["code"].lower().replace("_", " ") for x in strong))
+        names = ", ".join(dict.fromkeys(rule_name(x["code"]) for x in strong))
         s.append(c(f"Active critical and high-severity signals: {names}.", "inference", *[k for k in ("pd", "unreported_total", "headroom") if k in ids]))
     sections.append(dict(key="summary", heading="Summary", claims=s))
     # exposure
@@ -237,7 +238,8 @@ def compose_deterministic(pack: dict) -> dict:
     if has("pd_24"):
         s.append(c(f"The 24-month cumulative PD is {d('pd_24')}.", "model", "pd_24"))
     if has("stress_pd"):
-        s.append(c(f"Under the severe global downturn scenario the 12-month PD is {d('stress_pd')}.", "model", "stress_pd"))
+        s.append(c(f"The severe global downturn scenario does not raise the model's PD for this company (it scores {d('stress_pd_raw')}), so today's {d('stress_pd')} is kept: stress never lowers a PD here.", "model", "stress_pd", "stress_pd_raw")
+                 if has("stress_pd_raw") else c(f"Under the severe global downturn scenario the 12-month PD is {d('stress_pd')}.", "model", "stress_pd"))
     if has("anom"):
         s.append(c(f"The reporting-pattern anomaly score is at {d('anom')} of the scale of all borrower-quarters.", "model", "anom"))
     if s:
@@ -275,7 +277,7 @@ def compose_deterministic(pack: dict) -> dict:
     sections.append(dict(key="next_steps", heading="Recommended next steps", claims=s))
     rec_text = f"{ACTIONS[action]}. "
     if action != "monitor":
-        rec_text += "Based on the model PD, the hidden-leverage reconciliation and covenant position cited, pending the verification steps above."
+        rec_text += "Based on the model PD, the hidden-leverage reconciliation and covenant position cited, pending the steps listed below."
     missing = [f"{m['item']}: {m['why']}" for m in pack["missing"]]
     headline = f"{ctx['name']}: {ACTIONS[action].lower()}"
     if n_crit:

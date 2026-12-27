@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, download } from "../api";
 import { useAuth } from "../auth";
+import { evidenceLink } from "../components/SignalAnswers";
 import { Empty, ErrorBox, Kind, Loading, PanelHead } from "../components/ui";
 import { stamp } from "../lib/format";
 
@@ -26,6 +27,7 @@ function InvestigationList() {
   const [sp] = useSearchParams();
   const subject = sp.get("subject");
   const list = useQuery({ queryKey: ["investigations"], queryFn: () => api.get("/api/investigations") });
+  const chosen = useQuery({ queryKey: ["identity", Number(subject)], queryFn: () => api.get(`/api/groups/${subject}/identity`), enabled: !!subject });
   const [q, setQ] = useState("");
   const [purpose, setPurpose] = useState("monitoring");
   const search = useQuery({ queryKey: ["search", q], queryFn: () => api.get(`/api/search?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 });
@@ -67,7 +69,7 @@ function InvestigationList() {
             <div className="formrow">
               <label className="field">Purpose<select className="select" value={purpose} onChange={(e) => setPurpose(e.target.value)}>{Object.entries(PURPOSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
               <label className="field">Company<input className="input" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-              {subject && !existing && <button className="btn primary" onClick={() => create.mutate(Number(subject))} disabled={create.isPending}>Open for the selected company (#{subject})</button>}
+              {subject && !existing && <button className="btn primary" onClick={() => create.mutate(Number(subject))} disabled={create.isPending}>Open for {chosen.data?.name || "the selected company"}</button>}
               <ul className="mini">{(search.data?.results || []).slice(0, 8).map((r: any) => (
                 <li key={r.group_id}><span>{r.name}<span className="sub">{r.sector_name}</span></span><button className="btn sm" onClick={() => create.mutate(r.group_id)} disabled={create.isPending}>Open</button></li>
               ))}</ul>
@@ -139,7 +141,10 @@ function InvestigationDetail({ id }: { id: number }) {
             <div className="finding" key={f.id}>
               <div className="fid">F{i + 1}</div>
               <div><div className="ft">{f.title} <Kind k={f.claim_type} /></div>{f.body && <div className="fb">{f.body}</div>}<Origin f={f} />
-                <div className="ev">{f.evidence.map((e: any, k: number) => <span key={k} className="evref" title={e.label}>{e.type}{e.id != null ? ` ${String(e.id).slice(0, 18)}` : ""}{e.period ? ` · ${e.period}` : ""}</span>)}
+                <div className="ev">{f.evidence.map((e: any, k: number) => {
+                  const text = `${String(e.type).replace(/_/g, " ")}${e.id != null ? ` ${String(e.id).slice(0, 18)}` : ""}${e.period ? ` · ${e.period}` : ""}`;
+                  return d.subject_type === "group" ? <Link key={k} className="evref" title={e.label} to={evidenceLink(e, Number(d.subject_id))}>{text}</Link> : <span key={k} className="evref" title={e.label}>{text}</span>;
+                })}
                   {!f.evidence.length && <span className="muted" style={{ fontSize: 11 }}>no source record cited</span>}</div></div>
               <div className="row" style={{ gap: 4, alignItems: "flex-start" }}><span className="pill">{f.status}</span>
                 {editable && f.status === "open" && <><button className="btn sm" onClick={() => patchF.mutate({ fid: f.id, status: "supported" })}>Supported</button><button className="btn sm ghost" onClick={() => patchF.mutate({ fid: f.id, status: "refuted" })}>Refuted</button></>}</div>

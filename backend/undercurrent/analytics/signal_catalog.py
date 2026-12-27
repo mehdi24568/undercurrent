@@ -23,7 +23,7 @@ CATALOG: dict[str, dict] = {
     "COVENANT_HEADROOM": dict(basis="calculated", rule="Minimum headroom < 20% (watch), < 10% (high)",
                               why="Thin headroom means a modest EBITDA decline would trigger a breach.",
                               next="Run a quick sensitivity: the EBITDA decline that would breach (shown in Financial analysis).",
-                              uncertainty="As above; springing covenants are tested only above the utilisation trigger."),
+                              uncertainty="Terms come from the loan system extract; springing covenants are tested only above the utilisation trigger."),
     "ADDBACK_DEPENDENCE": dict(basis="calculated", rule="Passes on adjusted EBITDA but fails on reported EBITDA",
                                why="Compliance depends on management's add-backs; if they are challenged, the borrower is in breach.",
                                next="Request the add-back bridge and test each item against the credit agreement definitions.",
@@ -71,7 +71,7 @@ CATALOG: dict[str, dict] = {
                                   uncertainty="Dependency shares are third-party estimates from a single 2026 snapshot."),
     "CONTAGION_HUB": dict(basis="calculated", rule="At least two of our obligors derive ≥ 20% of revenue from this group",
                           why="Distress here would propagate to other borrowers in our book.", next="Run contagion from the Network tab and review the affected suppliers.",
-                          uncertainty="As above."),
+                          uncertainty="Revenue shares are third-party estimates from a single 2026 snapshot, not confirmed by the companies."),
     "SPONSOR_STRESS": dict(basis="observed", rule="Sponsor had ≥ 2 portfolio defaults in two years",
                            why="Sponsor support capacity or willingness may be reduced.", next="Review the sponsor's other positions in our book.",
                            uncertainty="Sponsor fund vintages differ; not all portfolio companies share support."),
@@ -114,3 +114,22 @@ def describe(code: str) -> dict:
     c = CATALOG.get(code, {})
     return dict(code=code, basis=c.get("basis", "calculated"), rule=c.get("rule", ""), why=c.get("why", ""),
                 next=c.get("next", ""), uncertainty=c.get("uncertainty", ""))
+
+
+NAMES = {
+    "ADDBACK_CREEP": "rising add-backs", "ADDBACK_DEPENDENCE": "covenants met only with add-backs", "CASH_BRIDGE_GAP": "unexplained cash inflow",
+    "CASH_CONVERSION": "weak cash conversion", "CASH_RUNWAY": "short cash runway", "CONTAGION_HUB": "key customer of other borrowers",
+    "COVENANT_BREACH": "covenant breach", "COVENANT_HEADROOM": "thin covenant headroom", "EQUITY_INJECTION": "sponsor equity injection",
+    "EXPOSURE_RISE": "rising exposure", "KEY_CUSTOMER_DISTRESS": "distressed key customer", "LARGE_EXPOSURE": "large connected exposure",
+    "LATE_REPORTING": "late reporting", "LEVERAGE_DRIFT": "rising leverage", "LOW_MARK": "low fund mark", "MANAGEMENT_CHANGE": "management change",
+    "MARK_DISPERSION": "funds disagree on value", "PACKAGE_OVERDUE": "overdue reporting package", "PD_ELEVATED": "elevated default probability",
+    "PD_RISING": "rising default probability", "PIK_TOGGLE": "interest paid in kind", "PROTECTION_GAP": "protection that needs checking",
+    "RECEIVABLES_BUILD": "receivables growing faster than sales", "REPEATED_WAIVERS": "repeated waivers", "REPORTING_ANOMALY": "unusual reporting pattern",
+    "REVOLVER_FULL_DRAW": "revolver fully drawn", "REVOLVER_UTILISATION": "high revolver use", "SPONSOR_STRESS": "sponsor under stress",
+    "UNEXPLAINED_SECURED_PARTY": "unexplained secured parties", "UNREPORTED_CLAIMS": "debt missing from the borrower's schedule",
+}
+
+
+def rule_name(code: str) -> str:
+    """The rule in words, for sentences."""
+    return NAMES.get(code) or code.replace("_", " ").lower()

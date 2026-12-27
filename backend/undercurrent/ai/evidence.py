@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from .. import db
 from ..analytics.book import shift_period
+from ..analytics.signal_catalog import rule_name
 
 
 @dataclass
@@ -250,7 +251,7 @@ def build_evidence(state, gid: int) -> dict:
     for s in prof["signals"]:
         r = bt.get(s["code"])
         if r and r.get("precision") is not None and s["severity"] in ("critical", "high") and not str(r.get("verdict", "")).startswith(("too few", "not judged")):
-            eid = p.add("calculated", "reliability", f"Past precision of the alert {s['code'].replace('_', ' ').lower()} (default within four quarters)", float(r["precision"]), "%", asof,
+            eid = p.add("calculated", "reliability", f"Past precision of the alert {rule_name(s['code'])} (default within four quarters)", float(r["precision"]), "%", asof,
                         dict(type="backtest", record=s["code"], note=f"{r['alerts']} alerts, synthetic test quarters"))
             ids.setdefault("reliability_first", eid)
     # ---------------------------------------------------------- reconciliation
@@ -303,8 +304,11 @@ def build_evidence(state, gid: int) -> dict:
         if (gid, asof) in rows.index:
             r = rows.loc[[(gid, asof)]]
             sev = next(x for x in BUILTIN_SCENARIOS if x["key"] == "severe_global")
-            spd = float(max(score_frame(state.prod, stressed_features(r, sev["params"])[FULL_FEATURES])[0, 3], m["pd_12m"] if m else 0))
+            raw = float(score_frame(state.prod, stressed_features(r, sev["params"])[FULL_FEATURES])[0, 3])
+            spd = max(raw, float(m["pd_12m"]) if m else 0.0)
             ids["stress_pd"] = p.add("model", "stress", "12-month PD under 'Severe global downturn' scenario", spd, "%", asof, dict(type="scenario", scenario="severe_global"))
+            if raw < spd:
+                ids["stress_pd_raw"] = p.add("model", "stress", "Model score under 'Severe global downturn' before the floor at today's PD", raw, "%", asof, dict(type="scenario", scenario="severe_global"))
     except Exception as exc:  # noqa: BLE001 - evidence must not fail on an optional item
         logging.getLogger("undercurrent.ai.evidence").debug("stress evidence skipped: %s", exc)
     # ---------------------------------------------------------- generic gaps

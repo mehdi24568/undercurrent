@@ -128,11 +128,15 @@ def identity(s: Session, state, gid: int) -> dict:
     for a in s.execute(select(db.Alias).where(db.Alias.entity_id.in_(ids)).order_by(db.Alias.source_type, db.Alias.raw_name)).scalars():
         names[a.entity_id].append(dict(alias_id=a.id, raw_name=a.raw_name, source=a.source_type, status=a.status, method=a.method, confidence=a.confidence, reviewed_by=a.reviewed_by))
     refs = set(ents["ref"])
+    waiting: dict[int, float] = {}
+    for x in state.ledger:
+        if x["alias_id"] is not None and x["group_id"] is None and x["counted"]:
+            waiting[x["alias_id"]] = waiting.get(x["alias_id"], 0.0) + x["ead"]
     pending = []
     for a in s.execute(select(db.Alias).where(db.Alias.status == "pending").order_by(db.Alias.id)).scalars():
         best = (a.candidates or [{}])[0]
         if best.get("ref") in refs:
-            pending.append(dict(alias_id=a.id, raw_name=a.raw_name, source=a.source_type, candidate=best["name"], probability=best["p"]))
+            pending.append(dict(alias_id=a.id, raw_name=a.raw_name, source=a.source_type, candidate=best["name"], probability=best["p"], ead=waiting.get(a.id, 0.0)))
     rows = [dict(entity_id=int(i), ref=e["ref"], name=e["name"], legal_form=e["legal_form"], kind=e["kind"], country=e["country"], city=e["city"],
                  parent_id=int(e["parent_id"]) if pd.notna(e["parent_id"]) else None, ownership_pct=float(e["ownership_pct"]) if pd.notna(e["ownership_pct"]) else None,
                  identifiers=ident[int(i)], names=names[int(i)]) for i, e in ents.iterrows()]

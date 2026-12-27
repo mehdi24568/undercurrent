@@ -21,7 +21,7 @@ export function reliabilityText(r: any): string {
   return `${base}. That cannot be told apart from the average rate, so treat it as a prompt to look, not as a warning of default.`;
 }
 
-function evidenceLink(e: any, gid: number): string {
+export function evidenceLink(e: any, gid: number): string {
   if (e.type === "ledger") return `/exposure?group_id=${gid}&line=${e.id}`;
   if (e.type === "trade" || e.type === "holdings" || e.type === "holding") return `/entities?node=G${gid}`;
   if (e.type === "model") return "/models";

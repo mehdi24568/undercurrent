@@ -122,7 +122,7 @@ export function ChartPage() {
               <div className="eyebrow">Network</div>
               <h2 className="page-title" style={{ fontSize: 24 }}>Exposure travels along <em>dependencies</em></h2>
               <p className="small ink2">Borrowers, the funds we finance and their sponsors. Companies that trade with each other sit close together. Select one to see its links, or simulate its default.</p>
-              {q.data && <div className="strip mt16"><Fig label="Names" value={nodes.length} /><Fig label="Links" value={edges.length} /><Fig label="Connected groups" value={(q.data.connected_groups || []).length} /></div>}
+              {q.data && <div className="strip s3 mt16"><Fig label="Names" value={nodes.length} /><Fig label="Links" value={edges.length} /><Fig label="Connected groups" value={(q.data.connected_groups || []).length} /></div>}
               <Structure onPick={(g) => setSel(`G${g}`)} />
             </>
           ) : (

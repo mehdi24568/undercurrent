@@ -71,6 +71,7 @@ export function Dossier() {
             figures from {periodLabel(d.info_basis.reported_period)}{d.info_basis.reported_at ? `, received ${d.info_basis.reported_at}` : ""}</span>}
         </div>
       </div>
+      <PendingNames gid={gid} />
       <div className="strip" style={{ marginTop: 14 }}>
         <Fig label={<><RiskDot pd={m?.pd_12m} />12-month PD</>} value={pdPct(m?.pd_12m)} sub={m?.pd_12m_4q_ago != null ? <>year ago {pdPct(m.pd_12m_4q_ago)} <span className={m.pd_12m > m.pd_12m_4q_ago ? "up" : "down"}>{signed((m.pd_12m - m.pd_12m_4q_ago) * 100, 1, "pp")}</span></> : "model unavailable"} alert={(m?.pd_12m || 0) >= 0.2} />
         <Fig label="Total exposure" value={money(d.exposure?.total_ead)} sub={d.exposure ? `${money(d.exposure.direct_ead)} direct · ${money(d.exposure.lt_ead)} look-through` : "not in book"} />
@@ -104,7 +105,7 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
     <div className="grid">
       <section className="panel c7">
         <PanelHead label="01" title="Active signals" tools={<span className="muted tiny">{d.signals.length} rules firing · as of {periodLabel(d.as_of)}</span>} />
-        {!d.signals.length ? <Empty title="No active signals">This obligor passes every early-warning rule this quarter.</Empty> : byFam.map(([fam, sigs]) => (
+        {!d.signals.length ? <Empty title="No active signals">{m ? "No early-warning rule is met this quarter." : "There are no financial reports for this company, so most early-warning rules could not be tested."}</Empty> : byFam.map(([fam, sigs]) => (
           <div key={fam} className="mt8">
             <div className="eyebrow" style={{ margin: "10px 0 2px" }}>{FAMILY_LABELS[fam] || fam}</div>
             <ul className="siglist">
@@ -351,6 +352,19 @@ function EvidenceTab({ d }: { d: any }) {
             <tbody>{d.data_issues.map((i: any) => <tr key={i.id}><td className="mono tiny">{i.period}</td><td className="small"><Sev s={i.severity === "high" ? "high" : "watch"} label={i.type.replace(/_/g, " ")} /><span className="sub">{i.detail}</span></td><td className="tiny">{i.status.replace("_", " ")}</td></tr>)}</tbody></table>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Exposure recorded under a name that may be this company but has not been confirmed. Without this, the totals above look complete when they are not. */
+function PendingNames({ gid }: { gid: number }) {
+  const q = useQuery({ queryKey: ["identity", gid], queryFn: () => api.get(`/api/groups/${gid}/identity`) });
+  const names = (q.data?.pending || []) as any[];
+  if (!names.length) return null;
+  const total = names.reduce((a, n) => a + n.ead, 0);
+  return (
+    <div className="callout mt16" role="status">
+      <b>{total > 0 ? `${money(total)} of exposure is not included below.` : "A name is waiting for review."}</b> {names.length > 1 ? `${names.length} reported names` : "A reported name"} may be this company: {names.map((n) => `“${n.raw_name}” (${pct(n.probability, 0)} match)`).join(", ")}. <Link className="ext" to="/data?tab=resolution">Review {names.length > 1 ? "the names" : "the name"}</Link>
     </div>
   );
 }

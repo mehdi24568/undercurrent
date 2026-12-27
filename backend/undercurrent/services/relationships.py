@@ -132,6 +132,7 @@ def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict], st
                         confidence=conf, record=dict(type="filing", id=int(c["id"]), ref=c["filing_no"], source_document_id=_int(c.get("source_document_id"))),
                         attributes=dict(collateral=c["collateral"], debtor_match=ver)))
     # trade dependencies (vendor estimate, single snapshot)
+    estimate: dict[tuple[int, int], dict] = {}
     for _, t in book.trade.iterrows():
         if pd.isna(t["supplier_group_id"]) or pd.isna(t["customer_group_id"]):
             continue
@@ -142,15 +143,17 @@ def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict], st
                         record=dict(type="trade", id=int(t["id"]), source_document_id=_int(t.get("source_document_id"))),
                         attributes=dict(revenue_share=float(t["share"]), vendor_confidence=t["confidence"],
                                         note="Single vendor snapshot; history assumes the relationship was stable.")))
+        estimate[s, c] = rel[-1]
     # derived connected groups
     for g in cgroups:
         for lk in g.get("links", []):
+            src = estimate.get((lk["supplier"], lk["customer"]))  # the derived link is no surer than the estimate behind it
             rel.append(dict(id=f"cg:{lk['supplier']}:{lk['customer']}", type="economic_interdependence",
                             source=_node("obligor", lk["supplier"], book.group_name(lk["supplier"]), lk["supplier"]),
                             target=_node("obligor", lk["customer"], book.group_name(lk["customer"]), lk["customer"]),
-                            valid_from=None, valid_to=None, verification="derived", confidence=None,
-                            record=dict(type="connected_group", id=int(g["lead_group_id"])),
-                            attributes=dict(revenue_share=lk["share"], rule="supplier revenue share from the customer ≥ 50%")))
+                            valid_from=src and src["valid_from"], valid_to=src and src["valid_to"], verification="derived", confidence=src and src["confidence"],
+                            record=dict(type="connected_group", id=int(g["lead_group_id"]), source_document_id=src and src["record"]["source_document_id"]),
+                            attributes=dict(revenue_share=lk["share"], derived_from=src and src["id"], rule="supplier revenue share from the customer ≥ 50%")))
     rel += _instrument_relations(book, ent_node, alias_verification, ours)
     for r in rel:
         r["claim_class"] = r.get("claim_class") or _CLASS_BY_VERIFICATION.get(r["verification"], "uncertain")

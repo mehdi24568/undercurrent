@@ -192,6 +192,7 @@ def run(rows: pd.DataFrame, prod: dict, params: dict, exposures: pd.DataFrame, s
     Xs = stressed_features(rows, params)
     st_term = score_frame(prod, Xs[FULL_FEATURES])
     st_pd = np.maximum(st_term[:, 3], base_pd)
+    held = st_term[:, 3] < base_pd - 5e-4
     gids = rows.index.get_level_values(0).to_numpy()
     st_pd = np.where(np.isin(gids, params.get("default_groups") or []), 1.0, st_pd)
     ead = exposures["total_ead"].reindex(gids).fillna(0).to_numpy()
@@ -201,6 +202,10 @@ def run(rows: pd.DataFrame, prod: dict, params: dict, exposures: pd.DataFrame, s
     mig = np.zeros((len(BUCKET_LABELS), len(BUCKET_LABELS)), dtype=int)
     for a, b in zip(bucket(base_pd), bucket(st_pd), strict=True):
         mig[a, b] += 1
+    floor_note = "Stressed PD floored at baseline PD"
+    if held.any():
+        floor_note += (f". The floor applies to {int(held.sum())} of {len(held)} companies: the model alone would score them lower under this scenario, "
+                       f"by up to {(base_pd - st_term[:, 3]).max() * 100:.1f} points, because its trees are not forced to react in one direction")
     new_breach = (Xs["headroom_min"].to_numpy() < 0) & ~(rows["headroom_min"].fillna(1).to_numpy() < 0)
     rows_out = pd.DataFrame(dict(group_id=gids, base_pd=base_pd, stressed_pd=st_pd, ead=ead, stressed_ead=ead_s, lgd=np.clip(lgd, 0, 1),
                                  base_lev=rows["lev_adj"].to_numpy(), stressed_lev=Xs["lev_adj"].to_numpy(),
@@ -220,12 +225,13 @@ def run(rows: pd.DataFrame, prod: dict, params: dict, exposures: pd.DataFrame, s
         rows=rows_out,
         summary=dict(obligors=int(len(rows_out)), ewpd_base=ew_base, ewpd_stressed=ew_st, el_base=float(rows_out["base_el"].sum()),
                      el_stressed=float(rows_out["stressed_el"].sum()), new_covenant_breaches=int(new_breach.sum()),
+                     pd_floor_applied=int(held.sum()),
                      new_breach_ead=float(rows_out.loc[rows_out["new_breach"], "ead"].sum()),
                      downgraded_buckets=int(sum(mig[i, j] for i in range(len(mig)) for j in range(len(mig)) if j > i))),
         migration=dict(labels=BUCKET_LABELS, matrix=mig.tolist()),
         by_sector=by_sector.sort_values("stressed_el", ascending=False).to_dict("records"),
         assumptions=["Floating-rate share of debt: 85% sponsor-backed, 50% otherwise",
-                     "Fund marks: spread duration 2.5 years", "Stressed PD floored at baseline PD",
+                     "Fund marks: spread duration 2.5 years", floor_note,
                      "Shocks applied to latest LTM figures instantaneously (no management actions, no amortisation)",
                      "Collateral shock c: LGD rises by c × (1 − LGD) × share of the claim covered by valued collateral",
                      "Expected loss here is the sum of PD × EAD × LGD and ignores fund equity cushions; the simulation includes them"],

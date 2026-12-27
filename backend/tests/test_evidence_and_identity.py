@@ -27,7 +27,8 @@ def test_identity_lists_names_still_waiting_for_a_decision(client_as, state):
     best = queue[0]["candidates"][0]
     entity = next(e for e in c.get(f"/api/entities?q={best['name']}&limit=20").json()["results"] if e["ref"] == best["ref"])
     pending = c.get(f"/api/groups/{entity['group_id']}/identity").json()["pending"]
-    assert queue[0]["raw_name"] in {p["raw_name"] for p in pending}
+    mine = next(p for p in pending if p["raw_name"] == queue[0]["raw_name"])
+    assert mine["ead"] == pytest.approx(queue[0]["ead"] if "ead" in queue[0] else queue[0]["exposure"])  # the amount the dossier says is missing
 
 
 def test_network_structure_adds_up(client_as, state):

@@ -146,7 +146,7 @@ export function Entities() {
                       <td><div className="ends"><EndLink e={r.source} /><span className="arrow">→</span><EndLink e={r.target} /></div></td>
                       <td><ClaimClass c={r.claim_class} title={rel.data.claim_classes[r.claim_class]?.text} /><span className="sub">{VER_LABEL[r.verification] || r.verification}</span>
                         <span className="sub num" style={{ whiteSpace: "nowrap" }}>{r.valid_from || "—"} → {r.valid_to || "current"}</span>
-                        {r.confidence != null && <span className="sub num">confidence {Number(r.confidence).toFixed(2)}</span>}</td>
+                        <span className="sub num">{r.confidence != null ? `confidence ${Number(r.confidence).toFixed(2)}` : "confidence not stated by the source"}</span></td>
                       <td style={{ minWidth: 200 }}>{attrs(r)}<span className="sub num">{r.record?.ref || `${r.record?.type} ${r.record?.id}`}{r.record?.source_document_id ? ` · document #${r.record.source_document_id}` : ""}</span></td>
                     </tr>
                   ))}</tbody>

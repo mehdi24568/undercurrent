@@ -112,7 +112,7 @@ def open_investigation(s: Session, state, user: str, subject_type: str, subject_
                              status="open", evidence=[dict(e, signal=x["code"]) for e in (x.get("evidence") or [])], origin="signal", created_by=user))
             if cat["next"]:
                 s.add(db.Finding(investigation_id=inv.id, kind="question", title=cat["next"][:240],
-                                 body=f"Suggested next step for {x['code']}. {cat['uncertainty']}", claim_type="inference", status="open",
+                                 body=f"Raised by: {x['title']}. {cat['uncertainty']}", claim_type="inference", status="open",
                                  evidence=[], origin="signal", created_by=user))
             review_signal(s, user, gid, x["code"], x["period"], "investigating", None, "Opened in an investigation", investigation_id=inv.id)
         try:

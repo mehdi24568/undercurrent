@@ -108,7 +108,7 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
             if pd_now >= 0.05:
                 sev = "critical" if pd_now >= 0.20 else ("high" if pd_now >= 0.10 else "watch")
                 add("PD_ELEVATED", "credit", sev, f"12-month PD {_pct(pd_now)}",
-                    "Model-estimated probability of default within 4 quarters (calibrated hazard model).",
+                    "Estimated probability of default within 4 quarters, from the hazard model.",
                     dict(pd_12m=pd_now), model_ev)
             if pd_prev is not None and pd_now >= 0.03 and pd_now >= 2 * pd_prev:
                 add("PD_RISING", "credit", "high", f"PD up {pd_now / max(pd_prev, 1e-6):.1f}× in 4 quarters",
