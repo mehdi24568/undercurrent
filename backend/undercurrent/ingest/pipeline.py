@@ -37,6 +37,22 @@ SOURCE_DESCRIPTIONS = {
     "borrower_reporting/packages.csv": ("borrower_package", "Borrower quarterly reporting packages (compliance certificates)"),
     "borrower_reporting/debt_schedules.csv": ("debt_schedule", "Borrower debt schedules (instrument level)"),
     "events/credit_events.csv": ("events", "Credit events log (loan servicing) and public default notices"),
+    "registry/identifiers.csv": ("corporate_registry", "Legal identifiers (LEI-shaped, synthetic) and registered addresses"),
+    "reference/other_parties.csv": ("reference", "Insurers, token issuers, custodians and other reference parties"),
+    "market/fx_rates.csv": ("market_data", "Synthetic quarter-end FX rates (not real observations)"),
+    "loan_system/facility_currency.csv": ("loan_system", "Contract-currency balances and the FX rate used to book USD"),
+    "treasury/securities.csv": ("treasury", "Securities master for bonds held by treasury"),
+    "treasury/positions.csv": ("treasury", "Treasury bond positions, quarterly"),
+    "trade_finance/contingent_facilities.csv": ("trade_finance", "Letters of credit and guarantees issued by the bank"),
+    "derivatives/netting_sets.csv": ("derivatives", "Derivative netting sets: market values and collateral held"),
+    "guarantees/received.csv": ("guarantees", "Guarantees received on our facilities"),
+    "collateral/pools.csv": ("collateral_valuation", "Collateral pools and their latest valuation"),
+    "collateral/pool_links.csv": ("collateral_valuation", "Which facilities each collateral pool secures, with ranking"),
+    "digital_assets/instruments.csv": ("digital_assets", "Illustrative tokenised instruments (fictional)"),
+    "digital_assets/positions.csv": ("digital_assets", "Illustrative tokenised holdings (fictional)"),
+    "digital_assets/pool_constituents.csv": ("digital_assets", "Loan pool behind a tokenised credit fund (fictional)"),
+    "digital_assets/addresses.csv": ("digital_assets", "Illustrative ledger addresses and their attribution (fictional)"),
+    "digital_assets/relationships.csv": ("digital_assets", "Illustrative token, wallet and protocol relationships (fictional)"),
 }
 
 
@@ -88,7 +104,7 @@ class Ingestor:
     def _doc(self, rel: str) -> int:
         return self.docs[rel]
 
-    def resolve(self, source: str, raw_name: str, country: str = "", reg_no: str = "") -> tuple[int, int | None, str]:
+    def resolve(self, source: str, raw_name: str, country: str = "", reg_no: str = "", lei: str = "", address: str = "") -> tuple[int, int | None, str]:
         """Returns (alias_id, linked entity_id or None, status).
 
         Only automatic matches link records. A match sent to analyst review keeps its *proposed* entity on the
@@ -98,7 +114,7 @@ class Ingestor:
         key = (source, raw_name if not reg_no else f"{raw_name}|{reg_no}")
         if key in self.alias_cache:
             return self.alias_cache[key]
-        r = self.er.resolve(raw_name, country=country, registration_no=reg_no)
+        r = self.er.resolve(raw_name, country=country, registration_no=reg_no, lei=lei, address=address)
         ent_id = self.entity_by_ref[r.ref]["id"] if r.ref else None
         status = {"auto": "auto", "review": "pending", "unmatched": "unmatched"}[r.status]
         aid = self.ids("alias")
@@ -173,7 +189,18 @@ class Ingestor:
                                                   country=top["country"], sponsor_id=None, bank_direct=False,
                                                   lookthrough=False, status="performing", default_period=None, obligor_ids=[])
             e["group_id"] = self.group_rows[top["id"]]["id"]
-        self.er.set_index([MasterRecord(r["ref"], f"{r['name']} {r['legal_form']}", r["country"], r["kind"]) for r in self.entity_rows])
+        self.ident_rows = []
+        irel = "registry/identifiers.csv"
+        known: dict[tuple[str, str], str] = {}
+        for r in pd.read_csv(self.raw / irel, dtype=str, keep_default_na=False).itertuples(index=False):
+            ent = self.entity_by_ref.get(r.registration_no)
+            if ent is None:
+                continue
+            known[(r.registration_no, r.scheme)] = r.value
+            self.ident_rows.append(dict(id=self.ids("entity_identifier"), entity_id=ent["id"], scheme=r.scheme, value=r.value,
+                                        valid_from=r.valid_from or None, valid_to=r.valid_to or None, source_document_id=self._doc(irel)))
+        self.er.set_index([MasterRecord(r["ref"], f"{r['name']} {r['legal_form']}", r["country"], r["kind"],
+                                        address=known.get((r["ref"], "address"), ""), lei=known.get((r["ref"], "lei"), "")) for r in self.entity_rows])
         self.report["sources"][rel] = len(df)
 
     def load_reference(self) -> None:
@@ -186,6 +213,12 @@ class Ingestor:
             self.entity_rows.append(row)
             self.entity_by_ref[row["ref"]] = row
         ld = pd.read_csv(self.raw / "reference/lenders.csv", dtype=str, keep_default_na=False)
+        for r in pd.read_csv(self.raw / "reference/other_parties.csv", dtype=str, keep_default_na=False).itertuples(index=False):
+            eid = self.ids("entity")
+            row = dict(id=eid, ref=f"PARTY:{r.party_code}", name=r.party_name, legal_form="", kind=r.kind, country=r.country, city="", parent_id=None,
+                       ownership_pct=None, group_id=None, is_ours=False, attributes={}, source_document_id=self._doc("reference/other_parties.csv"))
+            self.entity_rows.append(row)
+            self.entity_by_ref[row["ref"]] = row
         managers: dict[str, list[str]] = defaultdict(list)
         for r in ld.itertuples(index=False):
             eid = self.ids("entity")
@@ -208,6 +241,7 @@ class Ingestor:
         self.ours = next(r for r in self.entity_rows if r["is_ours"])
         self.sponsor_choices = {r["ref"]: r["name"] for r in self.entity_rows if r["kind"] == "sponsor"}
         self.party_choices = {r["ref"]: r["name"] for r in self.entity_rows if r["kind"] in ("bank", "fund", "trade_finance", "manager")}
+        self.guarantor_choices = {r["ref"]: r["name"] for r in self.entity_rows if r["kind"] in ("bank", "insurer")}
         self.fund_by_name = {r["name"]: r for r in self.entity_rows if r["kind"] == "fund"}
 
     def _sponsor(self, raw: str) -> int | None:
@@ -428,6 +462,146 @@ class Ingestor:
         self.macro_rows = [dict(period=r.period, period_end=r.period_end, base_rate=float(r.base_rate_pct), gdp_yoy=float(r.gdp_yoy_pct),
                                 hy_spread_bp=float(r.hy_spread_bp)) for r in df.itertuples(index=False)]
 
+    # ------------------------------------------------------------ instruments, risk mitigation, tokenised holdings
+    def _csv(self, rel: str) -> pd.DataFrame:
+        df = pd.read_csv(self.raw / rel, dtype=str, keep_default_na=False)
+        self.report["sources"][rel] = len(df)
+        return df
+
+    def _instrument(self, **kw) -> dict:
+        row = dict(dict(external_ids={}, issuer_raw="", issuer_entity_id=None, issuer_alias_id=None, group_id=None, currency="USD", seniority="", maturity=None,
+                        coupon_pct=None, represents_instrument_id=None, status="active", attributes={}, synthetic=True), id=self.ids("instrument"), **kw)
+        self.instrument_rows.append(row)
+        self.instrument_by_ref[row["ref"]] = row
+        return row
+
+    def _position(self, ins: dict, period: str, book: str, nominal_ccy: float, carrying: float, status: str, doc: int, quantity=None, **attrs) -> None:
+        rate = 1.0 if ins["currency"] == "USD" else self.fx[(ins["currency"], period)]
+        self.position_rows.append(dict(id=self.ids("instrument_position"), instrument_id=ins["id"], period=period, book=book, quantity=quantity, nominal_ccy=nominal_ccy,
+                                       fx_rate=rate, nominal_usd=nominal_ccy * rate, carrying_usd=carrying, status=status, attributes=attrs, source_document_id=doc))
+
+    def load_market(self) -> None:
+        rel = "market/fx_rates.csv"
+        self.fx: dict[tuple[str, str], float] = {}
+        self.fx_rows = []
+        for r in self._csv(rel).itertuples(index=False):
+            self.fx[(r.currency, r.period)] = float(r.usd_per_unit)
+            self.fx_rows.append(dict(id=self.ids("fx_rate"), period=r.period, currency=r.currency, usd_per_unit=float(r.usd_per_unit), source_document_id=self._doc(rel)))
+        rel = "loan_system/facility_currency.csv"
+        fid = {f["facility_ref"]: f["id"] for f in self.fac_rows}
+        self.facccy_rows = [dict(id=self.ids("facility_currency"), facility_id=fid[r.facility_id], period=r.as_of, currency=r.currency, commitment_ccy=float(r.commitment_ccy_m),
+                                 drawn_ccy=float(r.drawn_ccy_m), booked_rate=float(r.booked_rate), source_document_id=self._doc(rel))
+                            for r in self._csv(rel).itertuples(index=False) if r.facility_id in fid]
+
+    def load_instruments(self) -> None:
+        self.instrument_rows, self.instrument_by_ref, self.position_rows, self.constituent_rows = [], {}, [], []
+        # treasury bonds
+        rel, prel = "treasury/securities.csv", "treasury/positions.csv"
+        for r in self._csv(rel).itertuples(index=False):
+            aid, ent, _ = self.resolve("treasury", r.issuer_name, r.issuer_country, lei=r.issuer_lei)
+            self._instrument(ref=r.security_id, external_ids=dict(isin=r.security_id, **(dict(issuer_lei=r.issuer_lei) if r.issuer_lei else {})), name=r.security_name,
+                             instrument_type="bond", issuer_raw=r.issuer_name, issuer_entity_id=ent, issuer_alias_id=aid, group_id=self.group_of(ent),
+                             currency=r.currency, seniority="UNS", maturity=r.maturity, coupon_pct=float(r.coupon_pct), source_document_id=self._doc(rel))
+        for r in self._csv(prel).itertuples(index=False):
+            self._position(self.instrument_by_ref[r.security_id], r.as_of, "treasury", float(r.nominal_ccy_m), float(r.carrying_usd_m), r.status, self._doc(prel),
+                           clean_price=float(r.clean_price))
+        # contingent facilities
+        rel = "trade_finance/contingent_facilities.csv"
+        for r in self._csv(rel).itertuples(index=False):
+            ins = self.instrument_by_ref.get(r.instrument_id)
+            if ins is None:
+                aid, ent, _ = self.resolve("trade_finance", r.applicant_name, r.applicant_country, address=r.applicant_address)
+                ins = self._instrument(ref=r.instrument_id, name=f"{r.instrument_type.replace('_', ' ').capitalize()} for {r.applicant_name}", instrument_type=r.instrument_type,
+                                       issuer_raw=r.applicant_name, issuer_entity_id=ent, issuer_alias_id=aid, group_id=self.group_of(ent), currency=r.currency,
+                                       seniority="UNS", maturity=r.expiry, source_document_id=self._doc(rel))
+            self._position(ins, r.as_of, "trade_finance", float(r.amount_ccy_m), 0.0, r.status, self._doc(rel))
+        # derivative netting sets
+        rel = "derivatives/netting_sets.csv"
+        for r in self._csv(rel).itertuples(index=False):
+            ins = self.instrument_by_ref.get(r.netting_set_id)
+            if ins is None:
+                aid, ent, _ = self.resolve("derivatives", r.counterparty_name, r.counterparty_country)
+                ins = self._instrument(ref=r.netting_set_id, name=f"{r.product} netting set", instrument_type="derivative_netting_set", issuer_raw=r.counterparty_name,
+                                       issuer_entity_id=ent, issuer_alias_id=aid, group_id=self.group_of(ent), seniority="UNS", attributes=dict(agreement=r.agreement),
+                                       source_document_id=self._doc(rel))
+            self._position(ins, r.as_of, "derivatives", float(r.notional_usd_m), max(float(r.positive_mtm_usd_m) - float(r.negative_mtm_usd_m), 0.0), r.status, self._doc(rel),
+                           positive_mtm=float(r.positive_mtm_usd_m), negative_mtm=float(r.negative_mtm_usd_m), collateral_held=float(r.collateral_held_usd_m))
+
+    def load_risk_mitigation(self) -> None:
+        fid = {f["facility_ref"]: f for f in self.fac_rows}
+        rel = "guarantees/received.csv"
+        self.guarantee_rows = []
+        for r in self._csv(rel).itertuples(index=False):
+            f = fid.get(r.facility_id)
+            if f is None:
+                continue
+            aid = None
+            if r.guarantee_type in ("bank_guarantee", "credit_insurance"):
+                key, _ = match_party(r.guarantor_name, self.guarantor_choices)
+                ent = self.entity_by_ref[key]["id"] if key else None
+            else:
+                aid, ent, _ = self.resolve("guarantees", r.guarantor_name, r.guarantor_country, address=r.guarantor_address)
+            self.guarantee_rows.append(dict(id=self.ids("guarantee"), guarantee_ref=r.guarantee_ref, facility_id=f["id"], guarantor_raw=r.guarantor_name, guarantor_entity_id=ent,
+                                            guarantor_alias_id=aid, guarantee_type=r.guarantee_type, coverage_pct=float(r.coverage_pct), cap_usd=float(r.cap_usd_m),
+                                            valid_from=r.valid_from, valid_to=r.valid_to, legal_opinion=r.legal_opinion == "Y", source_document_id=self._doc(rel)))
+        rel, lrel = "collateral/pools.csv", "collateral/pool_links.csv"
+        links = self._csv(lrel)
+        gid_of = {x.pool_ref: fid[x.facility_id]["group_id"] for x in links.itertuples(index=False) if x.facility_id in fid}
+        self.pool_rows, ids = [], {}
+        for r in self._csv(rel).itertuples(index=False):
+            ids[r.pool_ref] = self.ids("collateral_pool")
+            self.pool_rows.append(dict(id=ids[r.pool_ref], pool_ref=r.pool_ref, group_id=gid_of.get(r.pool_ref), collateral_type=r.collateral_type, description=r.description,
+                                       value_usd=float(r.value_usd_m), haircut=float(r.haircut), valuation_date=r.valuation_date, valuation_basis=r.valuation_basis,
+                                       source_document_id=self._doc(rel)))
+        self.pool_link_rows = [dict(id=self.ids("collateral_link"), pool_id=ids[r.pool_ref], facility_id=fid[r.facility_id]["id"], rank=int(r.rank))
+                               for r in links.itertuples(index=False) if r.facility_id in fid]
+
+    def load_digital_assets(self) -> None:
+        rel = "digital_assets/instruments.csv"
+        party = lambda code: self.entity_by_ref.get(f"PARTY:{code}") if code else None  # noqa: E731
+        for r in self._csv(rel).itertuples(index=False):
+            iss, rep = party(r.issuer_code), self.instrument_by_ref.get(r.represents)
+            self._instrument(ref=r.instrument_id, name=r.name, instrument_type=r.instrument_type, issuer_raw=iss["name"] if iss else (rep["issuer_raw"] if rep else ""),
+                             issuer_entity_id=iss["id"] if iss else (rep["issuer_entity_id"] if rep else None), issuer_alias_id=rep["issuer_alias_id"] if rep else None,
+                             group_id=rep["group_id"] if rep else None, currency=r.currency, represents_instrument_id=rep["id"] if rep else None,
+                             attributes=dict(rights=r.rights), source_document_id=self._doc(rel))
+        rel = "digital_assets/positions.csv"
+        for r in self._csv(rel).itertuples(index=False):
+            self._position(self.instrument_by_ref[r.instrument_id], r.as_of, "digital_assets", float(r.nominal_usd_m), float(r.carrying_usd_m), "performing", self._doc(rel),
+                           quantity=float(r.quantity))
+        rel = "digital_assets/pool_constituents.csv"
+        for r in self._csv(rel).itertuples(index=False):
+            aid, ent, _ = self.resolve("tokenised_pool", r.borrower_name, r.borrower_country)
+            self.constituent_rows.append(dict(id=self.ids("pool_constituent"), instrument_id=self.instrument_by_ref[r.instrument_id]["id"], period=r.as_of, borrower_raw=r.borrower_name,
+                                              borrower_entity_id=ent, alias_id=aid, group_id=self.group_of(ent), description=r.loan, par_usd=float(r.par_usd_m), mark=float(r.mark),
+                                              non_accrual=r.non_accrual == "Y", source_document_id=self._doc(rel)))
+        rel = "digital_assets/addresses.csv"
+        self.address_rows = []
+        for r in self._csv(rel).itertuples(index=False):
+            ent, ins = party(r.party_code), self.instrument_by_ref.get(r.instrument_id)
+            self.address_rows.append(dict(id=self.ids("chain_address"), network=r.network, address=r.address, kind=r.kind, label=r.label, entity_id=ent["id"] if ent else None,
+                                          entity_label=ent["name"] if ent else "", instrument_id=ins["id"] if ins else None, claim_class=r.claim_class, attribution_method=r.method,
+                                          confidence=float(r.confidence) if r.confidence else None, verification=r.verification, evidence=[dict(type="source_document", id=self._doc(rel), label=rel)],
+                                          observed_at=r.observed_at, synthetic=True, source_document_id=self._doc(rel)))
+        addr = {a["address"]: a for a in self.address_rows}
+
+        def node(kind: str, ref: str) -> tuple[str, str, str]:
+            if kind == "instrument":
+                i = self.instrument_by_ref[ref]
+                return "instrument", str(i["id"]), i["name"]
+            if kind == "address":
+                return "address", ref, addr[ref]["label"]
+            e = self.entity_by_ref[f"PARTY:{ref}" if kind == "party" else f"LENDER:{ref.replace('F:', 'FUND-')}"]
+            return "entity", str(e["id"]), e["name"]
+        rel = "digital_assets/relationships.csv"
+        self.relation_rows = []
+        for r in self._csv(rel).itertuples(index=False):
+            (sk, si, sl), (tk, ti, tl) = node(r.source_kind, r.source_ref), node(r.target_kind, r.target_ref)
+            self.relation_rows.append(dict(id=self.ids("relationship_record"), rel_type=r.rel_type, source_kind=sk, source_id=si, source_label=sl, target_kind=tk, target_id=ti,
+                                           target_label=tl, claim_class=r.claim_class, verification=r.verification, confidence=float(r.confidence), method=r.method,
+                                           evidence=[dict(type="source_document", id=self._doc(rel), label=rel)], observed_at=r.observed_at, valid_from=None, valid_to=None,
+                                           attributes=_parse_kv(r.detail), synthetic=True, source_document_id=self._doc(rel)))
+
     def persist(self) -> None:
         s = self.s
         groups = list(self.group_rows.values())
@@ -451,6 +625,11 @@ class Ingestor:
         _bulk(s, db.DebtScheduleLine, self.sched_rows)
         _bulk(s, db.CreditEvent, self.event_rows)
         _bulk(s, db.Macro, self.macro_rows)
+        for model, rows in ((db.EntityIdentifier, self.ident_rows), (db.FxRate, self.fx_rows), (db.FacilityCurrency, self.facccy_rows), (db.CollateralPool, self.pool_rows),
+                            (db.CollateralLink, self.pool_link_rows), (db.Guarantee, self.guarantee_rows), (db.Instrument, self.instrument_rows),
+                            (db.InstrumentPosition, self.position_rows), (db.PoolConstituent, self.constituent_rows), (db.ChainAddress, self.address_rows),
+                            (db.RelationshipRecord, self.relation_rows)):
+            _bulk(s, model, rows)
         _bulk(s, db.DataIssue, [dict(id=self.ids("data_issue"), source_document_id=i.get("source_document_id"), group_id=i.get("group_id"),
                                      period=i.get("period"), severity=i["severity"], issue_type=i["issue_type"], item=i.get("item"),
                                      detail=i["detail"], status="auto_corrected" if i["issue_type"] == "unit_error_autocorrected" else "open",
@@ -471,6 +650,10 @@ class Ingestor:
         self.load_debt_schedules()
         self.load_events()
         self.load_macro()
+        self.load_market()
+        self.load_instruments()
+        self.load_risk_mitigation()
+        self.load_digital_assets()
         self.persist()
         rep = self.report
         rep["resolution"] = {k: dict(v) for k, v in rep["resolution"].items()}
@@ -483,6 +666,7 @@ class Ingestor:
 
 
 def clear_ingested(session: Session) -> None:
-    for model in (db.DataIssue, db.CreditEvent, db.DebtScheduleLine, db.FinancialStatement, db.TradeLink, db.CollateralClaim,
+    for model in (db.RelationshipRecord, db.ChainAddress, db.PoolConstituent, db.InstrumentPosition, db.Instrument, db.Guarantee, db.CollateralLink,
+                  db.CollateralPool, db.FacilityCurrency, db.FxRate, db.EntityIdentifier, db.DataIssue, db.CreditEvent, db.DebtScheduleLine, db.FinancialStatement, db.TradeLink, db.CollateralClaim,
                   db.Holding, db.FacilityBalance, db.Facility, db.Alias, db.Macro):
         session.execute(delete(model))

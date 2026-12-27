@@ -36,7 +36,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 
 from .config import get_settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def utcnow() -> datetime:
@@ -313,6 +313,259 @@ class Signal(Base):
     first_seen: Mapped[str | None] = mapped_column(String(8), nullable=True)  # first period of the current uninterrupted run
 
 
+# ----------------------------------------------------------------- canonical instruments, positions & relationships
+class EntityIdentifier(Base):
+    """Legal identifiers and registered address of an entity, one row per scheme, with validity."""
+
+    __tablename__ = "entity_identifier"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"), index=True)
+    scheme: Mapped[str] = mapped_column(String(24), index=True)  # lei | registration_no | address | predecessor
+    value: Mapped[str] = mapped_column(String(240), index=True)
+    valid_from: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    valid_to: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class EntityMerge(Base):
+    """A reversible decision that two obligor groups are the same party.
+
+    Canonical records are never rewritten: active merges are applied when the working set is loaded, so reversing one
+    restores the previous state exactly.
+    """
+
+    __tablename__ = "entity_merge"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    survivor_group_id: Mapped[int] = mapped_column(Integer, index=True)
+    merged_group_id: Mapped[int] = mapped_column(Integer, index=True)
+    survivor_name: Mapped[str] = mapped_column(String(200))
+    merged_name: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(12), default="active", index=True)  # active | reversed
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reversed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reversal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AliasDecision(Base):
+    """History of analyst decisions on a name match; the ``before`` state makes each decision reversible."""
+
+    __tablename__ = "alias_decision"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alias_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(12))  # confirm | reject | undo
+    before: Mapped[dict] = mapped_column(JSON, default=dict)
+    after: Mapped[dict] = mapped_column(JSON, default=dict)
+    note: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String(64))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    undone: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class FxRate(Base):
+    __tablename__ = "fx_rate"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    currency: Mapped[str] = mapped_column(String(3), index=True)
+    usd_per_unit: Mapped[float] = mapped_column(Float)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class FacilityCurrency(Base):
+    """Contract-currency amounts of a facility and the rate the source system used to book USD."""
+
+    __tablename__ = "facility_currency"
+    __table_args__ = (Index("ix_faccy_key", "facility_id", "period", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    facility_id: Mapped[int] = mapped_column(ForeignKey("facility.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    currency: Mapped[str] = mapped_column(String(3))
+    commitment_ccy: Mapped[float] = mapped_column(Float)
+    drawn_ccy: Mapped[float] = mapped_column(Float)
+    booked_rate: Mapped[float] = mapped_column(Float)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class CollateralPool(Base):
+    """A pool of assets securing one or more facilities. Its value is allocated once across all secured claims."""
+
+    __tablename__ = "collateral_pool"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pool_ref: Mapped[str] = mapped_column(String(40), unique=True)
+    group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    collateral_type: Mapped[str] = mapped_column(String(32))
+    description: Mapped[str] = mapped_column(Text, default="")
+    value_usd: Mapped[float] = mapped_column(Float)
+    haircut: Mapped[float] = mapped_column(Float)
+    valuation_date: Mapped[str] = mapped_column(String(10))
+    valuation_basis: Mapped[str] = mapped_column(String(80), default="")
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class CollateralLink(Base):
+    __tablename__ = "collateral_link"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pool_id: Mapped[int] = mapped_column(ForeignKey("collateral_pool.id"), index=True)
+    facility_id: Mapped[int] = mapped_column(ForeignKey("facility.id"), index=True)
+    rank: Mapped[int] = mapped_column(Integer, default=1)  # 0 = super senior
+
+
+class Guarantee(Base):
+    """A guarantee *received* by the bank on one of its facilities. It moves risk; it never adds exposure."""
+
+    __tablename__ = "guarantee"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    guarantee_ref: Mapped[str] = mapped_column(String(40), unique=True)
+    facility_id: Mapped[int] = mapped_column(ForeignKey("facility.id"), index=True)
+    guarantor_raw: Mapped[str] = mapped_column(String(200))
+    guarantor_entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    guarantor_alias_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    guarantee_type: Mapped[str] = mapped_column(String(32))
+    coverage_pct: Mapped[float] = mapped_column(Float)
+    cap_usd: Mapped[float] = mapped_column(Float)
+    valid_from: Mapped[str] = mapped_column(String(10))
+    valid_to: Mapped[str] = mapped_column(String(10))
+    legal_opinion: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Instrument(Base):
+    """A security, contingent facility, derivative netting set, fund interest or tokenised instrument.
+
+    ``represents_instrument_id`` marks an instrument that is only a representation of another one (for example a token
+    for a bond that also has an ISIN). The representation is never counted as a second exposure.
+    """
+
+    __tablename__ = "instrument"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ref: Mapped[str] = mapped_column(String(48), unique=True)
+    external_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+    name: Mapped[str] = mapped_column(String(200))
+    instrument_type: Mapped[str] = mapped_column(String(32), index=True)
+    issuer_raw: Mapped[str] = mapped_column(String(200), default="")
+    issuer_entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    issuer_alias_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    seniority: Mapped[str] = mapped_column(String(16), default="")
+    maturity: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    coupon_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    represents_instrument_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class InstrumentPosition(Base):
+    """What we hold or owe under an instrument at a reporting date."""
+
+    __tablename__ = "instrument_position"
+    __table_args__ = (Index("ix_inspos_key", "instrument_id", "period", "book", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    book: Mapped[str] = mapped_column(String(24))  # treasury | trade_finance | derivatives | digital_assets
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nominal_ccy: Mapped[float] = mapped_column(Float)
+    fx_rate: Mapped[float] = mapped_column(Float, default=1.0)
+    nominal_usd: Mapped[float] = mapped_column(Float)
+    carrying_usd: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="performing")
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class PoolConstituent(Base):
+    """Underlying loans of a fund interest we hold (used for look-through)."""
+
+    __tablename__ = "pool_constituent"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instrument.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8), index=True)
+    borrower_raw: Mapped[str] = mapped_column(String(200))
+    borrower_entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    alias_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(120), default="")
+    par_usd: Mapped[float] = mapped_column(Float)
+    mark: Mapped[float] = mapped_column(Float, default=100.0)
+    non_accrual: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ChainAddress(Base):
+    """An address on a ledger. An address is not a legal entity: ``entity_id`` is set only with an attribution record."""
+
+    __tablename__ = "chain_address"
+    __table_args__ = (Index("ix_chainaddr_key", "network", "address", unique=True),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    network: Mapped[str] = mapped_column(String(32), index=True)
+    address: Mapped[str] = mapped_column(String(80), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # token_contract | wallet | protocol
+    label: Mapped[str] = mapped_column(String(200))
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    entity_label: Mapped[str] = mapped_column(String(200), default="")
+    instrument_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    claim_class: Mapped[str] = mapped_column(String(32))
+    attribution_method: Mapped[str] = mapped_column(String(160), default="")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    verification: Mapped[str] = mapped_column(String(24), default="unverified")
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    observed_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ChainObservation(Base):
+    """One value read from a public node, with the block it was read at and how it was obtained."""
+
+    __tablename__ = "chain_observation"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    network: Mapped[str] = mapped_column(String(32), index=True)
+    address: Mapped[str] = mapped_column(String(80), index=True)
+    metric: Mapped[str] = mapped_column(String(48), index=True)
+    value_raw: Mapped[str] = mapped_column(Text)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(24), default="")
+    block_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    block_hash: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    block_time: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    endpoint: Mapped[str] = mapped_column(String(160))
+    method: Mapped[str] = mapped_column(String(160), default="")
+    mode: Mapped[str] = mapped_column(String(16))  # live | recorded | illustrative
+    observed_by: Mapped[str] = mapped_column(String(64), default="system")
+
+
+class RelationshipRecord(Base):
+    """A relationship stated by a source that no other canonical table already implies (tokens, wallets, protocols...)."""
+
+    __tablename__ = "relationship_record"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rel_type: Mapped[str] = mapped_column(String(40), index=True)
+    source_kind: Mapped[str] = mapped_column(String(24))
+    source_id: Mapped[str] = mapped_column(String(80), index=True)
+    source_label: Mapped[str] = mapped_column(String(200))
+    target_kind: Mapped[str] = mapped_column(String(24))
+    target_id: Mapped[str] = mapped_column(String(80), index=True)
+    target_label: Mapped[str] = mapped_column(String(200))
+    claim_class: Mapped[str] = mapped_column(String(32), index=True)
+    verification: Mapped[str] = mapped_column(String(24))
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    method: Mapped[str] = mapped_column(String(200), default="")
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    observed_at: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    valid_from: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    valid_to: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=True)
+    source_document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class ModelRun(Base):
     __tablename__ = "model_run"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -404,6 +657,9 @@ class ScenarioRun(Base):
     run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     run_by: Mapped[str] = mapped_column(String(64))
     results: Mapped[dict] = mapped_column(JSON)
+    # everything needed to reproduce the run: the exact parameters, engine settings and data fingerprint
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    data_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Upload(Base):
@@ -453,10 +709,31 @@ class Investigation(Base):
     origin: Mapped[dict] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(Text, default="")
     conclusion: Mapped[str] = mapped_column(Text, default="")
+    risk_rating: Mapped[str | None] = mapped_column(String(16), nullable=True)  # low | moderate | elevated | severe
+    risk_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recommendations: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # submitted | approved | returned
+    submitted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SavedView(Base):
+    """A named set of filters on a page, private to the user who saved it."""
+
+    __tablename__ = "saved_view"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), index=True)
+    page: Mapped[str] = mapped_column(String(48), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Finding(Base):
@@ -531,7 +808,8 @@ class AppSetting(Base):
 
 
 # Tables holding user work (kept across re-analysis and upgrades; cleared by a demo reset).
-WORK_TABLES = ["finding", "task", "signal_review", "watch_item", "memo", "credit_case", "investigation", "upload"]
+WORK_TABLES = ["finding", "task", "signal_review", "watch_item", "memo", "credit_case", "investigation", "upload", "saved_view",
+               "entity_merge"]
 
 
 # ----------------------------------------------------------------- engine / sessions

@@ -48,7 +48,7 @@ from .calendar import (
 )
 from .names import NameFactory, variant
 
-GENERATOR_VERSION = "1.1.0"  # 1.1: recorded time (package received dates, fund report dates, knowledge-date cut-off)
+GENERATOR_VERSION = "2.0.0"  # 1.1: recorded time; 2.0: identifiers, FX, securities, contingents, derivatives, guarantees, collateral, tokenised
 
 SECTORS: dict[str, dict] = {
     "SWT": dict(name="Software & IT Services", margin=0.27, growth=0.07, beta=0.45, capex=0.03, dso=62, dio=5, dpo=30, opex=0.35, da=0.03, stress=[("2025Q1", "2026Q3", 0.45)]),
@@ -892,6 +892,12 @@ class World:
                                      country=e["country"], city=e["city"], incorporated=e["incorporated"],
                                      parent_registration_no=e["parent_ref"], ownership_pct=e["ownership_pct"],
                                      entity_type=e["entity_type"], status="dissolved" if (g.default_t is not None and g.default_t < 30 and e["entity_type"] == "spv") else "active"))
+        from .instruments import InstrumentSources
+        more = InstrumentSources(self, raw_dir, truth_dir, truth_names)
+        for x in more.registry_extras():
+            reg_rows.append(dict(registration_no=x["ref"], legal_name=f"{x['name']} {x['legal_form']}", legal_form=x["legal_form"], country=x["country"],
+                                 city=x["city"], incorporated=x["incorporated"], parent_registration_no="", ownership_pct="",
+                                 entity_type=x["entity_type"], status=x["status"]))
         self._write_csv(raw_dir / "registry" / "corporate_registry.csv", reg_rows, list(reg_rows[0].keys()))
 
         # 2. reference lists
@@ -1174,6 +1180,9 @@ class World:
                                 entity_name=booked_name("events", g.opco_ref, 0.35), registration_no=g.opco_ref if g.bank_direct else "",
                                 event_type=e["type"], description=e["detail"], source="loan servicing" if g.bank_direct else "public default notice"))
         self._write_csv(raw_dir / "events" / "credit_events.csv", ev_rows, list(ev_rows[0].keys()))
+
+        # 10. identifiers, FX, securities, contingent facilities, derivatives, guarantees, collateral, tokenised holdings
+        more.write_all()
 
         # ---------------------------------------------------------- ground truth
         self._write_csv(truth_dir / "entity_name_truth.csv", truth_names, ["source", "raw_name", "true_ref"])
