@@ -159,6 +159,41 @@ def admin(client):
 
 
 @pytest.fixture(scope="session")
+def settings(env):
+    return env
+
+
+class _As:
+    """The test client with one user's session attached."""
+
+    def __init__(self, client, headers: dict):
+        self._client, self._headers = client, headers
+
+    def request(self, method: str, url: str, **kw):
+        return self._client.request(method, url, headers=self._headers, **kw)
+
+    def get(self, url: str, **kw):
+        return self.request("GET", url, **kw)
+
+    def post(self, url: str, **kw):
+        return self.request("POST", url, **kw)
+
+    def patch(self, url: str, **kw):
+        return self.request("PATCH", url, **kw)
+
+    def put(self, url: str, **kw):
+        return self.request("PUT", url, **kw)
+
+    def delete(self, url: str, **kw):
+        return self.request("DELETE", url, **kw)
+
+
+@pytest.fixture(scope="session")
+def client_as(client):
+    return lambda username: _As(client, _token(client, username))
+
+
+@pytest.fixture(scope="session")
 def showcase_gid(state):
     g = state.book.groups
     return int(g.index[g["name"] == "Varrow Motion Systems"][0])

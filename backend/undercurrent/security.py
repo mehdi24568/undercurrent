@@ -22,6 +22,7 @@ PERMISSIONS = {
     "run_scenarios": {"analyst", "credit_officer", "admin"},
     "investigate": {"analyst", "credit_officer", "admin"},
     "import": {"analyst", "credit_officer", "admin"},
+    "observe_chain": {"analyst", "credit_officer", "admin"},
     "manage_value": {"admin"},
     "manage_settings": {"admin"},
     "admin": {"admin"},

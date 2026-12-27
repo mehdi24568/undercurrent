@@ -16,6 +16,8 @@ from .deps import CleanJSONResponse
 from .routes_core import router as core_router
 from .routes_data import router as data_router
 from .routes_intel import router as intel_router
+from .routes_ledger import router as ledger_router
+from .routes_market import router as market_router
 from .routes_platform import router as platform_router
 from .routes_work import router as work_router
 
@@ -32,7 +34,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Undercurrent API", version=__version__, default_response_class=CleanJSONResponse,
                   description="Connected-exposure early warning for credit portfolios. Demonstration build on synthetic data.")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
-                       allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH"], allow_headers=["Authorization", "Content-Type"])
+                       allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"])
 
     desktop_token = settings.desktop_token
 
@@ -69,6 +71,8 @@ def create_app() -> FastAPI:
     app.include_router(data_router)
     app.include_router(intel_router)
     app.include_router(platform_router)
+    app.include_router(ledger_router)
+    app.include_router(market_router)
 
     dist = settings.frontend_dist
     if dist.exists() and (dist / "index.html").exists():

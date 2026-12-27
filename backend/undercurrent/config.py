@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="", alias="OPENAI_MODEL")
     ai_timeout_seconds: float = Field(default=90.0, alias="AI_TIMEOUT_SECONDS")
 
+    # Read-only public ledger observation; runs only when a user asks for it
+    chain_live: bool = Field(default=True, alias="UC_CHAIN_LIVE")
+    chain_rpc_url: str = Field(default="https://ethereum-rpc.publicnode.com", alias="UC_CHAIN_RPC_URL")
+    chain_timeout_seconds: float = Field(default=15.0, alias="UC_CHAIN_TIMEOUT_SECONDS", gt=0, le=60)
+
     # Optional public-data connector
     sec_user_agent: str = Field(default="", alias="SEC_USER_AGENT")
 

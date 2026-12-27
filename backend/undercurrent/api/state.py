@@ -121,7 +121,8 @@ class AppState:
             with db.session_scope() as s:
                 aliases = {a.id: dict(status=a.status, confidence=a.confidence, raw_name=a.raw_name)
                            for a in s.execute(select(db.Alias)).scalars()}
-            self._rel = build_registry(self.book, aliases, self.cgroups)
+                stated = list(s.execute(select(db.RelationshipRecord)).scalars())
+            self._rel = build_registry(self.book, aliases, self.cgroups, stated)
         return self._rel
 
     def exposures_at(self, period: str) -> pd.DataFrame:

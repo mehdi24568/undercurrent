@@ -11,6 +11,9 @@ period (effective time), and a **verification** status saying how much to trust 
 * ``estimate``            — a vendor estimate (trade dependencies)
 * ``derived``             — computed by Undercurrent from other relationships (connected groups)
 
+Each also has a **claim class** that separates facts from inferences (see ``cross_market.CLAIM_CLASSES``). An automatic
+name match makes the link to a company an *inference*, even when the underlying report is reliable.
+
 Relationships are views over the canonical tables, never copies, so they cannot drift from the data.
 A relationship is evidence of a link, not of control or causation; only ``ownership`` above 50% is
 treated as control.
@@ -32,14 +35,29 @@ TYPES = {
     "secured_claim": "Registered security interest",
     "trade_dependency": "Supplier revenue dependence (vendor estimate)",
     "economic_interdependence": "Connected group (≥ 50% revenue dependence)",
+    "guarantee": "Guarantee given on one of our loans",
+    "issuer_security": "Issuer of a security or undertaking",
+    "our_position": "Our holding or undertaking",
+    "collateral": "Collateral pool securing our facility",
+    "pool_position": "Tokenised fund holds a loan to the borrower",
+    "token_issuer": "Issuer of a token",
+    "token_underlying": "Token represents another instrument",
+    "holds_token": "Address holds tokens",
+    "wallet_attribution": "Address attributed to a party",
+    "collateral_dependency": "Protocol holds or relies on the token",
+    "settlement_asset": "Settles in this token",
+    "reserve_bank": "Holds part of the issuer's reserves",
 }
+_CLASS_BY_VERIFICATION = {"registry": "verified_legal", "system_of_record": "verified_legal", "contract": "verified_legal", "matched_confirmed": "third_party_attribution",
+                          "reported": "third_party_attribution", "estimate": "third_party_attribution", "matched_auto": "model_inference", "derived": "model_inference",
+                          "unconfirmed": "uncertain"}
 
 
 def _node(kind: str, id_, label: str, group_id=None) -> dict:
     return dict(kind=kind, id=str(id_), label=str(label), group_id=int(group_id) if group_id is not None and not pd.isna(group_id) else None)
 
 
-def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict]) -> list[dict]:
+def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict], stated: list | None = None) -> list[dict]:
     ents = book.entities
     rel: list[dict] = []
 
@@ -133,7 +151,75 @@ def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict]) ->
                             valid_from=None, valid_to=None, verification="derived", confidence=None,
                             record=dict(type="connected_group", id=int(g["lead_group_id"])),
                             attributes=dict(revenue_share=lk["share"], rule="supplier revenue share from the customer ≥ 50%")))
+    rel += _instrument_relations(book, ent_node, alias_verification, ours)
+    for r in rel:
+        r["claim_class"] = r.get("claim_class") or _CLASS_BY_VERIFICATION.get(r["verification"], "uncertain")
+        r.setdefault("observed_at", r["record"].get("report_date") or r["valid_to"] or book.knowledge_date or book.as_of)
+        r.setdefault("synthetic", True)
+    return rel + [_stated(r, ent_node) for r in stated or []]
+
+
+def _instrument_relations(book: Book, ent_node, alias_verification, ours: dict) -> list[dict]:
+    rel: list[dict] = []
+
+    def ins_node(iid: int) -> dict:
+        i = book.instruments.loc[iid]
+        return _node("instrument", iid, i["name"], i["group_id"])
+
+    def add(rid: str, typ: str, source, target, ver: str, conf, record: dict, attributes: dict, valid_from=None, valid_to=None, **kw) -> None:
+        if source and target:
+            rel.append(dict(id=rid, type=typ, source=source, target=target, valid_from=valid_from, valid_to=valid_to, verification=ver, confidence=conf, record=record, attributes=attributes, **kw))
+
+    if len(book.instruments):
+        span = book.positions.groupby("instrument_id")["period"].agg(["min", "max"]) if len(book.positions) else pd.DataFrame()
+        last = book.positions.sort_values("period").groupby("instrument_id").last() if len(book.positions) else pd.DataFrame()
+        for iid, i in book.instruments.iterrows():
+            ver, conf = alias_verification(i["issuer_alias_id"]) if pd.notna(i["issuer_alias_id"]) else ("system_of_record", 1.0)
+            doc = _int(i.get("source_document_id"))
+            issuer = ent_node(i["issuer_entity_id"]) or _node("unresolved", f"issuer:{iid}", i["issuer_raw"])
+            if pd.isna(i["represents_instrument_id"]):
+                add(f"iss:{iid}", "issuer_security", issuer, ins_node(iid), ver, conf, dict(type="instrument", id=int(iid), ref=i["ref"], source_document_id=doc),
+                    dict(instrument_type=i["instrument_type"], currency=i["currency"], maturity=i["maturity"]))
+            if iid in span.index:
+                end = span.at[iid, "max"]
+                add(f"hold:{iid}", "our_position", ours, ins_node(iid), "system_of_record", 1.0, dict(type="instrument", id=int(iid), ref=i["ref"], source_document_id=doc),
+                    dict(carrying_usd_m=float(last.at[iid, "carrying_usd"]), nominal_usd_m=float(last.at[iid, "nominal_usd"]), book=last.at[iid, "book"]),
+                    span.at[iid, "min"], None if end == book.as_of else end)
+    for g in book.guarantees.to_dict("records") if len(book.guarantees) else []:
+        f = book.facilities.loc[g["facility_id"]]
+        tgt = _node("obligor", f["group_id"], book.group_name(int(f["group_id"])), f["group_id"]) if pd.notna(f["group_id"]) else None
+        src = ent_node(g["guarantor_entity_id"]) or _node("unresolved", f"guarantor:{g['id']}", g["guarantor_raw"])
+        named = pd.notna(g["guarantor_entity_id"])
+        # without a legal opinion the document exists, but whether it can be enforced is not established
+        ver = "contract" if g["legal_opinion"] and named else "unconfirmed"
+        add(f"gua:{g['id']}", "guarantee", src, tgt, ver, 1.0 if ver == "contract" else None, dict(type="guarantee", id=int(g["id"]), ref=g["guarantee_ref"], source_document_id=_int(g.get("source_document_id"))),
+            dict(coverage_pct=float(g["coverage_pct"]), cap_usd_m=float(g["cap_usd"]), guarantee_type=g["guarantee_type"], legal_opinion=bool(g["legal_opinion"]), facility=f["facility_ref"]), g["valid_from"], g["valid_to"])
+    for k in book.pool_links.to_dict("records") if len(book.pool_links) else []:
+        p, f = book.pools.loc[k["pool_id"]], book.facilities.loc[k["facility_id"]]
+        gid = p["group_id"] if pd.notna(p["group_id"]) else f["group_id"]
+        src = _node("obligor", gid, book.group_name(int(gid)), gid) if pd.notna(gid) else None
+        add(f"col:{k['pool_id']}:{k['facility_id']}", "collateral", src, ours, "contract", 1.0, dict(type="collateral_pool", id=int(k["pool_id"]), ref=p["pool_ref"], source_document_id=_int(p.get("source_document_id"))),
+            dict(collateral_type=p["collateral_type"], value_usd_m=float(p["value_usd"]), haircut=float(p["haircut"]), valuation_date=p["valuation_date"], facility=f["facility_ref"], rank=int(k["rank"])), p["valuation_date"], None,
+            observed_at=p["valuation_date"])
+    c = book.constituents
+    if len(c):
+        first = c.groupby(["instrument_id", "alias_id"])["period"].min()
+        for (iid, aid), sub in c.groupby(["instrument_id", "alias_id"]):
+            x = sub.sort_values("period").iloc[-1]
+            ver, conf = alias_verification(aid)
+            add(f"tokpos:{int(iid)}:{int(aid)}", "pool_position", ins_node(int(iid)), ent_node(x["borrower_entity_id"]) or _node("unresolved", f"alias:{int(aid)}", x["borrower_raw"]), ver, conf,
+                dict(type="pool_constituent", id=int(x["id"]), source_document_id=_int(x.get("source_document_id"))),
+                dict(par_usd_m=float(x["par_usd"]), mark=float(x["mark"]), non_accrual=bool(x["non_accrual"]), raw_name=x["borrower_raw"]), first[(iid, aid)], None if x["period"] == book.as_of else x["period"])
     return rel
+
+
+def _stated(r, ent_node) -> dict:
+    """A relationship that a source states and no other table implies (tokens, wallets, protocols)."""
+    def end(kind: str, id_: str, label: str) -> dict:
+        return (ent_node(int(id_)) if kind == "entity" and str(id_).isdigit() else None) or _node(kind, id_, label)
+    return dict(id=f"rec:{r.id}", type=r.rel_type, source=end(r.source_kind, r.source_id, r.source_label), target=end(r.target_kind, r.target_id, r.target_label), valid_from=r.valid_from, valid_to=r.valid_to,
+                verification=r.verification, confidence=r.confidence, claim_class=r.claim_class, observed_at=r.observed_at, synthetic=r.synthetic,
+                record=dict(type="relationship_record", id=r.id, source_document_id=r.source_document_id), attributes=dict(r.attributes or {}, method=r.method, evidence=r.evidence))
 
 
 def _int(v):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections import Counter
 
@@ -20,6 +21,7 @@ from .deps import CurrentUser, current_user, require, session_dep, settings_dep,
 from .state import AppState
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("undercurrent.api")
 
 
 @router.get("/data/sources")
@@ -51,26 +53,35 @@ def resolution_queue(status: str = "pending", user: CurrentUser = Depends(curren
                      state: AppState = Depends(state_dep), limit: int = 200):
     rows = s.execute(select(db.Alias).where(db.Alias.status == status).order_by(db.Alias.confidence.desc()).limit(limit)).scalars().all()
     out = []
+    at_stake: Counter = Counter()
+    n_lines: Counter = Counter()
+    for x in state.ledger:
+        if x["alias_id"] is not None:
+            at_stake[x["alias_id"]] += x["ead"]
+            n_lines[x["alias_id"]] += 1
     for a in rows:
         usage = dict(holdings=s.execute(select(func.count()).select_from(db.Holding).where(db.Holding.alias_id == a.id)).scalar(),
                      filings=s.execute(select(func.count()).select_from(db.CollateralClaim).where(db.CollateralClaim.debtor_alias_id == a.id)).scalar(),
                      trade=s.execute(select(func.count()).select_from(db.TradeLink).where((db.TradeLink.supplier_alias_id == a.id) | (db.TradeLink.customer_alias_id == a.id))).scalar())
         out.append(dict(id=a.id, source=a.source_type, raw_name=a.raw_name, country=a.country, confidence=a.confidence, status=a.status,
                         entity_id=a.entity_id, entity_name=state.entity_name(a.entity_id), candidates=a.candidates, usage=usage,
-                        reviewed_by=a.reviewed_by))
-    return dict(rows=out)
+                        reviewed_by=a.reviewed_by, ead=at_stake.get(a.id, 0.0), ledger_lines=n_lines.get(a.id, 0)))
+    out.sort(key=lambda r: -r["ead"])  # the largest amounts first: that is where a wrong link costs most
+    return dict(rows=out, total=int(s.execute(select(func.count()).select_from(db.Alias).where(db.Alias.status == status)).scalar_one()),
+                ead_at_stake=float(sum(r["ead"] for r in out)))
 
 
 class ResolveIn(BaseModel):
     action: str = Field(pattern="^(confirm|reject)$")
     entity_ref: str | None = Field(default=None, max_length=64)
+    note: str = Field("", max_length=1000)
 
 
 @router.post("/data/resolution/{alias_id}")
 def resolve(alias_id: int, body: ResolveIn, user: CurrentUser = Depends(require("resolve_entities")), s: Session = Depends(session_dep),
             state: AppState = Depends(state_dep)):
     try:
-        a = res_svc.apply_decision(s, alias_id, body.action, user.username, body.entity_ref)
+        a = res_svc.apply_decision(s, alias_id, body.action, user.username, body.entity_ref, body.note)
         s.commit()
     except res_svc.ResolutionError as e:
         raise HTTPException(409, str(e)) from e
@@ -165,8 +176,9 @@ def reanalyze(user: CurrentUser = Depends(require("admin")), state: AppState = D
                 ss.merge(db.SchemaInfo(key="analytics_stale", value="false"))
             state.invalidate()
             state.analytics_job = dict(status="done", report=rep)
-        except Exception as exc:  # noqa: BLE001
-            state.analytics_job = dict(status="failed", error=str(exc))
+        except Exception as exc:  # noqa: BLE001 - the job must report failure; details go to the log, not to the client
+            log.exception("Analytics run failed")
+            state.analytics_job = dict(status="failed", error=f"{type(exc).__name__}. See the server log for details.")
     threading.Thread(target=job, daemon=True).start()
     return dict(status="started")
 

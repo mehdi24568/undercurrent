@@ -25,6 +25,7 @@ from ..services import financial_analysis as fa
 from ..services import investigations as inv_svc
 from ..services import value as value_svc
 from ..services.audit import record
+from ..services.cross_market import CLAIM_CLASSES
 from ..services.relationships import TYPES as REL_TYPES
 from ..services.relationships import for_group, paths
 from .deps import CurrentUser, current_user, require, session_dep, settings_dep, state_dep
@@ -69,7 +70,7 @@ def reconciliation(user: CurrentUser = Depends(current_user), state: AppState = 
 def exposure_trace(gid: int, user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep)):
     if gid not in state.book.groups.index:
         raise HTTPException(404, "Unknown obligor group")
-    tr = expo.exposure_trace(state.book, gid)
+    tr = expo.exposure_trace(state.book, gid, lines=state.ledger)
     cg = state.cg_by_member.get(gid)
     tr["connected_group"] = dict(lead_group_id=cg["lead_group_id"], name=cg["name"], members=[dict(group_id=m, name=state.book.group_name(m),
                                  total_ead=float(state.exposures.at[m, "total_ead"])) for m in cg["members"]], total_ead=cg["total_ead"],
@@ -86,7 +87,7 @@ def portfolio_history(user: CurrentUser = Depends(current_user), state: AppState
 # ------------------------------------------------------------------ relationships
 @router.get("/relationships")
 def relationships(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep), group_id: int | None = None,
-                  entity_id: int | None = None, type: str | None = None, verification: str | None = None, limit: int = Query(300, le=3000)):
+                  entity_id: int | None = None, type: str | None = None, verification: str | None = None, claim_class: str | None = None, limit: int = Query(300, le=3000)):
     reg = state.relationships()
     if group_id is not None:
         ents = {str(i) for i in state.book.entities.index[state.book.entities["group_id"] == group_id]}
@@ -97,10 +98,15 @@ def relationships(user: CurrentUser = Depends(current_user), state: AppState = D
         reg = [r for r in reg if r["type"] == type]
     if verification:
         reg = [r for r in reg if r["verification"] == verification]
+    if claim_class:
+        reg = [r for r in reg if r["claim_class"] == claim_class]
     counts = defaultdict(int)
     for r in reg:
         counts[r["type"]] += 1
-    return dict(total=len(reg), counts=counts, types=REL_TYPES, relationships=reg[:limit])
+    classes = defaultdict(int)
+    for r in reg:
+        classes[r["claim_class"]] += 1
+    return dict(total=len(reg), counts=counts, classes=classes, claim_classes=CLAIM_CLASSES, types=REL_TYPES, relationships=reg[:limit])
 
 
 @router.get("/relationships/paths")

@@ -1,0 +1,548 @@
+{
+ "network": "ethereum",
+ "chain_id": 1,
+ "endpoint": "ethereum-rpc.publicnode.com",
+ "block": {
+  "number": 26724134,
+  "hash": "0x7681ee171f142d89efec1cc40407f5fe8ac8a974b37844182f8c01c832a3778c",
+  "time": "2026-12-27T20:45:11Z"
+ },
+ "collected_at": "2026-12-27T20:59:23Z",
+ "calls": 29,
+ "observations": [
+  {
+   "address": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+   "metric": "name",
+   "value_raw": "Invesco Short Duration US Government Securities Fund",
+   "value": null,
+   "unit": "",
+   "method": "name()"
+  },
+  {
+   "address": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+   "metric": "symbol",
+   "value_raw": "USTB",
+   "value": null,
+   "unit": "",
+   "method": "symbol()"
+  },
+  {
+   "address": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+   "metric": "decimals",
+   "value_raw": "6",
+   "value": 6.0,
+   "unit": "",
+   "method": "decimals()"
+  },
+  {
+   "address": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+   "metric": "total_supply",
+   "value_raw": "47989506570989",
+   "value": 47989506.570989,
+   "unit": "USTB",
+   "method": "totalSupply()"
+  },
+  {
+   "address": "0xe4fa682f94610ccd170680cc3b045d77d9e528a8",
+   "metric": "price",
+   "value_raw": "11329701",
+   "value": 11.329701,
+   "unit": "USD per USTB",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0xe4fa682f94610ccd170680cc3b045d77d9e528a8",
+   "metric": "price_updated_at",
+   "value_raw": "1798404311",
+   "value": 1798404311.0,
+   "unit": "unix time",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0x289B5036cd942e619E1Ee48670F98d214E745AAC",
+   "metric": "price",
+   "value_raw": "11325101",
+   "value": 11.325101,
+   "unit": "USD per USTB",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0x289B5036cd942e619E1Ee48670F98d214E745AAC",
+   "metric": "price_updated_at",
+   "value_raw": "1798312799",
+   "value": 1798312799.0,
+   "unit": "unix time",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0x4c21b7577c8fe8b0b0669165ee7c8f67fa1454cf",
+   "metric": "redemption_balance",
+   "value_raw": "8512338689629",
+   "value": 8512338.689629,
+   "unit": "USDC",
+   "method": "balanceOf(0x4c21b7577c8fe8b0b0669165ee7c8f67fa1454cf) on USDC"
+  },
+  {
+   "address": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+   "metric": "name",
+   "value_raw": "US Yield Coin",
+   "value": null,
+   "unit": "",
+   "method": "name()"
+  },
+  {
+   "address": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+   "metric": "symbol",
+   "value_raw": "USYC",
+   "value": null,
+   "unit": "",
+   "method": "symbol()"
+  },
+  {
+   "address": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+   "metric": "decimals",
+   "value_raw": "6",
+   "value": 6.0,
+   "unit": "",
+   "method": "decimals()"
+  },
+  {
+   "address": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+   "metric": "total_supply",
+   "value_raw": "15482488981363",
+   "value": 15482488.981363,
+   "unit": "USYC",
+   "method": "totalSupply()"
+  },
+  {
+   "address": "0x74f2199AEb743f68f05943e5715A33EaF2b61f53",
+   "metric": "price",
+   "value_raw": "1148093796689973219",
+   "value": 1.1480937966899731,
+   "unit": "USD per USYC",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0x74f2199AEb743f68f05943e5715A33EaF2b61f53",
+   "metric": "price_updated_at",
+   "value_raw": "1798119095",
+   "value": 1798119095.0,
+   "unit": "unix time",
+   "method": "latestRoundData()"
+  },
+  {
+   "address": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+   "metric": "name",
+   "value_raw": "Ondo Short-Term U.S. Government Bond Fund",
+   "value": null,
+   "unit": "",
+   "method": "name()"
+  },
+  {
+   "address": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+   "metric": "symbol",
+   "value_raw": "OUSG",
+   "value": null,
+   "unit": "",
+   "method": "symbol()"
+  },
+  {
+   "address": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+   "metric": "decimals",
+   "value_raw": "18",
+   "value": 18.0,
+   "unit": "",
+   "method": "decimals()"
+  },
+  {
+   "address": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+   "metric": "total_supply",
+   "value_raw": "1001074357556373028166427",
+   "value": 1001074.357556373,
+   "unit": "OUSG",
+   "method": "totalSupply()"
+  },
+  {
+   "address": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+   "metric": "name",
+   "value_raw": "BlackRock USD Institutional Digital Liquidity Fund",
+   "value": null,
+   "unit": "",
+   "method": "name()"
+  },
+  {
+   "address": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+   "metric": "symbol",
+   "value_raw": "BUIDL",
+   "value": null,
+   "unit": "",
+   "method": "symbol()"
+  },
+  {
+   "address": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+   "metric": "decimals",
+   "value_raw": "6",
+   "value": 6.0,
+   "unit": "",
+   "method": "decimals()"
+  },
+  {
+   "address": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+   "metric": "total_supply",
+   "value_raw": "158979493617549",
+   "value": 158979493.617549,
+   "unit": "BUIDL",
+   "method": "totalSupply()"
+  },
+  {
+   "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+   "metric": "name",
+   "value_raw": "USD Coin",
+   "value": null,
+   "unit": "",
+   "method": "name()"
+  },
+  {
+   "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+   "metric": "symbol",
+   "value_raw": "USDC",
+   "value": null,
+   "unit": "",
+   "method": "symbol()"
+  },
+  {
+   "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+   "metric": "decimals",
+   "value_raw": "6",
+   "value": 6.0,
+   "unit": "",
+   "method": "decimals()"
+  },
+  {
+   "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+   "metric": "total_supply",
+   "value_raw": "46979464736213335",
+   "value": 46979464736.21333,
+   "unit": "USDC",
+   "method": "totalSupply()"
+  }
+ ],
+ "problems": [],
+ "note": "Real replies from a public Ethereum node, recorded on the date shown. Not live.",
+ "raw_calls": [
+  {
+   "method": "eth_chainId",
+   "params": [],
+   "result": "0x1"
+  },
+  {
+   "method": "eth_getBlockByNumber",
+   "params": [
+    "finalized",
+    false
+   ],
+   "result": {
+    "number": "0x197c726",
+    "hash": "0x7681ee171f142d89efec1cc40407f5fe8ac8a974b37844182f8c01c832a3778c",
+    "timestamp": "0x6b3178d7"
+   }
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+     "data": "0x06fdde03"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000034496e766573636f2053686f7274204475726174696f6e20555320476f7665726e6d656e7420536563757269746965732046756e64000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+     "data": "0x95d89b41"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553544200000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x43415eB6ff9DB7E26A15b704e7A3eDCe97d31C4e",
+     "data": "0x18160ddd"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000002ba56d7dfaed"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xe4fa682f94610ccd170680cc3b045d77d9e528a8",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xe4fa682f94610ccd170680cc3b045d77d9e528a8",
+     "data": "0xfeaf968c"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000000000001fd0000000000000000000000000000000000000000000000000000000000ace0a5000000000000000000000000000000000000000000000000000000006b3178d7000000000000000000000000000000000000000000000000000000006b3178d700000000000000000000000000000000000000000000000000000000000001fd"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x289B5036cd942e619E1Ee48670F98d214E745AAC",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x289B5036cd942e619E1Ee48670F98d214E745AAC",
+     "data": "0xfeaf968c"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000200000000000003880000000000000000000000000000000000000000000000000000000000accead000000000000000000000000000000000000000000000000000000006b30134e000000000000000000000000000000000000000000000000000000006b30135f0000000000000000000000000000000000000000000000020000000000000388"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "data": "0x70a082310000000000000000000000004c21b7577c8fe8b0b0669165ee7c8f67fa1454cf"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000007bdeeec7e5d"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+     "data": "0x06fdde03"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000d5553205969656c6420436f696e00000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+     "data": "0x95d89b41"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553594300000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x136471a34f6ef19fE571EFFC1CA711fdb8E49f2b",
+     "data": "0x18160ddd"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000e14cc418773"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x74f2199AEb743f68f05943e5715A33EaF2b61f53",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000012"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x74f2199AEb743f68f05943e5715A33EaF2b61f53",
+     "data": "0xfeaf968c"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000000000002450000000000000000000000000000000000000000000000000feed939a8890fe3000000000000000000000000000000000000000000000000000000006b2d1eb7000000000000000000000000000000000000000000000000000000006b2d1eb70000000000000000000000000000000000000000000000000000000000000245"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+     "data": "0x06fdde03"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000294f6e646f2053686f72742d5465726d20552e532e20476f7665726e6d656e7420426f6e642046756e640000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+     "data": "0x95d89b41"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000044f55534700000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000012"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x1B19C19393e2d034D8Ff31ff34c81252FcBbee92",
+     "data": "0x18160ddd"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000d3fc598396425c0d5b1b"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+     "data": "0x06fdde03"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000032426c61636b526f636b2055534420496e737469747574696f6e616c204469676974616c204c69717569646974792046756e640000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+     "data": "0x95d89b41"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000005425549444c000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0x7712c34205737192402172409a8F7ccef8aA2AEc",
+     "data": "0x18160ddd"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000090974c3e5f8d"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "data": "0x06fdde03"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000855534420436f696e000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "data": "0x95d89b41"
+    },
+    "0x197c726"
+   ],
+   "result": "0x000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000045553444300000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "data": "0x313ce567"
+    },
+    "0x197c726"
+   ],
+   "result": "0x0000000000000000000000000000000000000000000000000000000000000006"
+  },
+  {
+   "method": "eth_call",
+   "params": [
+    {
+     "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "data": "0x18160ddd"
+    },
+    "0x197c726"
+   ],
+   "result": "0x00000000000000000000000000000000000000000000000000a6e79303570957"
+  }
+ ]
+}

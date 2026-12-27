@@ -69,8 +69,10 @@ def bootstrap(settings: Settings, regenerate: bool = True) -> dict:
                          knowledge_date=manifest.get("knowledge_date", ""), generator_version=manifest["generator_version"],
                          our_lender=manifest["our_lender"], synthetic="true").items():
             s.merge(db.SchemaInfo(key=k, value=str(v)))
+        from .services.cross_market import ensure_recorded
         from .services.value import seed_assumptions
         seed_assumptions(s)
+        ensure_recorded(s)
     report["ingestion"] = ing
     from .analytics.run import evaluate_entity_resolution, run_analytics
     with db.session_scope() as s:
