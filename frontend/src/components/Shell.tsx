@@ -47,6 +47,9 @@ export function useMeta() {
   return useQuery({ queryKey: ["meta"], queryFn: () => api.get<Meta>("/api/meta"), staleTime: 30_000 });
 }
 
+/** Below this width the assistant covers the page, so it only opens when asked for. Matches the breakpoint in app.css. */
+const narrow = () => window.innerWidth <= 900;
+
 export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const meta = useMeta();
@@ -54,14 +57,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [copilot, setCopilot] = useState(() => readStore("uc.copilot") === "1");
+  const [copilot, setCopilot] = useState(() => readStore("uc.copilot") === "1" && !narrow());
   const [theme, setTheme] = useState<ThemePref>(() => (readStore("uc.theme") as ThemePref) || "system");
   const pending = useRef<string | null>(null);
   const feed = useQuery({ queryKey: ["feed"], queryFn: () => api.get("/api/feed"), staleTime: 60_000 });
 
   useEffect(() => { applyTheme(theme); writeStore("uc.theme", theme); }, [theme]);
   useEffect(() => { writeStore("uc.copilot", copilot ? "1" : "0"); }, [copilot]);
-  useEffect(() => { setMenu(false); }, [loc.pathname]);
+  useEffect(() => { setMenu(false); if (narrow()) setCopilot(false); }, [loc.pathname]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;

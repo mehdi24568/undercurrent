@@ -313,8 +313,10 @@ def _inv(s: Session, iid: int) -> db.Investigation:
 
 
 @router.get("/investigations")
-def list_investigations(user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), status: str | None = None):
+def list_investigations(user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), status: str | None = None, active: bool = False):
     q = select(db.Investigation).order_by(db.Investigation.updated_at.desc())
+    if active:  # everything not closed, including work that is with a reviewer or escalated to a case
+        q = q.where(db.Investigation.status != "closed")
     if status:
         q = q.where(db.Investigation.status == status)
     rows = s.execute(q).scalars().all()

@@ -178,6 +178,21 @@ def _intent(q: str) -> str:
     return "why"
 
 
+TOPIC_LABELS = {
+    "ask": "What to ask", "scenario": "Severe downturn", "records": "Records", "contagion": "If it defaults", "network": "Connections", "exposure": "Exposure",
+    "hidden": "Debt outside the schedule", "covenant": "Covenants and liquidity", "compare": "Compared with a year ago", "missing": "What is missing", "why": "Why it is flagged",
+}
+BOOK_LABELS = {"cross_market": "Digital assets", "scenario": "Stress scenarios", "records": "Records", "summary": "The book"}
+PARTS = re.compile(r"[?;,]|\b(?:and|also|plus)\b", re.IGNORECASE)
+
+
+def _intents(q: str) -> list[str]:
+    """One topic per part of the question, in the order asked, so that a two-part question gets two answers."""
+    parts = [x for x in PARTS.split(q.lower()) if x.strip()]
+    found = [_intent(x) for x in parts if any(re.search(rx, x) for _, rx in INTENTS)]
+    return list(dict.fromkeys(found))[:3] or [_intent(q)]
+
+
 def _catalog_text(code: str) -> str:
     from ..analytics.signal_catalog import describe
     return describe(code)["next"]
@@ -199,85 +214,93 @@ def _deterministic_group(state, gid: int, question: str) -> dict:
     def d(k: str) -> str:
         return items[ids[k]]["display"] if k in ids else "n/a"
 
-    intent = _intent(question)
+    intents = _intents(question)
+    intent = intents[0]
     name = pack["context"]["name"]
-    out: list[str | None] = []
-    if intent == "exposure":
-        out += [line(f"Total exposure {d('total_ead')}: direct {d('direct_ead')}, look-through {d('lt_ead')}.", "total_ead", "direct_ead", "lt_ead"),
-                line(f"Look-through multiplies the direct figure by {d('multiple')}.", "multiple"),
-                line(f"Connected group: {d('cg_total')}, {d('cg_pct')} of Tier 1 (direct-only view {d('cg_direct_pct')}).", "cg_total", "cg_pct", "cg_direct_pct")]
-        for e in [e for e in pack["items"] if e["label"].startswith("Look-through via ")][:4]:
-            used.append(e["id"])
-            out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
-    elif intent in ("network", "contagion"):
-        out += [line(f"{d('suppliers_n')} of our borrowers supply this group; our exposure to them is {d('suppliers_ead')}.", "suppliers_n", "suppliers_ead"),
-                line(f"If it defaulted, DebtRank stresses {d('dr_count')} other borrowers in our book; contagion exposure-at-stress {d('dr_eas')}.", "dr_count", "dr_eas")]
-        for a in pack["context"]["contagion"]["affected"][:4]:
-            out.append(f"- Stressed: {a['name']} (stress index {a['stress']:.2f}) [simulate_default]")
-        for e in [e for e in pack["items"] if e["label"].startswith(("Supplier ", "Key customer "))][:4]:
-            used.append(e["id"])
-            out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
-    elif intent == "hidden":
-        out.append(line(f"Debt schedule total {d('sched')}.", "sched"))
-        for e in [e for e in pack["items"] if e["label"].startswith(("Position not in debt schedule", "Registry filing by"))][:6]:
-            used.append(e["id"])
-            out.append(f"- {e['label']}{': ' + e['display'] if e['unit'] != 'text' else ''} [{e['id']}]")
-        out.append(line(f"Unreported claims equal {d('unreported_ratio')} of scheduled debt.", "unreported_ratio"))
-        out.append(line(f"Unexplained cash movement {d('bridge')} of revenue.", "bridge"))
-        if len(out) > 1:
-            out.append("- *Hypotheses*: undisclosed receivables financing; permitted true-sale facility omitted from the schedule; or an entity-linkage error. Verify with the intercreditor agreement and a receivables field exam.")
-    elif intent == "covenant":
-        out += [line(f"Headroom {d('headroom')} against max leverage {d('cov_max')}.", "headroom", "cov_max"),
-                line(f"Without add-backs, leverage headroom would be {d('headroom_rep')}.", "headroom_rep"),
-                line(f"Revolver utilisation {d('rcf')}; cash covers {d('cash_icr')} quarterly interest.", "rcf", "cash_icr")]
-    elif intent == "compare":
-        out += [line(f"12-month PD {d('pd')} vs {d('pd_prev')} a year ago.", "pd", "pd_prev"),
-                line(f"Leverage {d('lev')} vs {d('lev_prev')}.", "lev", "lev_prev"),
-                line(f"Reported EBITDA {d('ebitda')} vs {d('ebitda_prev')}.", "ebitda", "ebitda_prev"),
-                line(f"Add-back share {d('addback')} vs {d('addback_prev')}.", "addback", "addback_prev"),
-                line(f"DSO {d('dso')} vs {d('dso_prev')}.", "dso", "dso_prev")]
-    elif intent == "missing":
-        out += [f"- {m['item']}: {m['why']}" for m in pack["missing"]]
-    elif intent == "scenario":
-        out.append(line(f"12-month PD {d('pd')} today. The severe global downturn does not raise the model's score ({d('stress_pd_raw')}), so today's figure is kept.", "pd", "stress_pd_raw")
-                   if "stress_pd_raw" in ids else line(f"12-month PD {d('pd')} today and {d('stress_pd')} under the severe global downturn.", "pd", "stress_pd"))
-        out.append("- *Model output under stated assumptions*, not a forecast. Run or compare scenarios in the Scenario Studio.")
-    elif intent == "records":
-        out += [line(f"Total exposure {d('total_ead')}; {d('net')} remains after collateral and guarantees.", "total_ead", "net"),
-                line(f"Valued collateral covers {d('secured')}.", "secured"), line(f"Eligible guarantees cover {d('guaranteed')}.", "guaranteed"),
-                line(f"{d('unvalued')} is secured but has no current valuation, so its cover is unknown.", "unvalued")]
-        for e in [e for e in pack["items"] if e["category"] == "reconciliation"][:5]:
-            used.append(e["id"])
-            out.append(f"- {e['label']}. {e['display'] if e['display'] not in e['label'] else ''} [{e['id']}]")
-        if not any(e["category"] == "reconciliation" for e in pack["items"]):
-            out.append("- No open reconciliation point on this company's records.")
-    elif intent == "ask":
-        from ..analytics.signal_catalog import describe
-        for sg in sorted(pack["context"]["signals"], key=lambda z: {"critical": 0, "high": 1, "watch": 2}[z["severity"]])[:4]:
-            out.append(f"- *Suggested, from the alert \"{sg['title']}\"*: {describe(sg['code'])['next']}")
-        for x in pack.get("conflicts", [])[:3]:
-            used.extend(x["evidence"])
-            out.append(f"- *To resolve*: {x['text']} [{', '.join(x['evidence'])}]")
-        out += [f"- *To obtain*: {m['item']}. {m['why']}" for m in pack["missing"][:4]]
-    else:
-        out.append(line(f"12-month PD {d('pd')} (year ago {d('pd_prev')}).", "pd", "pd_prev"))
-        out.append(line(f"Drivers: {d('drivers')}.", "drivers"))
-        for sg in pack["context"]["signals"][:6]:
-            out.append(f"- Signal ({sg['severity']}): {sg['title']} [signals]")
-        for e in [e for e in pack["items"] if e["category"] == "reliability"][:2]:
-            used.append(e["id"])
-            out.append(f"- Reliability: {e['label']}: {e['display']} on synthetic test quarters [{e['id']}]")
-        for x in pack.get("conflicts", [])[:2]:
-            used.extend(x["evidence"])
-            out.append(f"- Evidence that disagrees: {x['text']} [{', '.join(x['evidence'])}]")
-    lines = [x for x in out if x]
+    done: list[str] = []
+    for intent in intents:
+        out: list[str | None] = []
+        if intent == "exposure":
+            out += [line(f"Total exposure {d('total_ead')}: direct {d('direct_ead')}, look-through {d('lt_ead')}.", "total_ead", "direct_ead", "lt_ead"),
+                    line(f"Look-through multiplies the direct figure by {d('multiple')}.", "multiple"),
+                    line(f"Connected group: {d('cg_total')}, {d('cg_pct')} of Tier 1 (direct-only view {d('cg_direct_pct')}).", "cg_total", "cg_pct", "cg_direct_pct")]
+            for e in [e for e in pack["items"] if e["label"].startswith("Look-through via ")][:4]:
+                used.append(e["id"])
+                out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
+        elif intent in ("network", "contagion"):
+            out += [line(f"{d('suppliers_n')} of our borrowers supply this group; our exposure to them is {d('suppliers_ead')}.", "suppliers_n", "suppliers_ead"),
+                    line(f"If it defaulted, DebtRank stresses {d('dr_count')} other borrowers in our book; contagion exposure-at-stress {d('dr_eas')}.", "dr_count", "dr_eas")]
+            for a in pack["context"]["contagion"]["affected"][:4]:
+                out.append(f"- Stressed: {a['name']} (stress index {a['stress']:.2f}) [simulate_default]")
+            for e in [e for e in pack["items"] if e["label"].startswith(("Supplier ", "Key customer "))][:4]:
+                used.append(e["id"])
+                out.append(f"- {e['label']}: {e['display']} [{e['id']}]")
+        elif intent == "hidden":
+            out.append(line(f"Debt schedule total {d('sched')}.", "sched"))
+            for e in [e for e in pack["items"] if e["label"].startswith(("Position not in debt schedule", "Registry filing by"))][:6]:
+                used.append(e["id"])
+                out.append(f"- {e['label']}{': ' + e['display'] if e['unit'] != 'text' else ''} [{e['id']}]")
+            out.append(line(f"Unreported claims equal {d('unreported_ratio')} of scheduled debt.", "unreported_ratio"))
+            if "sched" in ids and not any(e["label"].startswith(("Position not in debt schedule", "Registry filing by")) for e in pack["items"]):
+                out.append(line("Every position and filing we can see is covered by that schedule. Lenders that report to nobody would not show here.", "sched"))
+            out.append(line(f"Unexplained cash movement {d('bridge')} of revenue.", "bridge"))
+            if any(e["label"].startswith(("Position not in debt schedule", "Registry filing by")) for e in pack["items"]):
+                out.append("- *Hypotheses*: undisclosed receivables financing; permitted true-sale facility omitted from the schedule; or an entity-linkage error. Verify with the intercreditor agreement and a receivables field exam.")
+        elif intent == "covenant":
+            out += [line(f"Headroom {d('headroom')} against max leverage {d('cov_max')}.", "headroom", "cov_max"),
+                    line(f"Without add-backs, leverage headroom would be {d('headroom_rep')}.", "headroom_rep"),
+                    line(f"Revolver utilisation {d('rcf')}; cash covers {d('cash_icr')} quarterly interest.", "rcf", "cash_icr")]
+        elif intent == "compare":
+            out += [line(f"12-month PD {d('pd')} vs {d('pd_prev')} a year ago.", "pd", "pd_prev"),
+                    line(f"Leverage {d('lev')} vs {d('lev_prev')}.", "lev", "lev_prev"),
+                    line(f"Reported EBITDA {d('ebitda')} vs {d('ebitda_prev')}.", "ebitda", "ebitda_prev"),
+                    line(f"Add-back share {d('addback')} vs {d('addback_prev')}.", "addback", "addback_prev"),
+                    line(f"DSO {d('dso')} vs {d('dso_prev')}.", "dso", "dso_prev")]
+        elif intent == "missing":
+            out += [f"- {m['item']}: {m['why']}" for m in pack["missing"]]
+        elif intent == "scenario":
+            out.append(line(f"12-month PD {d('pd')} today. The severe global downturn does not raise the model's score ({d('stress_pd_raw')}), so today's figure is kept.", "pd", "stress_pd_raw")
+                       if "stress_pd_raw" in ids else line(f"12-month PD {d('pd')} today and {d('stress_pd')} under the severe global downturn.", "pd", "stress_pd"))
+            out.append("- *Model output under stated assumptions*, not a forecast. Run or compare scenarios in the Scenario Studio.")
+        elif intent == "records":
+            out += [line(f"Total exposure {d('total_ead')}; {d('net')} remains after collateral and guarantees.", "total_ead", "net"),
+                    line(f"Valued collateral covers {d('secured')}.", "secured"), line(f"Eligible guarantees cover {d('guaranteed')}.", "guaranteed"),
+                    line(f"{d('unvalued')} is secured but has no current valuation, so its cover is unknown.", "unvalued")]
+            for e in [e for e in pack["items"] if e["category"] == "reconciliation"][:5]:
+                used.append(e["id"])
+                out.append(f"- {e['label']}. {e['display'] if e['display'] not in e['label'] else ''} [{e['id']}]")
+            if not any(e["category"] == "reconciliation" for e in pack["items"]):
+                out.append("- No open reconciliation point on this company's records.")
+        elif intent == "ask":
+            from ..analytics.signal_catalog import describe
+            for sg in sorted(pack["context"]["signals"], key=lambda z: {"critical": 0, "high": 1, "watch": 2}[z["severity"]])[:4]:
+                out.append(f"- *Suggested, from the alert \"{sg['title']}\"*: {describe(sg['code'])['next']}")
+            for x in pack.get("conflicts", [])[:3]:
+                used.extend(x["evidence"])
+                out.append(f"- *To resolve*: {x['text']} [{', '.join(x['evidence'])}]")
+            out += [f"- *To obtain*: {m['item']}. {m['why']}" for m in pack["missing"][:4]]
+        else:
+            out.append(line(f"12-month PD {d('pd')} (year ago {d('pd_prev')}).", "pd", "pd_prev"))
+            out.append(line(f"Drivers: {d('drivers')}.", "drivers"))
+            for sg in pack["context"]["signals"][:6]:
+                out.append(f"- Signal ({sg['severity']}): {sg['title']} [signals]")
+            for e in [e for e in pack["items"] if e["category"] == "reliability"][:2]:
+                used.append(e["id"])
+                out.append(f"- Reliability: {e['label']}: {e['display']} on synthetic test quarters [{e['id']}]")
+            for x in pack.get("conflicts", [])[:2]:
+                used.extend(x["evidence"])
+                out.append(f"- Evidence that disagrees: {x['text']} [{', '.join(x['evidence'])}]")
+        got = [x for x in out if x] or ["- Nothing in the evidence answers this."]
+        done += [f"\n**{TOPIC_LABELS[intent]}**\n", *got] if len(intents) > 1 else got if any(out) else []
+    intent = intents[0]
+    lines = done
     if not lines:
         lines = ["- No evidence in the pack addresses this question directly. Try asking about exposure, covenants, hidden leverage, network or changes."]
-    answer = f"**{name}** · deterministic answer ({intent})\n\n" + "\n".join(lines)
+    answer = f"**{name}** · deterministic answer ({', '.join(intents)})\n\n" + "\n".join(lines).strip()
     ver = verify_answer_numbers(answer, pack["items"] + [dict(value=a["stress"], unit="", display=f"{a['stress']:.2f}") for a in pack["context"]["contagion"]["affected"]]
                                 + [dict(value=None, unit="text", display=str(sg["title"])) for sg in pack["context"]["signals"]] + [dict(value=None, unit="text", display=x["text"]) for x in pack.get("conflicts", [])]
                                 + [dict(value=None, unit="text", display=f"{m['item']} {m['why']}") for m in pack["missing"]] + [dict(value=None, unit="text", display=_catalog_text(sg["code"])) for sg in pack["context"]["signals"]])
-    return dict(answer=answer, mode="deterministic", intent=intent, citations=[dict(id=i, label=items[i]["label"], display=items[i]["display"], kind=items[i]["kind"])
+    return dict(answer=answer, mode="deterministic", intent=intent, intents=intents, citations=[dict(id=i, label=items[i]["label"], display=items[i]["display"], kind=items[i]["kind"])
                                                                             for i in dict.fromkeys(used)], verification=ver, trace=[])
 
 
@@ -306,28 +329,38 @@ def _portfolio_topic(state, topic: str) -> tuple[list[str], str, object]:
     return out, "get_reconciliation", dict(totals=t, rows=q["rows"])
 
 
-def _deterministic_portfolio(state, question: str) -> dict:
-    ql = question.lower()
-    topic = "cross_market" if re.search(r"\b(token|on-?chain|stablecoin|digital|blockchain|ethereum|wallet)", ql) else _intent(question)
-    if topic in ("cross_market", "scenario", "records"):
-        lines, tool, data = _portfolio_topic(state, topic)
-        answer = f"**Portfolio** · deterministic answer ({topic.replace('_', ' ')})\n\n" + "\n".join(lines)
-        sources: list = []
-        _flatten_numbers(data, sources)
-        return dict(answer=answer, mode="deterministic", intent=topic, citations=[dict(id=tool, label=tool.replace("_", " "), display="", kind="calculated")], verification=verify_answer_numbers(answer, sources), trace=[])
+DIGITAL = r"\b(token|on-?chain|stablecoin|digital|blockchain|ethereum|wallet)"
+
+
+def _book_summary(state) -> tuple[list[str], str, object]:
     s = state.summary
-    lines = [f"- Total exposure {s['total_ead']:,.1f}m across {s['obligors']} obligor groups: direct {s['direct_ead']:,.1f}m, look-through {s['lt_ead']:,.1f}m [get_portfolio_summary]",
-             f"- {s['overlap_obligors']} obligors are exposed both directly and through financed funds [get_portfolio_summary]",
-             f"- 12-month expected loss {s['expected_loss_12m']:,.1f}m; exposure-weighted PD {s['ewpd'] * 100:.2f}% [get_portfolio_summary]"]
+    tool = "[get_portfolio_summary]"
+    cards = [state.group_card(q["group_id"]) for q in state.queue[:5]]
+    lines = [f"- Total exposure {s['total_ead']:,.1f}m across {s['obligors']} obligor groups: direct {s['direct_ead']:,.1f}m, look-through {s['lt_ead']:,.1f}m {tool}",
+             f"- {s['overlap_obligors']} obligors are exposed both directly and through financed funds {tool}",
+             f"- 12-month expected loss {s['expected_loss_12m']:,.1f}m; exposure-weighted PD {s['ewpd'] * 100:.2f}% {tool}"]
     for g in [g for g in state.cgroups if g["pct_tier1"] >= 0.10][:5]:
-        lines.append(f"- Large exposure: {g['name']} at {g['pct_tier1'] * 100:.1f}% of Tier 1" + (" (only visible with look-through)" if g["hidden_by_direct_view"] else "") + " [get_portfolio_summary]")
-    for q in state.queue[:5]:
-        c = state.group_card(q["group_id"])
-        lines.append(f"- Priority {q['rank']}: {c['name']} (PD {c['pd_12m'] * 100:.1f}%, exposure {c['total_ead']:,.1f}m) [get_portfolio_summary]" if c["pd_12m"] is not None else f"- Priority {q['rank']}: {c['name']} [get_portfolio_summary]")
-    answer = "**Portfolio** · deterministic answer\n\n" + "\n".join(lines)
+        lines.append(f"- Large exposure: {g['name']} at {g['pct_tier1'] * 100:.1f}% of Tier 1" + (" (only visible with look-through)" if g["hidden_by_direct_view"] else "") + f" {tool}")
+    for q, c in zip(state.queue[:5], cards, strict=False):
+        lines.append(f"- Priority {q['rank']}: {c['name']}" + (f" (PD {c['pd_12m'] * 100:.1f}%, exposure {c['total_ead']:,.1f}m)" if c["pd_12m"] is not None else "") + f" {tool}")
+    return lines, "get_portfolio_summary", dict(summary=s, groups=state.cgroups, cards=cards)
+
+
+def _deterministic_portfolio(state, question: str) -> dict:
+    parts = [x for x in PARTS.split(question) if x.strip()]
+    asked = [("cross_market" if re.search(DIGITAL, x.lower()) else _intent(x)) for x in parts if re.search(DIGITAL, x.lower()) or any(re.search(rx, x.lower()) for _, rx in INTENTS)]
+    topics = list(dict.fromkeys(x if x in ("cross_market", "scenario", "records") else "summary" for x in asked))[:3] or ["summary"]
+    lines: list[str] = []
     sources: list = []
-    _flatten_numbers(dict(summary=s, groups=state.cgroups, cards=[state.group_card(q["group_id"]) for q in state.queue[:5]]), sources)
-    return dict(answer=answer, mode="deterministic", intent="portfolio", citations=[dict(id="get_portfolio_summary", label="Portfolio summary", display="", kind="calculated")],
+    tools: list[str] = []
+    for topic in topics:
+        got, tool, data = _book_summary(state) if topic == "summary" else _portfolio_topic(state, topic)
+        lines += ([f"\n**{BOOK_LABELS[topic]}**\n"] if len(topics) > 1 else []) + got
+        tools.append(tool)
+        _flatten_numbers(data, sources)
+    answer = f"**Portfolio** · deterministic answer ({', '.join(BOOK_LABELS[x].lower() for x in topics)})\n\n" + "\n".join(lines).strip()
+    return dict(answer=answer, mode="deterministic", intent="portfolio" if topics[0] == "summary" else topics[0], intents=topics,
+                citations=[dict(id=x, label="Portfolio summary" if x == "get_portfolio_summary" else x.replace("_", " "), display="", kind="calculated") for x in tools],
                 verification=verify_answer_numbers(answer, sources), trace=[])
 
 
@@ -360,7 +393,8 @@ def _grounded(state, gid: int, question: str, provider) -> dict:
     from .verify import BLOCKING, pack_corpus, verify_claim
     pack = build_evidence(state, gid)
     intent = _intent(question)
-    cats = INTENT_CATEGORIES.get(intent, set())
+    wanted = [INTENT_CATEGORIES.get(x, set()) for x in _intents(question)]
+    cats = set().union(*wanted) if all(wanted) else set()  # an open topic needs the whole pack
     items = [e for e in pack["items"] if e["kind"] != "reference" and (not cats or e["category"] in cats)]
     if len(items) < 6:
         items += [e for e in pack["items"] if e["kind"] != "reference" and e not in items][: 6 - len(items)]

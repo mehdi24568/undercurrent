@@ -8,12 +8,13 @@ import { startTour } from "../components/Tour";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, Sev } from "../components/ui";
 import { money, pct, pdPct, periodLabel } from "../lib/format";
 import { FeedItem } from "./Feed";
+import { stage } from "./Investigations";
 
 export function Overview() {
   const { user } = useAuth();
   const feed = useQuery({ queryKey: ["feed"], queryFn: () => api.get("/api/feed") });
   const book = useQuery({ queryKey: ["portfolio"], queryFn: () => api.get("/api/portfolio/summary") });
-  const invs = useQuery({ queryKey: ["investigations"], queryFn: () => api.get("/api/investigations?status=open") });
+  const invs = useQuery({ queryKey: ["investigations"], queryFn: () => api.get("/api/investigations?active=true") });
   if (feed.isError) return <div className="page"><ErrorBox error={feed.error} retry={() => feed.refetch()} /></div>;
   const f = feed.data;
   const S = f?.summary;
@@ -64,7 +65,7 @@ export function Overview() {
           <PanelHead label="03" title="Investigations in progress" tools={<Link className="btn sm ghost" to="/investigations">All →</Link>} />
           {!invs.data ? <Loading lines={2} /> : invs.data.investigations.length === 0 ? <p className="panel-note">None open. Open one from any signal.</p> : (
             <ul className="mini">{invs.data.investigations.slice(0, 5).map((i: any) => (
-              <li key={i.id}><Link to={`/investigations/${i.id}`}>{i.subject_label}<span className="sub">{i.findings} findings · {i.open_questions} open questions</span></Link><span className="pill">{i.status.replace("_", " ")}</span></li>
+              <li key={i.id}><Link to={`/investigations/${i.id}`}>{i.subject_label}<span className="sub">{i.findings} findings · {i.open_questions} open questions</span></Link><span className="pill">{stage(i)}</span></li>
             ))}</ul>
           )}
           <PanelHead label="04" title="Watchlist reviews" tools={<Link className="btn sm ghost" to="/portfolio?watch=1">Watchlist →</Link>} />

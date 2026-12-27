@@ -189,3 +189,28 @@ def test_audit_chain_is_valid_and_detects_tampering(client, analyst):
         row.details = original
     with db.session_scope() as s:
         assert verify_chain(s)["ok"]
+
+
+def test_a_two_part_question_gets_two_answers(client, analyst, showcase_gid):
+    a = client.post("/api/copilot/ask", headers=analyst, json={"question": "What happens in the severe downturn, and is there hidden leverage?", "group_id": showcase_gid}).json()
+    assert a["intents"] == ["scenario", "hidden"] and a["verification"]["verified"]
+    assert "Severe downturn" in a["answer"] and "Debt outside the schedule" in a["answer"]
+    one = client.post("/api/copilot/ask", headers=analyst, json={"question": "What is our total exposure, including look-through?", "group_id": showcase_gid}).json()
+    assert one["intents"] == ["exposure"]
+    book = client.post("/api/copilot/ask", headers=analyst, json={"question": "What do we hold in tokenised assets and which records do not reconcile?"}).json()
+    assert book["intents"] == ["cross_market", "records"] and book["verification"]["verified"], book
+
+
+def test_no_hidden_debt_hypothesis_without_hidden_debt(client, analyst, state):
+    from undercurrent.ai.evidence import build_evidence
+    found = {True: 0, False: 0}
+    for g in state.exposures.sort_values("total_ead", ascending=False).index[:40]:
+        labels = [e["label"] for e in build_evidence(state, int(g))["items"]]
+        claims = any(x.startswith(("Position not in debt schedule", "Registry filing by")) for x in labels)
+        answer = client.post("/api/copilot/ask", headers=analyst, json={"question": "Is there hidden leverage?", "group_id": int(g)}).json()["answer"]
+        assert ("undisclosed receivables financing" in answer) == claims
+        found[claims] += 1
+        if all(found.values()):
+            break
+    assert all(found.values())
+

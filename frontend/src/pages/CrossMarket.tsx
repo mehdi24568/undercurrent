@@ -152,14 +152,14 @@ function PublicTokens({ p, classes }: { p: any; classes: any }) {
           <section className="panel c12">
             <PanelHead label="01" title="What the contracts say" tools={<span className="muted tiny">tokens on {p.network.label} only</span>} />
             <div className="tablewrap"><table className="t">
-              <thead><tr><th>Token</th><th className="r">Tokens issued</th><th className="r">Published price</th><th className="r">Implied value</th><th>Checks</th><th className="r">Change since last read</th><th>Not known from here</th></tr></thead>
+              <thead><tr><th>Token</th><th className="r">Tokens issued</th><th className="r">Published price</th><th className="r">Implied value</th><th>Checks</th><th className="r" style={{ whiteSpace: "normal", maxWidth: 90 }}>Change since last read</th><th>Not known from here</th></tr></thead>
               <tbody>{p.tokens.map((t: any) => (
                 <tr key={t.key} className="click" onClick={() => setSel(t.key)}>
-                  <td style={{ minWidth: 220 }}><button className="linkbtn name" onClick={(e) => { e.stopPropagation(); setSel(t.key); }}>{t.symbol}</button><span className="sub">{t.label}</span></td>
+                  <td style={{ minWidth: 180 }}><button className="linkbtn name" onClick={(e) => { e.stopPropagation(); setSel(t.key); }}>{t.symbol}</button><span className="sub">{t.label}</span></td>
                   <td className="r num">{num(t.supply, 0)}</td>
                   <td className="r num">{t.reference_price != null ? num(t.reference_price, 4) : <span className="muted">not read</span>}</td>
                   <td className="r num">{t.implied_value != null ? dollars(t.implied_value) : <span className="muted">unknown</span>}</td>
-                  <td>{t.checks.map((c: any) => <div key={c.key} className="small" style={{ whiteSpace: "nowrap" }}><Check s={c.status} /> <span className="muted">{c.title.toLowerCase()}{isNum(c.value) ? `, ${checkValue(c)}` : ""}</span></div>)}</td>
+                  <td>{t.checks.map((c: any) => <div key={c.key} className="small" style={{ minWidth: 230 }}><Check s={c.status} /> <span className="muted">{c.title.toLowerCase()}{isNum(c.value) ? `, ${checkValue(c)}` : ""}</span></div>)}</td>
                   <td className="r num">{t.supply_change == null ? <span className="muted">first read</span> : pct(t.supply_change, 2)}</td>
                   <td className="small ink2" style={{ minWidth: 200 }}>{t.unknown[0] || "—"}{t.unknown.length > 1 && <span className="muted"> +{t.unknown.length - 1} more</span>}</td>
                 </tr>
