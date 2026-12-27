@@ -5,6 +5,9 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { DriverBars, LineChart, StackedColumns, type Series } from "../components/charts";
 import { DepthChart } from "../components/DepthChart";
+import { MeasureTable, TraceTables } from "../components/ExposureTrace";
+import { LedgerLine } from "../components/LedgerLine";
+import { SignalAnswers } from "../components/SignalAnswers";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, RiskDot, Sev } from "../components/ui";
 import { FAMILY_LABELS, isNum, money, mult, num, pct, pdPct, periodLabel, signed } from "../lib/format";
 import { useOpenCase } from "../lib/useOpenCase";
@@ -46,19 +49,19 @@ export function Dossier() {
   return (
     <div className="page">
       <div className="dossier-head">
+        <div className="eyebrow"><Link to="/feed" className="muted">Intelligence feed</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
         <div className="between">
-          <div className="eyebrow"><Link to="/feed" className="muted">Intelligence feed</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
+          <h1 className="dossier-title">{c.name}</h1>
           <div className="head-actions">
             <Link className="btn" to={`/analysis/${gid}`}>Financial analysis</Link>
             <Link className="btn" to={`/entities?node=G${gid}`}>Relationships</Link>
             <Link className="btn" to={`/portfolio?trace=${gid}`}>Exposure trace</Link>
             <button className="btn" onClick={() => setTab("network")}>Simulate default</button>
-            {can("write_case") && <Link className="btn" to={`/investigations?subject=${gid}`}>Investigate</Link>}
+            {can("investigate") && <Link className="btn" to={`/investigations?subject=${gid}`}>Investigate</Link>}
             {openC ? <button className="btn primary" onClick={() => nav(`/cases/${openC.id}`)}>Open case #{openC.id}</button>
               : can("write_case") && <button className="btn primary" onClick={() => openCase.mutate(gid)} disabled={openCase.isPending}>Open decision case</button>}
           </div>
         </div>
-        <h1 className="dossier-title">{c.name}</h1>
         <div className="metaline">
           <span>{d.sector_name}</span><span>{d.country_name}</span>{c.sponsor && <span>Sponsor · {c.sponsor}</span>}
           <span className="mono tiny">{d.legal_entities.length} legal entities{d.obligor_ids.length ? ` · ${d.obligor_ids.join(", ")}` : ""}</span>
@@ -81,7 +84,7 @@ export function Dossier() {
       </div>
       {tab === "overview" && <Overview d={d} onOpen={(g) => nav(`/obligor/${g}`)} />}
       {tab === "financials" && <Financials gid={gid} />}
-      {tab === "exposure" && <Exposure d={d} />}
+      {tab === "exposure" && <Exposure d={d} gid={gid} />}
       {tab === "network" && <NetworkTab gid={gid} d={d} />}
       {tab === "evidence" && <EvidenceTab d={d} />}
     </div>
@@ -90,6 +93,7 @@ export function Dossier() {
 
 function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
   const m = d.model;
+  const [why, setWhy] = useState<string | null>(null);
   const byFam = useMemo(() => {
     const g: Record<string, any[]> = {};
     for (const s of d.signals) (g[s.family] ||= []).push(s);
@@ -107,8 +111,9 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
               {sigs.map((s: any) => (
                 <li key={s.code}>
                   <div><Sev s={s.severity} /><div className="t3">since {periodLabel(s.since)}</div></div>
-                  <div><div className="t1">{s.title}</div><div className="t2">{s.detail}</div>
-                    {s.evidence.length > 0 && <div className="t3">{s.evidence.slice(0, 3).map((e: any) => e.label).join(" · ")}{s.evidence.length > 3 ? ` · +${s.evidence.length - 3}` : ""}</div>}</div>
+                  <div><button className="linkbtn t1" aria-expanded={why === s.code} onClick={() => setWhy(why === s.code ? null : s.code)}>{s.title}</button>
+                    {why === s.code ? <SignalAnswers s={s} gid={d.card.group_id} who={d.card.name} ead={d.exposure?.total_ead} /> : <><div className="t2">{s.detail}</div>
+                      {s.evidence.length > 0 && <div className="t3">{s.evidence.slice(0, 3).map((e: any) => e.label).join(" · ")}{s.evidence.length > 3 ? ` · +${s.evidence.length - 3}` : ""}</div>}</>}</div>
                 </li>
               ))}
             </ul>
@@ -122,7 +127,7 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
             <LineChart height={170} series={[{ key: "pd", label: "12-month PD", color: "var(--s1)", points: d.pd_history.map((p: any) => ({ x: p.period, y: p.pd_12m })) }]} yFormat={(v) => pct(v, 0)} xFormat={periodLabel} refLines={[{ y: 0.05, label: "5% alert" }]} />
             <div className="eyebrow mt16">Term structure (cumulative)</div>
             <LineChart height={120} series={[{ key: "term", label: "Cumulative PD", color: "var(--s1)", points: m.pd_term.map((v: number, i: number) => ({ x: `Q+${i + 1}`, y: v })) }]} yFormat={(v) => pct(v, 0)} />
-            <p className="panel-note">Discrete-time hazard model, calibrated on 2025 outcomes. Historical points re-scored with the current model.</p>
+            <p className="panel-note">An estimate from a discrete-time hazard model whose level was set on the 2025 quarters. Earlier points are re-scored with today's model. <Link to="/models">How accurate is it?</Link></p>
           </>
         )}
       </section>
@@ -230,20 +235,32 @@ function Financials({ gid }: { gid: number }) {
   );
 }
 
-function Exposure({ d }: { d: any }) {
-  const e = d.exposure;
+function Exposure({ d, gid }: { d: any; gid: number }) {
+  const [line, setLine] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["trace", gid], queryFn: () => api.get(`/api/groups/${gid}/exposure-trace`) });
+  const cg = d.connected_group;
   return (
     <div className="grid">
-      <section className="panel c7">
-        <PanelHead title="Our facilities" tools={<span className="muted tiny">loan system · as of {periodLabel(d.as_of)}</span>} />
-        {!d.facilities.length ? <Empty title="No direct facilities">Exposure arises only through funds we finance.</Empty> : (
+      <section className="panel c8">
+        <PanelHead title="Every record behind the exposure" tools={<Link className="btn sm" to={`/exposure?group_id=${gid}`}>Open in the ledger</Link>} />
+        {q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !q.data ? <Loading lines={6} /> : !q.data.lines.length ? <Empty title="No exposure at this date" /> : <TraceTables t={q.data} onOpen={setLine} />}
+      </section>
+      <section className="panel c4">
+        <PanelHead title="Measures" />
+        {q.data ? <MeasureTable m={q.data.measures} /> : <Loading lines={5} />}
+        <p className="panel-note">Amounts through funds share out what we lend to each fund across its loans. A default there reaches us only after the fund's own equity is used up, so the amount is where the money is, not what we would lose.</p>
+        {d.exposure?.lex_ead > d.exposure?.total_ead && <p className="panel-note">A stricter reading, used for limits, asks how much this one company could cost us if every other loan in the funds were repaid: {money(d.exposure.lex_ead)}. Such amounts overlap between companies, so they are never added up.</p>}
+      </section>
+      <section className="panel c12">
+        <PanelHead title="Loan terms" tools={<span className="muted tiny">loan system, {periodLabel(d.as_of)}</span>} />
+        {!d.facilities.length ? <Empty title="No direct loans">Exposure arises only through funds we finance.</Empty> : (
           <div className="tablewrap"><table className="t">
-            <thead><tr><th>Facility</th><th>Borrower</th><th className="r">Commitment</th><th className="r">Drawn</th><th className="r">Margin</th><th>Covenants</th><th className="r">Grade</th></tr></thead>
+            <thead><tr><th>Facility</th><th>Borrower</th><th className="r">Commitment</th><th className="r">Drawn</th><th className="r">Margin</th><th>Maturity</th><th>Covenants</th><th className="r">Grade</th></tr></thead>
             <tbody>{d.facilities.map((f: any) => (
               <tr key={f.facility_id}>
                 <td><span className="name">{f.type}</span><span className="sub mono">{f.ref} · {f.seniority} · {f.collateral}</span></td>
                 <td className="small">{f.borrower}</td><td className="r num">{money(f.commitment)}</td><td className="r num">{money(f.drawn)}</td>
-                <td className="r num">{f.spread_bps}bp</td>
+                <td className="r num">{f.spread_bps}bp</td><td className="num">{f.maturity}</td>
                 <td className="small mono">{f.covenants?.max_net_leverage ? `≤${f.covenants.max_net_leverage}x lev${f.covenants.min_interest_cover ? ` · ≥${f.covenants.min_interest_cover}x cover` : ""}` : "—"}</td>
                 <td className="r num">{f.internal_grade ?? "—"}</td>
               </tr>))}</tbody>
@@ -251,24 +268,14 @@ function Exposure({ d }: { d: any }) {
         )}
         {d.facilities.some((f: any) => f.syndicate?.length) && <p className="panel-note">Co-lenders: {Array.from(new Set(d.facilities.flatMap((f: any) => f.syndicate.map((s: any) => s.name)))).join(", ")}</p>}
       </section>
-      <section className="panel c5">
-        <PanelHead title="Look-through via financed funds" />
-        {!e?.funds?.length ? <Empty title="No look-through positions" /> : (
-          <table className="t">
-            <thead><tr><th>Fund · instrument</th><th className="r">Fund par</th><th className="r">Mark</th><th className="r">Our look-through</th></tr></thead>
-            <tbody>{e.funds.map((f: any, i: number) => <tr key={i}><td className="name">{f.fund}<span className="sub">{f.instrument}</span></td><td className="r num">{money(f.par)}</td><td className="r num">{num(f.mark)}</td><td className="r num">{money(f.lt_ead)}</td></tr>)}</tbody>
-            <tfoot><tr><td>Total</td><td className="r num">{money(e.lt_par)}</td><td /><td className="r num">{money(e.lt_ead)}</td></tr></tfoot>
-          </table>
-        )}
-        <p className="panel-note">Look-through EAD = our back-leverage EAD × this borrower's share of the fund's loan pool. Positions held by funds we do not finance are not visible.</p>
-      </section>
-      {d.connected_group && d.connected_group.members.length > 1 && (
+      {cg && cg.members.length > 1 && (
         <section className="panel c12">
-          <PanelHead title="Connected group" tools={<span className="muted tiny">{pct(d.connected_group.pct_tier1)} of Tier 1 · {d.connected_group.status.replace("_", " ")}</span>} />
-          <p className="small ink2">Members are connected through economic interdependence (one depends on the other for at least half of its revenue) or control. Exposures aggregate for large-exposure purposes.</p>
-          <ul className="siglist">{d.connected_group.links.map((l: any, i: number) => <li key={i}><div className="mono tiny">{pct(l.share, 0)} revenue</div><div><Link to={`/obligor/${l.supplier}`}><b>{l.supplier_name}</b></Link> supplies <Link to={`/obligor/${l.customer}`}><b>{l.customer_name}</b></Link></div></li>)}</ul>
+          <PanelHead title="Connected group" tools={<span className="muted tiny">{pct(cg.pct_tier1)} of Tier 1 · {cg.status.replace("_", " ")}</span>} />
+          <p className="small ink2">One member depends on the other for at least half of its revenue, so trouble at one is likely to reach the other. Their exposures count together against concentration limits. Revenue shares are vendor estimates.</p>
+          <ul className="siglist">{cg.links.map((l: any, i: number) => <li key={i}><div className="mono tiny">{pct(l.share, 0)} revenue</div><div><Link to={`/obligor/${l.supplier}`}><b>{l.supplier_name}</b></Link> supplies <Link to={`/obligor/${l.customer}`}><b>{l.customer_name}</b></Link></div></li>)}</ul>
         </section>
       )}
+      {line && <LedgerLine id={line} onClose={() => setLine(null)} />}
     </div>
   );
 }

@@ -1,111 +1,94 @@
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import { money, pct } from "../lib/format";
-import { ErrorBox, Kind, Loading } from "./ui";
+import { money, num, pct } from "../lib/format";
+import { LedgerLine } from "./LedgerLine";
+import { Drawer, ErrorBox, LedgerStatus, Loading } from "./ui";
 
-export function ExposureTrace({ gid, onClose }: { gid: number; onClose: () => void }) {
-  const q = useQuery({ queryKey: ["trace", gid], queryFn: () => api.get(`/api/groups/${gid}/exposure-trace`) });
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
-  const t = q.data;
+const THROUGH_FUNDS = ["fund_finance", "fund_interest"];
+
+function detail(l: any): string {
+  const i = l.inputs || {};
+  if (l.pathway === "fund_finance") return `${i.fund}: ${money(i.par)} of a ${money(i.pool_par)} pool (${pct(i.share, 2)})${l.non_accrual ? " · non-accrual" : ""}`;
+  if (l.pathway === "direct_loan") return `${num(l.drawn, 1)} drawn, ${num(l.undrawn, 1)} undrawn · ${l.seniority || "seniority not stated"}`;
+  return l.instrument;
+}
+
+/** All ledger records behind one company's exposure. The rows add up to the total shown everywhere else. */
+export function TraceTables({ t, onOpen }: { t: any; onOpen: (id: string) => void }) {
+  const part = (title: string, rows: any[], total: number, empty: string) => (
+    <>
+      <h3 className="subhead">{title}</h3>
+      {!rows.length ? <p className="panel-note">{empty}</p> : (
+        <div className="tablewrap"><table className="t compact">
+          <thead><tr><th>Record</th><th>Pathway</th><th className="r">Source USD</th><th className="r">Adjustments</th><th className="r">EAD</th><th className="r">Net</th><th>Status</th></tr></thead>
+          <tbody>{rows.map((l) => (
+            <tr key={l.line_id} className="click" onClick={() => onOpen(l.line_id)}>
+              <td><button className="linkbtn name" onClick={(e) => { e.stopPropagation(); onOpen(l.line_id); }}>{l.reference}</button><span className="sub">{detail(l)}</span></td><td className="small">{l.pathway_label}</td>
+              <td className="r num">{money(l.source_usd)}</td><td className="r num" title={l.adjustments.map((a: any) => a.label).join(", ")}>{money(l.adjustments.reduce((a: number, x: any) => a + x.amount, 0))}</td>
+              <td className="r num"><b>{money(l.ead)}</b></td><td className="r num">{money(l.net)}</td><td><LedgerStatus s={l.status} label={l.status_label} />{l.exclusion && <span className="sub">{l.exclusion}</span>}</td>
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><td colSpan={4}>Total</td><td className="r num">{money(total)}</td><td className="r num">{money(rows.filter((l) => l.counted).reduce((a, l) => a + l.net, 0))}</td><td /></tr></tfoot>
+        </table></div>
+      )}
+    </>
+  );
+  const via = t.lines.filter((l: any) => THROUGH_FUNDS.includes(l.pathway));
+  const own = t.lines.filter((l: any) => !THROUGH_FUNDS.includes(l.pathway));
   return (
     <>
-      <div className="drawer-bg" onClick={onClose} aria-hidden="true" />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Exposure trace">
-        <div className="drawer-head">
-          <div>
-            <div className="eyebrow"><span className="dot" />Exposure trace · {t?.period}</div>
-            <h2>{t?.name || "…"}</h2>
-          </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><X size={16} /></button>
-        </div>
-        <div className="drawer-body">
-          {q.isError ? <ErrorBox error={q.error} /> : !t ? <Loading /> : (
-            <>
-              <div className="formula">{t.formula}</div>
-              <h3 style={{ font: "600 13px var(--font-sans)", margin: "14px 0 6px" }}>Direct facilities <Kind k="observed" /> <Kind k="calculated" /></h3>
-              <div className="tablewrap"><table className="t compact">
-                <thead><tr><th>Facility</th><th>Status</th><th className="r">Commitment</th><th className="r">Drawn</th><th className="r">Undrawn</th><th>Rule</th><th className="r">EAD</th><th className="r">LGD</th></tr></thead>
-                <tbody>{t.direct.map((d: any) => (
-                  <tr key={d.facility_id}><td><span className="name">{d.facility_ref}</span><span className="sub">{d.type} · {d.seniority}</span></td><td>{d.status}</td>
-                    <td className="r num">{money(d.commitment)}</td><td className="r num">{money(d.drawn)}</td><td className="r num">{money(d.undrawn)}</td>
-                    <td className="muted">{d.rule}</td><td className="r num">{money(d.ead)}</td><td className="r num">{pct(d.lgd, 0)}</td></tr>
-                ))}{!t.direct.length && <tr><td colSpan={8} className="muted">No direct facilities.</td></tr>}</tbody>
-                <tfoot><tr><td colSpan={6}>Direct EAD</td><td className="r num">{money(t.direct_ead)}</td><td /></tr></tfoot>
-              </table></div>
-              <h3 style={{ font: "600 13px var(--font-sans)", margin: "18px 0 6px" }}>Look-through via financed funds <Kind k="calculated" /></h3>
-              <div className="tablewrap"><table className="t compact">
-                <thead><tr><th>Fund position</th><th className="r">Par</th><th className="r">Fund pool</th><th className="r">Share</th><th className="r">Our back-leverage EAD</th><th className="r">Allocated</th></tr></thead>
-                <tbody>{t.lookthrough.map((l: any) => (
-                  <tr key={l.holding_id}><td><span className="name">{l.fund}</span><span className="sub">{l.instrument}{l.non_accrual ? " · non-accrual" : ""} · mark {l.mark.toFixed(1)}{l.report_date ? ` · report ${l.report_date}` : ""}</span></td>
-                    <td className="r num">{money(l.par)}</td><td className="r num">{money(l.pool_par)}</td><td className="r num">{pct(l.share, 2)}</td>
-                    <td className="r num">{money(l.bl_ead)}</td><td className="r num">{money(l.ead)}</td></tr>
-                ))}{!t.lookthrough.length && <tr><td colSpan={6} className="muted">No positions in financed funds.</td></tr>}</tbody>
-                <tfoot><tr><td colSpan={5}>Look-through EAD</td><td className="r num">{money(t.lt_ead)}</td></tr></tfoot>
-              </table></div>
-              <table className="recon" style={{ marginTop: 16 }}><tbody>
-                <tr><td>Direct EAD</td><td className="r">{money(t.direct_ead)}</td></tr>
-                <tr><td>Look-through EAD</td><td className="r">{money(t.lt_ead)}</td></tr>
-                <tr className="total"><td>Total exposure</td><td className="r">{money(t.total_ead)}</td></tr>
-                <tr><td>Exposure-weighted LGD (assumption)</td><td className="r">{pct(t.lgd, 1)}</td></tr>
-              </tbody></table>
-              {t.connected_group && t.connected_group.members.length > 1 && (
-                <>
-                  <h3 style={{ font: "600 13px var(--font-sans)", margin: "18px 0 6px" }}>Connected group (view only, never added to the book total)</h3>
-                  <table className="recon"><tbody>
-                    {t.connected_group.members.map((m: any) => <tr key={m.group_id}><td><Link to={`/obligor/${m.group_id}`}>{m.name}</Link></td><td className="r">{money(m.total_ead)}</td></tr>)}
-                    <tr className="total"><td>Connected exposure · {pct(t.connected_group.pct_tier1)} of Tier 1 ({money(t.tier1_capital)})</td><td className="r">{money(t.connected_group.total_ead)}</td></tr>
-                  </tbody></table>
-                </>
-              )}
-              <p className="panel-note">CCF {pct(t.definitions.ccf, 0)} on undrawn revolvers; LGDs by seniority and on look-through are declared assumptions, listed under Evidence & models. Allocation uses all positions in each fund's pool, including non-accrual ones.</p>
-            </>
-          )}
-        </div>
-      </aside>
+      {part("Owed to us directly", own, t.direct_ead, "No direct claims.")}
+      {part("Reached through funds we finance or hold", via, t.lt_ead, "No positions in those funds.")}
     </>
   );
 }
 
-export function Reconciliation({ onClose }: { onClose: () => void }) {
-  const q = useQuery({ queryKey: ["recon"], queryFn: () => api.get("/api/exposure/reconciliation") });
-  const r = q.data;
+export function MeasureTable({ m }: { m: any }) {
+  const row = (label: string, v: number, sub?: string) => <tr><td>{label}{sub && <span className="sub">{sub}</span>}</td><td className="r">{money(v)}</td></tr>;
   return (
-    <>
-      <div className="drawer-bg" onClick={onClose} aria-hidden="true" />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Exposure reconciliation">
-        <div className="drawer-head">
-          <div><div className="eyebrow"><span className="dot" />Exposure reconciliation · {r?.period}</div><h2>From back-leverage to the book total</h2></div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><X size={16} /></button>
-        </div>
-        <div className="drawer-body">
-          {!r ? <Loading /> : (
+    <table className="recon"><tbody>
+      {row("Gross exposure", m.gross, "before conversion factors, netting and protection")}
+      {row("Exposure at default", m.ead)}
+      {row("of which contingent", m.contingent, "undrawn commitments, letters of credit, guarantees issued and derivative add-on, at nominal amount")}
+      {row("of which through funds", m.lookthrough)}
+      {row("Covered by collateral", m.secured, "with a valuation less than 12 months old")}
+      {row("Covered by eligible guarantees", m.guaranteed)}
+      {row("Collateral cover unknown", m.unvalued, "nothing is deducted for it")}
+      <tr className="total"><td>Net exposure</td><td className="r">{money(m.net)}</td></tr>
+      {row("Economic exposure", m.economic, m.guarantees_given > 0 ? `includes ${money(m.guarantees_given)} of guarantees this company gives for other borrowers` : "after moving guaranteed amounts to the guarantor")}
+    </tbody></table>
+  );
+}
+
+export function ExposureTrace({ gid, onClose }: { gid: number; onClose: () => void }) {
+  const q = useQuery({ queryKey: ["trace", gid], queryFn: () => api.get(`/api/groups/${gid}/exposure-trace`) });
+  const [line, setLine] = useState<string | null>(null);
+  const t = q.data;
+  if (line) return <LedgerLine id={line} onClose={() => setLine(null)} />;
+  return (
+    <Drawer label="Exposure trace" eyebrow={<>Exposure trace · {t?.period}</>} title={t?.name || "…"} onClose={onClose}>
+      {q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !t ? <Loading /> : (
+        <>
+          <div className="formula">{t.formula}</div>
+          <TraceTables t={t} onOpen={setLine} />
+          <h3 className="subhead">Measures</h3>
+          <MeasureTable m={t.measures} />
+          <p className="panel-note">Average loss given default {pct(t.lgd, 1)}, weighted by exposure. Loss rates and the {pct(t.definitions.ccf, 0)} conversion factor for undrawn credit lines are assumptions, listed under <Link to="/models">Models &amp; evidence</Link>.</p>
+          {t.connected_group && t.connected_group.members.length > 1 && (
             <>
-              <div className="formula">{r.formula}</div>
-              <div className="tablewrap"><table className="t compact">
-                <thead><tr><th>Fund</th><th className="r">Back-leverage EAD</th><th className="r">Pool par</th><th className="r">Positions</th><th className="r">Non-accrual</th><th className="r">Allocated</th><th className="r">Unallocated</th><th>Check</th></tr></thead>
-                <tbody>{r.funds.map((f: any) => (
-                  <tr key={f.fund_entity_id}><td className="name">{f.fund}</td><td className="r num">{money(f.bl_ead)}</td><td className="r num">{money(f.pool_par)}</td>
-                    <td className="r num">{f.positions}</td><td className="r num">{f.non_accrual_positions}</td><td className="r num">{money(f.allocated_ead)}</td>
-                    <td className="r num">{money(f.unallocated_ead)}{f.unresolved_positions ? <span className="sub">{f.unresolved_positions} unresolved names</span> : null}</td>
-                    <td><span className={`check ${Math.abs(f.check) < 1e-6 ? "ok" : "bad"}`}>{Math.abs(f.check) < 1e-6 ? "✓ ties" : "✗ break"}</span></td></tr>
-                ))}</tbody>
-              </table></div>
-              <table className="recon" style={{ marginTop: 14 }}><tbody>
-                <tr><td>Direct EAD (loan system)</td><td className="r">{money(r.direct_ead)}</td></tr>
-                <tr><td>Look-through allocated to identified obligors</td><td className="r">{money(r.lookthrough_on_obligors)}</td></tr>
-                <tr><td>Unallocated look-through (names awaiting identity confirmation)</td><td className="r">{money(r.unallocated_ead)}</td></tr>
-                <tr className="total"><td>Book total</td><td className="r">{money(r.book_total_ead)}</td></tr>
-                <tr><td>Back-leverage EAD = allocated + unallocated</td><td className="r"><span className={`check ${Math.abs(r.back_leverage_ead - r.allocated_ead - r.unallocated_ead) < 1e-6 ? "ok" : "bad"}`}>{money(r.back_leverage_ead)} ✓</span></td></tr>
+              <h3 className="subhead">Connected group</h3>
+              <table className="recon"><tbody>
+                {t.connected_group.members.map((m: any) => <tr key={m.group_id}><td><Link to={`/obligor/${m.group_id}`}>{m.name}</Link></td><td className="r">{money(m.total_ead)}</td></tr>)}
+                <tr className="total"><td>Together, {pct(t.connected_group.pct_tier1)} of Tier 1 capital ({money(t.tier1_capital)})</td><td className="r">{money(t.connected_group.total_ead)}</td></tr>
               </tbody></table>
-              <p className="panel-note">Expected loss covers performing obligors. Exposure already in default ({money(r.summary?.defaulted_ead)}, {r.summary?.defaulted_obligors} obligors) is reported separately. PD rule for unscored obligors: {r.summary?.pd_assumption?.rule} ({r.summary?.pd_assumption?.obligors} obligors).</p>
-              <p className="panel-note">Confirming a pending entity match in Data quality moves its share from unallocated to the obligor.</p>
+              <p className="panel-note">A view for concentration limits. It is never added to the book total.</p>
             </>
           )}
-        </div>
-      </aside>
-    </>
+          <p className="mt16"><Link className="btn sm" to={`/exposure?group_id=${gid}`}>Open in the exposure ledger</Link></p>
+        </>
+      )}
+    </Drawer>
   );
 }

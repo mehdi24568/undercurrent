@@ -93,7 +93,7 @@ def portfolio_summary(user: CurrentUser = Depends(current_user), state: AppState
     matrix = defaultdict(lambda: [0.0] * len(BUCKET_LABELS))
     for (_gid, r), b in zip(live.iterrows(), buckets, strict=True):
         matrix[r["sector"]][b] += float(r["total_ead"])
-    sector_matrix = [dict(sector=k, label=SECTORS.get(k, k), values=v, total=sum(v)) for k, v in sorted(matrix.items(), key=lambda kv: -sum(kv[1]))]
+    sector_matrix = [dict(sector=k, label=SECTORS.get(k, "Unclassified"), values=v, total=sum(v)) for k, v in sorted(matrix.items(), key=lambda kv: -sum(kv[1]))]
     trend = state.portfolio_history(12)
     base = s.execute(select(db.ScenarioRun).join(db.Scenario).where(db.Scenario.key == "baseline").order_by(db.ScenarioRun.id.desc()).limit(1)).scalar_one_or_none()
     mc = None
@@ -197,6 +197,12 @@ def contagion(body: ContagionIn, user: CurrentUser = Depends(current_user), stat
     if bad:
         raise HTTPException(404, f"Unknown obligor groups: {bad}")
     return state.contagion(body.group_ids, body.severity, body.kappa)
+
+
+@router.get("/network/structure")
+def network_structure(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep)):
+    """Components, communities, systemic importance and vulnerability of the network around the book."""
+    return state.network()
 
 
 @router.get("/network/book")

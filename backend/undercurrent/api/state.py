@@ -23,6 +23,7 @@ from ..analytics import exposure as expo
 from ..analytics.book import Book, load_book, shift_period
 from ..analytics.models import FEATURE_LABELS, model_frame
 from ..analytics.network import build_graph, centrality, debtrank, ego, network_analytics
+from ..analytics.signal_catalog import describe
 from ..analytics.signals import priority_queue
 from ..config import Settings
 from ..ingest.taxonomy import COUNTRY_NAMES, SECTORS
@@ -278,6 +279,7 @@ class AppState:
             first_seen[code] = run_start
         for s in sigs:
             s["since"] = first_seen.get(s["code"], asof)
+            s.update({k: v for k, v in describe(s["code"]).items() if k in ("why", "next", "basis", "rule", "uncertainty")})
         timeline = hist.groupby("period")["severity"].apply(lambda x: dict(critical=int((x == "critical").sum()), high=int((x == "high").sum()),
                                                                              watch=int((x == "watch").sum()))).unstack(fill_value=0).reset_index().to_dict("records") if len(hist) else []
         events = b.events[b.events["group_id"] == gid].sort_values("period")

@@ -6,8 +6,8 @@ import { api } from "../api";
 interface Answer { answer: string; mode: string; intent?: string; citations: { id: string; label: string; display: string; kind: string }[]; verification: { numbers?: number; unsupported?: string[]; verified?: boolean }; warning?: string }
 interface Msg { q: string; a?: Answer; error?: string }
 
-const SUGGEST_GROUP = ["Why is this obligor flagged?", "What is our total exposure, including look-through?", "Is there hidden leverage?", "What happens if it defaults?", "Compare with a year ago", "What information is missing?"];
-const SUGGEST_BOOK = ["Where is the book concentrated?", "Which large exposures are only visible with look-through?", "What should I review first?"];
+const SUGGEST_GROUP = ["Why is this obligor flagged?", "What is our total exposure, including look-through?", "Is there hidden leverage?", "What happens if it defaults?", "Compare with a year ago", "Which records have open points?", "What information is missing?", "What should I ask next?"];
+const SUGGEST_BOOK = ["Where is the book concentrated?", "Which large exposures are only visible with look-through?", "What should I review first?", "Which exposure records do not reconcile?", "How do the stress scenarios compare?", "What do we hold in tokenised assets?"];
 
 // Minimal, safe rendering: bold, bullets, citation chips. No HTML injection.
 function renderInline(text: string, cites: Map<string, string>): ReactNode[] {

@@ -117,6 +117,29 @@ def decisions(s: Session, limit: int = 100) -> list[dict]:
                  decided_at=d.decided_at.isoformat(), undone=d.undone, can_undo=d.action != "undo" and not d.undone) for d, a in rows]
 
 
+# ------------------------------------------------------------------ identity
+def identity(s: Session, state, gid: int) -> dict:
+    ents = state.book.entities[state.book.entities["group_id"] == gid]
+    ids = [int(i) for i in ents.index]
+    ident: dict[int, list[dict]] = {i: [] for i in ids}
+    for x in s.execute(select(db.EntityIdentifier).where(db.EntityIdentifier.entity_id.in_(ids)).order_by(db.EntityIdentifier.id)).scalars():
+        ident[x.entity_id].append(dict(scheme=x.scheme, value=x.value, valid_from=x.valid_from, valid_to=x.valid_to, source_document_id=x.source_document_id))
+    names: dict[int, list[dict]] = {i: [] for i in ids}
+    for a in s.execute(select(db.Alias).where(db.Alias.entity_id.in_(ids)).order_by(db.Alias.source_type, db.Alias.raw_name)).scalars():
+        names[a.entity_id].append(dict(alias_id=a.id, raw_name=a.raw_name, source=a.source_type, status=a.status, method=a.method, confidence=a.confidence, reviewed_by=a.reviewed_by))
+    refs = set(ents["ref"])
+    pending = []
+    for a in s.execute(select(db.Alias).where(db.Alias.status == "pending").order_by(db.Alias.id)).scalars():
+        best = (a.candidates or [{}])[0]
+        if best.get("ref") in refs:
+            pending.append(dict(alias_id=a.id, raw_name=a.raw_name, source=a.source_type, candidate=best["name"], probability=best["p"]))
+    rows = [dict(entity_id=int(i), ref=e["ref"], name=e["name"], legal_form=e["legal_form"], kind=e["kind"], country=e["country"], city=e["city"],
+                 parent_id=int(e["parent_id"]) if pd.notna(e["parent_id"]) else None, ownership_pct=float(e["ownership_pct"]) if pd.notna(e["ownership_pct"]) else None,
+                 identifiers=ident[int(i)], names=names[int(i)]) for i, e in ents.iterrows()]
+    return dict(group_id=gid, name=state.book.group_name(gid), entities=rows, pending=pending, merged_from=[m for m in merges(s) if m["survivor_group_id"] == gid and m["status"] == "active"],
+                note="Identifiers and ownership come from the registry extract. Names come from each source as written; the match behind each one can be reviewed and undone.")
+
+
 # ------------------------------------------------------------------ groups
 def _raw_groups(s: Session) -> dict[int, str]:
     return dict(s.execute(select(db.ObligorGroup.id, db.ObligorGroup.name)).all())

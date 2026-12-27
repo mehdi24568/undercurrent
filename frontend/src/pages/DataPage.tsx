@@ -5,8 +5,9 @@ import { api, download } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, Sev } from "../components/ui";
 import { num, pct } from "../lib/format";
+import { Resolution } from "./Resolution";
 
-const TABS = [["sources", "Sources & provenance"], ["registry", "Sources & connectors"], ["quality", "Data quality"], ["resolution", "Entity resolution"],
+const TABS = [["sources", "Files & checksums"], ["registry", "Sources & connectors"], ["quality", "Data quality"], ["resolution", "Identity resolution"],
   ["uploads", "Upload package"], ["imports", "Import CSV"], ["audit", "Audit log"]] as const;
 
 function Registry() {
@@ -32,7 +33,7 @@ function Registry() {
         <ul className="mini">{d.connectors.map((c: any) => (
           <li key={c.key} style={{ display: "block" }}><b>{c.label}</b> <span className="pill">{c.status}</span><span className="sub">{c.needs}</span><span className="sub">Terms: {c.licence}</span></li>
         ))}</ul>
-        <p className="panel-note">External market, event and disclosure feeds are integration points, not active feeds: nothing here fetches data on its own.</p>
+        <p className="panel-note">Nothing here fetches data on its own. The public-contract connector reads only when a person asks for it on the Cross-market page. The others show what they would need.</p>
       </section>
     </div>
   );
@@ -98,7 +99,7 @@ export function DataPage() {
         <div>
           <div className="eyebrow"><span className="dot" />Data</div>
           <h1 className="page-title">Where every number <em>comes from</em></h1>
-          <p className="lede">Nine source feeds (loan system, six fund look-through reports, registry filings, borrower packages and debt schedules, trade dependencies, events) are validated, spread and entity-resolved before analytics run. Each stored row keeps its source document and checksum.</p>
+          <p className="lede">Loan, treasury, trade-finance, derivative, collateral, guarantee, fund, registry, borrower and digital-asset files are checked, mapped to one data model and linked to companies before any analysis runs. Every stored row keeps its source file and checksum.</p>
         </div>
       </div>
       <div className="tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setSp({ tab: k }, { replace: true })}>{l}</button>)}</div>
@@ -158,50 +159,6 @@ function Quality() {
         <p className="panel-note">Accuracy is measured against the generator's ground truth and is shown for transparency; real data will be noisier.</p>
       </section>
     </div>
-  );
-}
-
-function Resolution() {
-  const qc = useQueryClient();
-  const { can } = useAuth();
-  const [status, setStatus] = useState("pending");
-  const q = useQuery({ queryKey: ["resolution", status], queryFn: () => api.get(`/api/data/resolution?status=${status}`) });
-  const act = useMutation({
-    mutationFn: (a: { id: number; action: string; entity_ref?: string }) => api.post(`/api/data/resolution/${a.id}`, { action: a.action, entity_ref: a.entity_ref }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["resolution"] }); qc.invalidateQueries({ queryKey: ["portfolio"] }); qc.invalidateQueries({ queryKey: ["queue"] }); },
-  });
-  return (
-    <>
-      <div className="filters">
-        {["pending", "unmatched", "confirmed", "rejected"].map((s) => <button key={s} className={`tag ${status === s ? "on" : ""}`} onClick={() => setStatus(s)}>{s}</button>)}
-        <span className="small muted">Matches with probability 0.50–0.90, or a close runner-up, wait here for an analyst. Confirming re-links every holding, filing and trade record that used the name.</span>
-      </div>
-      {act.data && <div className="callout info mb8">{act.data.note}</div>}
-      {act.isError && <ErrorBox error={act.error} />}
-      {q.isError ? <ErrorBox error={q.error} /> : !q.data ? <Loading /> : !q.data.rows.length ? <Empty title="Queue is empty" /> : (
-        <table className="t">
-          <thead><tr><th>Raw name (source)</th><th>Candidates · match probability · reasons</th><th>Used by</th><th /></tr></thead>
-          <tbody>{q.data.rows.map((a: any) => (
-            <tr key={a.id}>
-              <td style={{ minWidth: 220 }}><span className="name mono">{a.raw_name}</span><span className="sub">{a.source}{a.country ? ` · ${a.country}` : ""}{a.reviewed_by ? ` · reviewed by ${a.reviewed_by}` : ""}</span></td>
-              <td>
-                {a.candidates.slice(0, 3).map((c: any, i: number) => (
-                  <div key={c.ref} style={{ display: "grid", gridTemplateColumns: "44px minmax(0,1fr) auto", gap: 10, padding: "5px 0", alignItems: "center", borderTop: i ? "1px dotted var(--rule)" : undefined }}>
-                    <span className="num" style={{ color: i === 0 ? "var(--ink)" : "var(--muted)" }}>{pct(c.p, 0)}</span>
-                    <span><b>{c.name}</b> <span className="muted tiny mono">{c.kind} · {c.ref}</span>
-                      <span className="sub">{(c.reasons || []).slice(0, 3).map((r: any) => `${r.label} ${r.value}`).join(" · ")}</span></span>
-                    {can("resolve_entities") && status !== "confirmed" ? <button className="btn sm" onClick={() => act.mutate({ id: a.id, action: "confirm", entity_ref: c.ref })} disabled={act.isPending}>{i === 0 ? "Confirm" : "Link this"}</button> : <span />}
-                  </div>
-                ))}
-                {!a.candidates.length && <span className="muted">No candidates</span>}
-              </td>
-              <td className="small nowrap">{a.usage.holdings} holdings · {a.usage.filings} filings · {a.usage.trade} trade</td>
-              <td>{can("resolve_entities") && status === "pending" && <button className="btn sm ghost" onClick={() => act.mutate({ id: a.id, action: "reject" })}>No match</button>}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-    </>
   );
 }
 

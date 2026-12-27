@@ -49,18 +49,18 @@ export function Book() {
         <div>
           <div className="eyebrow"><span className="dot" />The book · {meta.data?.our_lender} · as of {meta.data ? periodEnd(meta.data.as_of) : "…"}</div>
           <h1 className="page-title">What we are exposed to, <em>directly and through the funds we finance</em></h1>
-          <p className="lede">Exposure is resolved to obligor groups across our loan system and six financed funds' look-through reports, then rolled up to connected groups (control and economic interdependence) and set against Tier 1 capital.</p>
+          <p className="lede">Every loan, bond, guarantee, derivative, fund position and token is linked to a company, then companies that would fall together are added up and compared with Tier 1 capital.</p>
         </div>
         <div className="head-actions">
-          <button className="btn" onClick={() => nav("/chart")}>Open network chart</button>
+          <button className="btn" onClick={() => nav("/network")}>Open the network</button>
           <button className="btn primary" onClick={() => nav("/signals")}>Review signal queue</button>
         </div>
       </div>
       {!d ? <Loading lines={6} /> : (
         <>
-          <div className="strip">
-            <Fig label="Total exposure" value={<>{money(s.total_ead)}</>} sub={`${s.obligors} obligor groups`} />
-            <Fig label="Direct" value={money(s.direct_ead)} sub={`${s.direct_obligors} obligors · loan system`} />
+          <div className="strip s4">
+            <Fig label="Exposure to companies" value={<>{money(s.total_ead)}</>} sub={`${s.obligors} groups · whole book ${money(s.book_total_ead)}`} hint={`The whole book also holds ${money(s.book_total_ead - s.total_ead)} that is not linked to a company: names waiting for review, sovereign and other issuers.`} />
+            <Fig label="Direct" value={money(s.direct_ead)} sub={`${s.direct_obligors} companies · loans, bonds, guarantees, derivatives`} />
             <Fig label="Look-through" value={money(s.lt_ead)} sub={`${pct(s.lt_ead / s.total_ead, 0)} of total · ${s.funds_financed} funds`} hint="Back-leverage EAD allocated to each fund's underlying borrowers pro rata to par" />
             <Fig label="Exposed both ways" value={s.overlap_obligors} sub="direct and via funds" />
             <Fig label="12-month EL" value={mc ? money(mc.with_contagion.el) : money(s.expected_loss_12m)} sub={`after fund cushions · pro-rata ${money(s.expected_loss_12m)}`}

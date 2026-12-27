@@ -63,6 +63,15 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
             suppliers_of[c].append((s, float(r["share"])))
             customers_of[s].append((c, float(r["share"])))
     ev = book.events[book.events["group_id"].notna()]
+    by_sponsor: dict[int, list[int]] = defaultdict(list)
+    for g, sp in book.groups["sponsor_id"].dropna().items():
+        by_sponsor[int(sp)].append(int(g))
+
+    def event_evidence(groups: list[int], kind: str, quarters: int) -> list[dict]:
+        rows = ev[ev["group_id"].isin(groups) & (ev["event_type"] == kind) & (ev["period"] <= period) & (ev["period"] > shift_period(period, -quarters))]
+        return [dict(type="event", id=int(e["id"]), label=f"{e['event_date']}: {book.group_name(int(e['group_id']))}, {e['description']}",
+                     source_document_id=int(e["source_document_id"]), period=e["period"]) for _, e in rows.iterrows()]
+
     for gid in exposures.index:
         key = (gid, period)
         if key not in panel.index:
@@ -127,7 +136,8 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
         lc = _f(row.get("lev_change_4q"))
         if lc is not None and lc >= 1.0:
             add("LEVERAGE_DRIFT", "credit", "high" if lc >= 2.0 else "watch", f"Leverage +{lc:.1f}x in 4 quarters",
-                f"Net leverage {row.get('lev_adj'):.2f}x.", dict(lev_adj=_f(row.get("lev_adj")), lev_change_4q=lc), stmt_ev)
+                f"Net leverage {row.get('lev_adj'):.2f}x.", dict(lev_adj=_f(row.get("lev_adj")), lev_change_4q=lc),
+                stmt_ev or [dict(type="holdings", id=int(gid), label=f"Leverage stated in fund reports {period}", period=period)])
         ru, ci = _f(row.get("rcf_utilization")), _f(row.get("cash_icr"))
         if ru is not None and ru >= 0.8:
             add("REVOLVER_UTILISATION", "liquidity", "high", f"Revolver {_pct(ru)} drawn", "Liquidity reliance on our revolving facility.",
@@ -200,7 +210,8 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
         sd = _f(row.get("sponsor_defaults_8q"))
         if sd is not None and sd >= 2:
             add("SPONSOR_STRESS", "network", "watch", f"Sponsor had {int(sd)} portfolio defaults in 2 years",
-                "Sponsor support capacity or willingness may be reduced.", dict(sponsor_defaults_8q=sd))
+                "Sponsor support capacity or willingness may be reduced.", dict(sponsor_defaults_8q=sd),
+                event_evidence([g for g in by_sponsor.get(int(book.groups.at[gid, "sponsor_id"]), []) if g != gid], "default", 8))
         for col, code, title, sev in (("pik_events_4q", "PIK_TOGGLE", "PIK interest elected", "watch"),
                                       ("late_reporting_4q", "LATE_REPORTING", "Late compliance reporting", "watch"),
                                       ("mgmt_change_4q", "MANAGEMENT_CHANGE", "Senior management change", "watch"),
@@ -216,7 +227,8 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
                     [dict(type="event", id=int(e["id"]), label=f"{e['event_date']}: {e['description']}", source_document_id=int(e["source_document_id"]), period=e["period"]) for _, e in gev.iterrows()])
         wv = _f(row.get("waivers_8q"))
         if wv and wv >= 2:
-            add("REPEATED_WAIVERS", "covenant", "high", f"{int(wv)} covenant waivers in 2 years", "Repeated amendments reset covenants.", dict(waivers_8q=wv))
+            add("REPEATED_WAIVERS", "covenant", "high", f"{int(wv)} covenant waivers in 2 years", "Repeated amendments reset covenants.", dict(waivers_8q=wv),
+                event_evidence([gid], "covenant_waiver", 8))
         akey = (gid, rp) if rp else key
         if akey in anomaly.index:
             a = anomaly.loc[akey]
@@ -250,7 +262,10 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
             add("LARGE_EXPOSURE", "concentration", sev, f"Connected exposure {_pct(cg['pct_tier1'])} of Tier 1",
                 ("Only visible with look-through: direct exposure is " + _pct(cg["direct_pct_tier1"]) + " of Tier 1." if hidden
                  else f"Direct {cg['direct_ead']:,.0f}m + look-through {cg['lt_ead']:,.0f}m across {len(cg['members'])} group(s)."),
-                dict(total_ead=cg["total_ead"], pct_tier1=cg["pct_tier1"], direct_pct_tier1=cg["direct_pct_tier1"], members=cg["members"]))
+                dict(total_ead=cg["total_ead"], pct_tier1=cg["pct_tier1"], direct_pct_tier1=cg["direct_pct_tier1"], members=cg["members"]),
+                [dict(type="ledger", id=x["line_id"], label=f"{x['reference']}: {x['ead']:,.1f}m", source_document_id=x["source_document_id"], period=period)
+                 for x in sorted((x for x in lines or [] if x["counted"] and x["group_id"] in cg["members"]), key=lambda x: -x["ead"])[:5]]
+                + [dict(type="trade", id=int(k["supplier"]), label=f"{book.group_name(k['supplier'])} earns {k['share']:.0%} of revenue from {book.group_name(k['customer'])} (estimate)") for k in cg["links"][:3]])
         out.extend(sigs)
     return out
 

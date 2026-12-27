@@ -24,6 +24,7 @@ from .ledger import (
     LGD_BY_SENIORITY,
     LOOKTHROUGH_PATHWAYS,
     LT_LGD,
+    PATHWAY_LABELS,
     bridge,
     exposure_ledger,
     fund_positions,
@@ -230,7 +231,8 @@ def exposure_trace(book: Book, gid: int, period: str | None = None, lines: list[
     d = sum(x["ead"] for x in mine if x["pathway"] in DIRECT_PATHWAYS)
     lt = sum(x["ead"] for x in mine if x["pathway"] in LOOKTHROUGH_PATHWAYS)
     num = sum(x["ead"] * x["lgd"] for x in mine)
-    return dict(group_id=int(gid), name=book.group_name(gid), period=period, direct=direct, lookthrough=look, lines=mine, measures=measures(mine, gid, lines), bridge=bridge(mine),
+    return dict(group_id=int(gid), name=book.group_name(gid), period=period, direct=direct, lookthrough=look, lines=[dict(x, pathway_label=PATHWAY_LABELS[x["pathway"]]) for x in mine],
+                measures=measures(mine, gid, lines), bridge=bridge(mine),
                 direct_ead=d, lt_ead=lt, total_ead=d + lt, lgd=num / (d + lt) if (d + lt) else None,
                 definitions=dict(ccf=CCF, lt_lgd=LT_LGD, lgd_by_seniority=LGD_BY_SENIORITY),
                 formula="Total EAD = Σ direct claims (loans, bonds, letters of credit, derivatives) + Σ look-through (funds financed, fund interests held); "

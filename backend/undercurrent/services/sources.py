@@ -34,7 +34,7 @@ SOURCE_META = {
 
 CONNECTORS = [
     dict(key="ethereum_rpc", label="Public Ethereum contracts (read-only)", status="available on request",
-         needs="Network access. Runs only when a user presses Read now on the Cross-market page. The node address can be changed or live reads switched off.",
+         needs="Network access. Runs only when a user asks for a new reading on the Cross-market page. The node address can be changed or live reads switched off.",
          licence="Public ledger data. The default node's terms allow automated and production use, not resale of the data feed."),
     dict(key="sec_edgar", label="SEC EDGAR company facts (XBRL)", status="not configured",
          needs="A declared User-Agent (SEC_USER_AGENT) and network access; ≤ 10 requests/s. Covers US public filers only.",
@@ -61,8 +61,9 @@ def registry(s: Session, state) -> dict:
     }
     out = []
     for d in docs:
-        folder = d.path.replace("\\", "/").split("/")[0]  # source families are the top-level folders of the raw extract
-        top = "import" if d.source_type.startswith("import:") else folder if folder in SOURCE_META else d.source_type
+        # source families are folders of the raw extract; the stored path may have the data folder in front
+        folder = next((x for x in d.path.replace("\\", "/").split("/") if x in SOURCE_META), None)
+        top = "import" if d.source_type.startswith("import:") else folder or d.source_type
         meta = SOURCE_META.get(top, dict(label=d.source_type, kind="import" if d.source_type.startswith("import:") else "file",
                                          licence="As provided by the importing user", cadence="ad hoc"))
         out.append(dict(id=d.id, type=d.source_type, label=meta["label"], kind=meta["kind"], path=d.path, rows=d.rows, sha256=d.sha256,

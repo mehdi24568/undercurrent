@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  Bot, Compass, Database, FileSearch, Gauge, Gavel, Layers, LayoutDashboard, Menu, Monitor, Moon, Network, Radar, Search, Settings, ShieldCheck,
+  Boxes, Bot, Compass, Database, FileSearch, Gauge, Gavel, Layers, LayoutDashboard, ListTree, Menu, Monitor, Moon, Network, Radar, Scale, Search, Settings, ShieldCheck,
   Sun, TrendingUp, Waves,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { PageBoundary } from "./PageBoundary";
 import { api, type Meta } from "../api";
 import { useAuth } from "../auth";
 import { initials, money, pdPct, periodLabel } from "../lib/format";
@@ -19,20 +20,25 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: "/overview", label: "Overview", key: "o", icon: LayoutDashboard },
     { to: "/feed", label: "Intelligence feed", key: "f", icon: Radar },
   ] },
-  { group: "Analyse", items: [
-    { to: "/portfolio", label: "Portfolios", key: "p", icon: Layers },
-    { to: "/entities", label: "Entities & relationships", key: "e", icon: Network },
-    { to: "/analysis", label: "Financial analysis", key: "a", icon: TrendingUp },
-    { to: "/scenarios", label: "Scenarios", key: "s", icon: Waves },
+  { group: "Exposure", items: [
+    { to: "/portfolio", label: "Portfolio", key: "p", icon: Layers },
+    { to: "/exposure", label: "Exposure ledger", key: "x", icon: Scale },
+    { to: "/entities", label: "Entities & links", key: "e", icon: ListTree },
+    { to: "/network", label: "Network", key: "n", icon: Network },
+    { to: "/cross-market", label: "Cross-market", key: "t", icon: Boxes },
   ] },
-  { group: "Act", items: [
+  { group: "Risk", items: [
+    { to: "/analysis", label: "Financial analysis", key: "a", icon: TrendingUp },
+    { to: "/scenarios", label: "Scenario studio", key: "s", icon: Waves },
+    { to: "/models", label: "Models & evidence", key: "m", icon: ShieldCheck },
+  ] },
+  { group: "Decide", items: [
     { to: "/investigations", label: "Investigations", key: "i", icon: FileSearch },
     { to: "/cases", label: "Decision cases", key: "c", icon: Gavel },
   ] },
   { group: "Govern", items: [
-    { to: "/models", label: "Evidence & models", key: "m", icon: ShieldCheck },
-    { to: "/data", label: "Data quality", key: "d", icon: Database },
-    { to: "/value", label: "Value realisation", key: "v", icon: Gauge },
+    { to: "/data", label: "Data & audit", key: "d", icon: Database },
+    { to: "/value", label: "Value", key: "v", icon: Gauge },
   ] },
 ];
 const ALL_NAV = [...NAV.flatMap((g) => g.items), { to: "/settings", label: "Settings", key: ",", icon: Settings }];
@@ -86,7 +92,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <a href="#main" className="sr-only">Skip to content</a>
-      <aside className={`sidebar${menu ? " open" : ""}`} aria-label="Primary">
+      <nav className={`sidebar${menu ? " open" : ""}`} aria-label="Primary">
         <NavLink to="/overview" className="side-brand" aria-label="Undercurrent overview">
           <Mark size={30} />
           <span><span className="word">Undercurrent</span><span className="subtag">Financial intelligence</span></span>
@@ -111,7 +117,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="side-foot">
           {m && <>Reporting period <b>{periodLabel(m.as_of)}</b><br />Data received to <b>{m.knowledge_date}</b><br />v{m.version} · synthetic data</>}
         </div>
-      </aside>
+      </nav>
       {menu && <div className="drawer-bg" onClick={() => setMenu(false)} aria-hidden="true" />}
       <header className="topbar">
         <button className="iconbtn menubtn" onClick={() => setMenu((v) => !v)} aria-label="Open navigation"><Menu size={18} /></button>
@@ -133,7 +139,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className="body">
-        <main className="main" id="main">{children}</main>
+        <main className="main" id="main"><PageBoundary key={loc.pathname}>{children}</PageBoundary></main>
         {copilot && <Copilot groupId={groupCtx} caseId={caseCtx} onClose={() => setCopilot(false)} />}
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} toggleTheme={cycleTheme} toggleCopilot={() => setCopilot((c) => !c)} />}
@@ -160,7 +166,8 @@ function CommandPalette({ onClose, toggleTheme, toggleCopilot }: { onClose: () =
       { label: "Start the guided demo", run: () => { startTour(); nav("/overview"); } },
       { label: "Toggle theme", run: toggleTheme }, { label: "Toggle assistant", run: toggleCopilot },
       { label: "Run severe downturn scenario", run: () => nav("/scenarios?run=severe_global") }, { label: "Review entity matches", run: () => nav("/data?tab=resolution") },
-      { label: "Import a CSV file", run: () => nav("/data?tab=imports") }, { label: "Open exposure reconciliation", run: () => nav("/portfolio?recon=1") },
+      { label: "Import a CSV file", run: () => nav("/data?tab=imports") }, { label: "Open the exposure ledger", run: () => nav("/exposure") }, { label: "Review records that need attention", run: () => nav("/exposure?status=break") },
+      { label: "Review possible duplicate companies", run: () => nav("/data?tab=resolution&view=duplicates") }, { label: "Read public token contracts", run: () => nav("/cross-market?tab=public") },
     ];
     for (const a of actions) if (!ql || a.label.toLowerCase().includes(ql)) out.push({ group: "Actions", ...a });
     return out;

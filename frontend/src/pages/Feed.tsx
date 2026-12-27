@@ -5,6 +5,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorBox, Loading, PanelHead, RiskDot, Sev } from "../components/ui";
 import { FAMILY_LABELS, money, pdPct, periodLabel } from "../lib/format";
+import { SignalAnswers } from "../components/SignalAnswers";
 import { Signals } from "./Signals";
 
 const SEV_RANK: Record<string, number> = { critical: 3, high: 2, watch: 1 };
@@ -14,6 +15,7 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
   const nav = useNavigate();
   const { can } = useAuth();
   const [open, setOpen] = useState(!compact);
+  const [why, setWhy] = useState<string | null>(null);
   const review = useMutation({
     mutationFn: async (b: { status: string; usefulness: string | null }) => {
       for (const s of it.signals.filter((x: any) => !x.review)) {
@@ -44,7 +46,7 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
         <div className="next">{it.next}</div>
         <div className="facts">
           <span><RiskDot pd={it.pd_12m} /> PD <b>{pdPct(it.pd_12m)}</b>{it.pd_prev_quarter != null && <> (was {pdPct(it.pd_prev_quarter)})</>}</span>
-          <span>Exposure <b>{money(it.total_ead)}</b> · direct {money(it.direct_ead)} · via funds {money(it.lt_ead)}</span>
+          <span>Exposure <b>{money(it.total_ead)}</b> · direct {money(it.direct_ead)} · through funds {money(it.lt_ead)}</span>
           <span>{it.sector_name}</span>
           <span>Last observed <b>{it.last_observed}</b></span>
         </div>
@@ -52,10 +54,11 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
           <ul className="siglines">
             {it.signals.map((s: any) => (
               <li key={s.code}>
-                <Sev s={s.severity} /><span>{s.title}</span>
+                <Sev s={s.severity} /><button className="linkbtn" aria-expanded={why === s.code} onClick={() => setWhy(why === s.code ? null : s.code)}>{s.title}</button>
                 {s.change === "new" ? <span className="pill new">new</span> : <span className="obs">since {periodLabel(s.first_seen)}</span>}
                 <span className="obs">{FAMILY_LABELS[s.family] || s.family} · {s.basis} · observed {s.observed_at}</span>
                 {s.review && <span className="pill done">{s.review.status}{s.review.usefulness ? ` · ${s.review.usefulness.replace("_", " ")}` : ""}</span>}
+                {why === s.code && <div style={{ flexBasis: "100%" }}><SignalAnswers s={s} gid={it.group_id} who={it.name} ead={it.total_ead} /></div>}
               </li>
             ))}
           </ul>
@@ -63,7 +66,7 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
       </div>
       <div className="acts">
         {it.investigation_id ? <Link className="btn sm" to={`/investigations/${it.investigation_id}`}>Investigation #{it.investigation_id}</Link>
-          : can("write_case") && <button className="btn sm primary" disabled={openInv.isPending} onClick={() => openInv.mutate()}>Investigate</button>}
+          : can("investigate") && <button className="btn sm primary" disabled={openInv.isPending} onClick={() => openInv.mutate()}>Investigate</button>}
         {!allReviewed && can("write_case") && <>
           <button className="btn sm" onClick={() => ackAll("acknowledged", "useful")} disabled={review.isPending}>Useful</button>
           <button className="btn sm ghost" onClick={() => ackAll("dismissed", "not_useful")} disabled={review.isPending}>Dismiss</button>
@@ -92,7 +95,7 @@ export function Feed() {
         <div>
           <div className="eyebrow"><span className="dot" />Intelligence feed{S ? ` · ${periodLabel(S.as_of)} as known on ${S.knowledge_date}` : ""}</div>
           <h1 className="page-title">What changed, <em>and what to do about it</em></h1>
-          <p className="lede">Each item explains why the change matters, what the rule was, when the evidence became available, and the next investigative step. Rate each one: your feedback is how the platform measures alert usefulness.</p>
+          <p className="lede">Select an alert to see what changed, when, the evidence, how often this kind of alert was right in the backtest, and what to look into. Rate it when you are done: your rating is how the usefulness of alerts is measured.</p>
         </div>
         <div className="seg" role="tablist" aria-label="View">
           <button className={view === "changes" ? "on" : ""} onClick={() => setSp({ view: "changes" })}>What changed</button>

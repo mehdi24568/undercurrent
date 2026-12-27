@@ -74,6 +74,14 @@ def history(user: CurrentUser = Depends(current_user), s: Session = Depends(sess
     return dict(decisions=[dict(r, before_name=state.entity_name(r["before"].get("entity_id")), after_name=state.entity_name(r["after"].get("entity_id"))) for r in rows])
 
 
+@router.get("/groups/{gid}/identity")
+def identity(gid: int, user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), state: AppState = Depends(state_dep)):
+    """Legal entities of a group with their identifiers, hierarchy and every name a source has used for them."""
+    if gid not in state.book.groups.index:
+        raise HTTPException(404, "Unknown obligor group")
+    return res_svc.identity(s, state, gid)
+
+
 @router.get("/data/duplicates")
 def duplicates(user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), state: AppState = Depends(state_dep)):
     out = []

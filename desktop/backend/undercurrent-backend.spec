@@ -21,7 +21,8 @@ a = Analysis(  # noqa: F821
     [os.path.join(here, "entry.py")],
     pathex=[backend_src],
     binaries=collect_dynamic_libs("lightgbm"),
-    datas=[],
+    # recorded public-contract readings, shown when the app has no network connection
+    datas=[(os.path.join(backend_src, "undercurrent", "onchain", "snapshots"), os.path.join("undercurrent", "onchain", "snapshots"))],
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],

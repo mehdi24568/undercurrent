@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, api, download } from "../api";
+import { api, download } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorBox, Kind, Loading, PanelHead } from "../components/ui";
+import { stamp } from "../lib/format";
 
 const PURPOSES: Record<string, string> = { monitoring: "Portfolio monitoring", due_diligence: "Due diligence", counterparty: "Counterparty assessment", portfolio_review: "Portfolio review" };
+
+const RATING_SEV: Record<string, string> = { low: "good", moderate: "watch", elevated: "high", severe: "critical" };
+const RATING_LABEL: Record<string, string> = { low: "Low", moderate: "Moderate", elevated: "Elevated", severe: "Severe" };
+const Rating = ({ r }: { r: string | null }) => (r ? <span className={`sev ${RATING_SEV[r]}`}><i aria-hidden="true" />{RATING_LABEL[r]}</span> : <span className="muted">not rated</span>);
+/** One word for where an investigation stands. The review status is more specific than the status, so it wins. */
+export const stage = (i: any): string => (i.review_status === "submitted" ? "with reviewer" : i.review_status === "approved" ? "approved" : i.review_status === "returned" ? "returned" : i.status === "closed" ? "closed" : i.status === "in_review" ? "escalated" : "open");
 
 export function Investigations() {
   const { id } = useParams();
@@ -34,7 +41,7 @@ function InvestigationList() {
         <div>
           <div className="eyebrow"><span className="dot" />Investigations and due diligence</div>
           <h1 className="page-title">From a signal <em>to a documented conclusion</em></h1>
-          <p className="lede">An investigation assembles what is known about a company, its connections and its discrepancies: findings with their source records, open questions, follow-up tasks and an exportable report. It can be escalated to a decision case. This is analytical work, not a regulated AML or financial-crime process.</p>
+          <p className="lede">An investigation collects what is known about a company: findings with their source records, open questions, tasks, a risk rating and a conclusion. It closes only when a second person who did not work on it approves it. This is analytical work, not a regulated AML or financial-crime process.</p>
         </div>
       </div>
       <div className="ws">
@@ -44,11 +51,11 @@ function InvestigationList() {
             <Empty title="No investigations yet">Open one from the intelligence feed, from a dossier, or with the form on the right.</Empty>
           ) : (
             <div className="tablewrap"><table className="t">
-              <thead><tr><th>Investigation</th><th>Purpose</th><th>Status</th><th className="r">Findings</th><th className="r">Open questions</th><th>Owner</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Investigation</th><th>Purpose</th><th>Stage</th><th>Risk rating</th><th className="r">Findings</th><th className="r">Open questions</th><th>Analyst</th><th>Reviewer</th><th>Updated</th></tr></thead>
               <tbody>{list.data.investigations.map((i: any) => (
                 <tr key={i.id} className="click" onClick={() => nav(`/investigations/${i.id}`)}>
                   <td><span className="name">#{i.id} {i.subject_label}</span><span className="sub">{i.title}</span></td><td>{PURPOSES[i.purpose] || i.purpose}</td>
-                  <td><span className="pill">{i.status.replace("_", " ")}</span></td><td className="r num">{i.findings}</td><td className="r num">{i.open_questions}</td><td>{i.owner}</td><td className="num">{i.updated_at.slice(0, 10)}</td>
+                  <td><span className={`pill${stage(i) === "with reviewer" ? " new" : stage(i) === "returned" ? " warn" : stage(i) === "approved" ? " done" : ""}`}>{stage(i)}</span></td><td><Rating r={i.risk_rating} /></td><td className="r num">{i.findings}</td><td className="r num">{i.open_questions}</td><td>{i.owner}</td><td>{i.reviewer || <span className="muted">—</span>}</td><td className="num">{i.updated_at.slice(0, 10)}</td>
                 </tr>
               ))}</tbody>
             </table></div>
@@ -56,7 +63,7 @@ function InvestigationList() {
         </section>
         <aside className="siderail">
           <PanelHead label="New" title="Open an investigation" />
-          {!can("write_case") ? <p className="panel-note">Your role is read-only.</p> : (
+          {!can("investigate") ? <p className="panel-note">Your role is read-only.</p> : (
             <div className="formrow">
               <label className="field">Purpose<select className="select" value={purpose} onChange={(e) => setPurpose(e.target.value)}>{Object.entries(PURPOSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
               <label className="field">Company<input className="input" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} /></label>
@@ -76,19 +83,27 @@ function InvestigationList() {
 function InvestigationDetail({ id }: { id: number }) {
   const qc = useQueryClient();
   const nav = useNavigate();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const q = useQuery({ queryKey: ["investigation", id], queryFn: () => api.get(`/api/investigations/${id}`) });
   const d = q.data;
   const refresh = (r?: any) => { if (r && r.id) qc.setQueryData(["investigation", id], r); else qc.invalidateQueries({ queryKey: ["investigation", id] }); qc.invalidateQueries({ queryKey: ["investigations"] }); };
   const patchF = useMutation({ mutationFn: (b: { fid: number; status: string }) => api.patch(`/api/investigations/${id}/findings/${b.fid}`, { status: b.status }), onSuccess: refresh });
   const toggleT = useMutation({ mutationFn: (tid: number) => api.post(`/api/investigations/${id}/tasks/${tid}/toggle`), onSuccess: refresh });
-  const status = useMutation({ mutationFn: (b: any) => api.patch(`/api/investigations/${id}`, b), onSuccess: refresh });
+  const save = useMutation({ mutationFn: (b: any) => api.patch(`/api/investigations/${id}`, b), onSuccess: (r) => { refresh(r); setDraft({}); } });
+  const submit = useMutation({
+    mutationFn: async (b: any) => { if (Object.keys(b).length) await api.patch(`/api/investigations/${id}`, b); return api.post(`/api/investigations/${id}/submit`); },
+    onSuccess: (r) => { refresh(r); setDraft({}); }, onError: () => refresh(),
+  });
+  const reopen = useMutation({ mutationFn: () => api.post(`/api/investigations/${id}/reopen`), onSuccess: refresh });
   const escalate = useMutation({ mutationFn: () => api.post(`/api/investigations/${id}/escalate`), onSuccess: (r: any) => { refresh(); nav(`/cases/${r.case_id}`); } });
-  const [summary, setSummary] = useState<string | null>(null);
-  const [conclusion, setConclusion] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Record<string, string>>({});
   if (q.isError) return <div className="page"><ErrorBox error={q.error} /></div>;
   if (!d) return <div className="page"><Loading /></div>;
-  const editable = d.status !== "closed" && can("write_case");
+  const locked = d.review_status === "submitted";
+  const editable = d.status !== "closed" && !locked && can("investigate");
+  const val = (k: string) => draft[k] ?? d[k] ?? "";
+  const set = (k: string, v: string) => setDraft((s) => ({ ...s, [k]: v }));
+  const dirty = Object.keys(draft).some((k) => draft[k] !== (d[k] ?? ""));
   const findings = d.findings.filter((f: any) => f.kind === "finding");
   const questions = d.findings.filter((f: any) => f.kind === "question");
   const notes = d.findings.filter((f: any) => f.kind === "note");
@@ -98,8 +113,12 @@ function InvestigationDetail({ id }: { id: number }) {
       <div className="page-head">
         <div>
           <div className="eyebrow"><span className="dot" /><Link to="/investigations">Investigations</Link> / #{d.id} · {d.purpose_label}</div>
-          <h1 className="page-title">{d.subject_label} <em>· {d.status.replace("_", " ")}</em></h1>
-          <p className="lede">Opened by {d.created_by} on {d.created_at.slice(0, 10)}. {findings.filter((f: any) => f.evidence.length).length} of {findings.length} findings cite source records.</p>
+          <h1 className="page-title">{d.subject_label} <em>· {stage(d)}</em></h1>
+          <p className="lede">Assigned to {d.owner}, opened {stamp(d.created_at, false)}. {findings.filter((f: any) => f.evidence.length).length} of {findings.length} findings cite source records.</p>
+          <div className="stepper mt8" aria-label="Progress">
+            {([["Investigate", d.status !== "closed" && !locked, locked || d.status === "closed"], ["Independent review", locked, d.status === "closed"], ["Closed", d.status === "closed", false]] as [string, boolean, boolean][]).map(([l, now, done]) =>
+              <span key={l} className={now ? "now" : done ? "done" : ""} aria-current={now ? "step" : undefined}>{l}</span>)}
+          </div>
         </div>
         <div className="head-actions">
           {d.subject_type === "group" && <Link className="btn" to={`/obligor/${d.subject_id}`}>Dossier</Link>}
@@ -110,13 +129,16 @@ function InvestigationDetail({ id }: { id: number }) {
         </div>
       </div>
       {escalate.isError && <ErrorBox error={escalate.error} />}
+      {d.review_status === "returned" && <div className="callout" style={{ marginBottom: 16 }}><b>Returned by {d.reviewer}.</b> {d.review_comment}</div>}
+      {d.review_status === "approved" && <div className="callout info between" style={{ marginBottom: 16 }}><span><b>Approved by {d.reviewer}</b> on {stamp(d.reviewed_at)}.{d.review_comment ? ` ${d.review_comment}` : ""}</span>{can("investigate") && <button className="btn sm" onClick={() => reopen.mutate()} disabled={reopen.isPending}>Reopen</button>}</div>}
+      {locked && <ReviewBox d={d} me={user?.username || ""} mayApprove={can("approve_case")} onDone={refresh} />}
       <div className="ws">
         <section className="panel">
           <PanelHead label="01" title={`Findings (${findings.length})`} />
           {findings.map((f: any, i: number) => (
             <div className="finding" key={f.id}>
               <div className="fid">F{i + 1}</div>
-              <div><div className="ft">{f.title} <Kind k={f.claim_type} /></div>{f.body && <div className="fb">{f.body}</div>}
+              <div><div className="ft">{f.title} <Kind k={f.claim_type} /></div>{f.body && <div className="fb">{f.body}</div>}<Origin f={f} />
                 <div className="ev">{f.evidence.map((e: any, k: number) => <span key={k} className="evref" title={e.label}>{e.type}{e.id != null ? ` ${String(e.id).slice(0, 18)}` : ""}{e.period ? ` · ${e.period}` : ""}</span>)}
                   {!f.evidence.length && <span className="muted" style={{ fontSize: 11 }}>no source record cited</span>}</div></div>
               <div className="row" style={{ gap: 4, alignItems: "flex-start" }}><span className="pill">{f.status}</span>
@@ -126,22 +148,32 @@ function InvestigationDetail({ id }: { id: number }) {
           {editable && <AddFinding id={id} records={records} onDone={refresh} />}
           <PanelHead label="02" title={`Open questions (${questions.filter((x: any) => x.status === "open").length} of ${questions.length})`} />
           {questions.map((f: any) => (
-            <div className="finding" key={f.id}><div className="fid">Q</div><div><div className="ft">{f.title}</div>{f.body && <div className="fb">{f.body}</div>}</div>
+            <div className="finding" key={f.id}><div className="fid">Q</div><div><div className="ft">{f.title}</div>{f.body && <div className="fb">{f.body}</div>}<Origin f={f} /></div>
               <div className="row" style={{ gap: 4 }}><span className="pill">{f.status}</span>{editable && f.status === "open" && <><button className="btn sm" onClick={() => patchF.mutate({ fid: f.id, status: "answered" })}>Answered</button><button className="btn sm ghost" onClick={() => patchF.mutate({ fid: f.id, status: "closed" })}>Close</button></>}</div></div>
           ))}
           {notes.length > 0 && <><PanelHead label="03" title="Notes" />{notes.map((f: any) => <div className="finding" key={f.id}><div className="fid">N</div><div><div className="ft">{f.title}</div><div className="fb">{f.body}</div></div><span /></div>)}</>}
         </section>
         <aside className="siderail">
-          <PanelHead label="Summary" title="Synthesis and conclusion" />
-          <label className="field">Summary<textarea className="input" rows={4} disabled={!editable} value={summary ?? d.summary} onChange={(e) => setSummary(e.target.value)} /></label>
-          <label className="field" style={{ marginTop: 8 }}>Conclusion<textarea className="input" rows={3} disabled={!editable} value={conclusion ?? d.conclusion} onChange={(e) => setConclusion(e.target.value)} placeholder="Required to close; say why any open question remains unresolved." /></label>
-          {editable && <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn sm" onClick={() => status.mutate({ summary: summary ?? d.summary, conclusion: conclusion ?? d.conclusion })}>Save</button>
-            {d.status === "open" && <button className="btn sm" onClick={() => status.mutate({ status: "in_review", summary: summary ?? d.summary, conclusion: conclusion ?? d.conclusion })}>Send for review</button>}
-            <button className="btn sm primary" onClick={() => status.mutate({ status: "closed", summary: summary ?? d.summary, conclusion: conclusion ?? d.conclusion })}>Close</button>
-          </div>}
-          {status.isError && <p className="panel-note" style={{ color: "var(--st-critical-ink)" }}>{(status.error as ApiError).message}</p>}
-          {editable && <Assist id={id} onAccept={(text) => setSummary(text)} />}
+          <PanelHead label="Assessment" title="Risk rating and conclusion" />
+          <div className="formrow">
+            <fieldset className="ratings" disabled={!editable}><legend>Risk rating</legend>
+              {Object.keys(d.ratings).map((r) => <label key={r} className={val("risk_rating") === r ? "on" : ""}><input type="radio" name="rating" value={r} checked={val("risk_rating") === r} onChange={() => set("risk_rating", r)} /><Rating r={r} /></label>)}
+            </fieldset>
+            <label className="field">Why this rating<textarea className="input" rows={3} disabled={!editable} value={val("risk_rationale")} onChange={(e) => set("risk_rationale", e.target.value)} placeholder="Name the findings that support it." /></label>
+            <label className="field">Summary<textarea className="input" rows={4} disabled={!editable} value={val("summary")} onChange={(e) => set("summary", e.target.value)} /></label>
+            <label className="field">Conclusion<textarea className="input" rows={3} disabled={!editable} value={val("conclusion")} onChange={(e) => set("conclusion", e.target.value)} placeholder="If a question stays unresolved, say why." /></label>
+            <label className="field">Recommendations<textarea className="input" rows={3} disabled={!editable} value={val("recommendations")} onChange={(e) => set("recommendations", e.target.value)} placeholder="What should be investigated or decided next?" /></label>
+          </div>
+          {editable && <>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn sm" disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>{save.isPending ? "Saving…" : "Save"}</button>
+              <button className="btn sm primary" disabled={submit.isPending} onClick={() => submit.mutate(dirty ? draft : {})}>{submit.isPending ? "Submitting…" : "Submit for review"}</button>
+              {dirty && <span className="muted tiny">unsaved changes</span>}
+            </div>
+            {d.to_do.length > 0 && <div className="todo"><b>Before it can go to a reviewer</b><ul>{d.to_do.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}
+          </>}
+          {(save.isError || submit.isError) && <p className="panel-note" role="alert" style={{ color: "var(--st-critical-ink)" }}>{((submit.error || save.error) as Error).message}</p>}
+          {editable && <Assist id={id} onAccept={(text) => set("summary", text)} />}
           <PanelHead label="Tasks" title="Follow-up actions" />
           <ul className="tasks">{d.tasks.map((t: any) => (
             <li key={t.id} className={t.status === "done" ? "done" : ""}><input type="checkbox" checked={t.status === "done"} disabled={!editable} onChange={() => toggleT.mutate(t.id)} aria-label={t.title} />
@@ -149,10 +181,35 @@ function InvestigationDetail({ id }: { id: number }) {
           ))}</ul>
           {editable && <AddTask id={id} onDone={refresh} />}
           <PanelHead label="Audit" title="Trail" />
-          <ul className="mini">{d.audit.map((a: any, i: number) => <li key={i}><span>{a.action}<span className="sub">{a.actor}</span></span><span className="num muted">{a.ts.slice(0, 16).replace("T", " ")}</span></li>)}</ul>
+          <ul className="mini">{[...d.audit].reverse().map((a: any, i: number) => <li key={i}><span>{a.action.replace(/^investigation\./, "").replace(/[._]/g, " ")}<span className="sub">{a.actor}{a.details?.content_sha256 ? ` · content ${a.details.content_sha256.slice(0, 10)}` : ""}</span></span><span className="num muted" title={`Audit entry ${a.hash}`}>{stamp(a.ts)}</span></li>)}</ul>
+          <p className="panel-note">Each entry is chained to the one before it. The content fingerprint shows that the reviewer approved exactly what was submitted.</p>
         </aside>
       </div>
     </div>
+  );
+}
+
+const Origin = ({ f }: { f: any }) => <div className="obs">{f.origin === "assistant" ? "Suggested by the assistant, accepted by " : f.origin === "signal" ? "From a signal, opened by " : f.origin === "gap" ? "Information gap, noted for " : "Written by "}{f.created_by}</div>;
+
+function ReviewBox({ d, me, mayApprove, onDone }: { d: any; me: string; mayApprove: boolean; onDone: (r?: any) => void }) {
+  const [comment, setComment] = useState("");
+  const m = useMutation({ mutationFn: (decision: string) => api.post(`/api/investigations/${d.id}/review`, { decision, comment }), onSuccess: onDone });
+  const worked = d.authors.includes(me);
+  return (
+    <section className="panel reviewbox">
+      <PanelHead label="Review" title={`Submitted by ${d.submitted_by} on ${stamp(d.submitted_at)}`} />
+      <p className="ink2" style={{ margin: "0 0 8px" }}>Rated <Rating r={d.risk_rating} />. The content is locked until the review is finished. People who worked on it ({d.authors.join(", ")}) cannot approve it.</p>
+      {!mayApprove ? <p className="panel-note">A credit officer has to review this. Your role can read it.</p> : worked ? <p className="panel-note">You worked on this investigation, so someone else has to review it.</p> : (
+        <>
+          <label className="field">Review comment<textarea className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Required when you return it." /></label>
+          <div className="row mt8">
+            <button className="btn primary" disabled={m.isPending} onClick={() => m.mutate("approve")}>Approve and close</button>
+            <button className="btn" disabled={m.isPending || comment.trim().length < 5} onClick={() => m.mutate("return")}>Return for changes</button>
+          </div>
+        </>
+      )}
+      {m.isError && <p className="panel-note" role="alert" style={{ color: "var(--st-critical-ink)" }}>{(m.error as Error).message}</p>}
+    </section>
   );
 }
 
@@ -200,7 +257,7 @@ function Assist({ id, onAccept }: { id: number; onAccept: (text: string) => void
   const qc = useQueryClient();
   const m = useMutation({ mutationFn: () => api.post(`/api/investigations/${id}/assist`) });
   const addQ = useMutation({
-    mutationFn: async (qs: string[]) => { for (const t of qs) await api.post(`/api/investigations/${id}/findings`, { kind: "question", title: t.slice(0, 240), claim_type: "inference", body: "Suggested by the assistant; accepted by an analyst." }); },
+    mutationFn: async (qs: string[]) => { for (const t of qs) await api.post(`/api/investigations/${id}/findings`, { kind: "question", title: t.slice(0, 240), claim_type: "inference", origin: "assistant" }); },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["investigation", id] }),
   });
   const r = m.data;

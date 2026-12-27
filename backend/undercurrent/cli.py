@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "serve":
         import uvicorn
+        _upgrade(settings)
         uvicorn.run("undercurrent.api.app:create_app", factory=True, host=args.host or settings.host, port=args.port or settings.port,
                     reload=args.reload, log_level=settings.log_level.lower())
         return 0
@@ -83,6 +84,27 @@ def main(argv: list[str] | None = None) -> int:
     return 1
 
 
+def _upgrade(settings) -> None:
+    """Bring an existing database up to this version: new tables, additive columns, shipped reference readings.
+
+    Nothing is dropped. A database that does not exist yet is left alone.
+    """
+    from pathlib import Path
+
+    from sqlalchemy import inspect
+
+    from . import db
+    url = settings.resolved_database_url
+    if url.startswith("sqlite:///") and not Path(url.replace("sqlite:///", "", 1)).exists():
+        return
+    if "schema_info" not in inspect(db.get_engine()).get_table_names():
+        return
+    db.init_db()
+    from .services.cross_market import ensure_recorded
+    with db.session_scope() as s:
+        ensure_recorded(s)
+
+
 def _desktop(settings, port: int, seed: str | None) -> int:
     """Desktop backend: restore → first-run seed → migrate → serve on 127.0.0.1 only."""
     import logging.handlers
@@ -102,7 +124,6 @@ def _desktop(settings, port: int, seed: str | None) -> int:
     log = logging.getLogger("undercurrent.desktop")
     log.info("Desktop backend starting (data: %s)", settings.data_dir)
 
-    from . import db
     from .services.storage import apply_pending_restore
     restored = apply_pending_restore(settings)
     if restored:
@@ -127,7 +148,7 @@ def _desktop(settings, port: int, seed: str | None) -> int:
                 with z.open(n) as src, open(target, "wb") as dst:
                     dst.write(src.read())
     if db_file.exists():
-        db.init_db()  # create new tables and apply additive migrations; never drops user work
+        _upgrade(settings)
     else:
         log.info("No dataset found: building the demo dataset (one to two minutes)")
         from .bootstrap import bootstrap

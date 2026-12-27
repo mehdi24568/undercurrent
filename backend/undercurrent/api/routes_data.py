@@ -146,7 +146,7 @@ def models(user: CurrentUser = Depends(current_user), state: AppState = Depends(
     runs = s.execute(select(db.ModelRun).order_by(db.ModelRun.id)).scalars().all()
     ev = state.evaluation
     return dict(runs=[dict(name=r.name, version=r.version, role=r.role, created_at=r.created_at.isoformat(), metrics=r.metrics, data_hash=r.data_hash[:16])
-                      for r in runs], evaluation=ev.get("pd_model"), anomaly=ev.get("anomaly"), entity_resolution=ev.get("entity_resolution"),
+                      for r in runs], evaluation=ev.get("pd_model"), anomaly=ev.get("anomaly"), entity_resolution=ev.get("entity_resolution"), alert_backtest=ev.get("alert_backtest"),
                 portfolio=dict(params=ev.get("portfolio_baseline", {}).get("params"), contagion_addon=ev.get("portfolio_baseline", {}).get("contagion_addon")),
                 generated_at=ev.get("generated_at"))
 

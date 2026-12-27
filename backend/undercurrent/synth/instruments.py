@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .calendar import AS_OF, KNOWLEDGE_DATE, PERIODS, T, add_days, period_end
+from .calendar import AS_OF, KNOWLEDGE_DATE, PERIODS, T, add_days, maturity_in_force, period_end
 from .names import NameFactory, variant
 
 if TYPE_CHECKING:
@@ -214,6 +214,7 @@ class InstrumentSources:
         name = self._name("treasury", ref, rng, 0.45)
         fx0 = self.rate.get((ccy, t0), 1.0)
         nominal = round(min(size * share, 60.0) / fx0, 2)
+        year = int(maturity_in_force(year, PERIODS[T - 1])[:4])  # a bond still held at the reporting date has not matured
         sec.append(dict(security_id=isin, security_name=f"{rec['name']} {coupon * 100:.2f}% {year}", issuer_name=name, issuer_country=rec["country"],
                         issuer_lei=self.lei.get(ref, "") if rng.random() < 0.6 else "", security_type="Senior unsecured notes", currency=ccy,
                         coupon_pct=round(coupon * 100, 3), maturity=f"{year}-06-30"))

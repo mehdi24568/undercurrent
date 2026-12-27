@@ -297,7 +297,7 @@ class Ingestor:
                                  borrower_alias_id=alias_id, group_id=group_id, fund_entity_id=fund_entity_id,
                                  facility_type=first["facility_type"], seniority=first["seniority"], collateral=first["collateral"],
                                  is_ours=True, rate_type=first["rate_type"], spread_bps=float(first["spread_bps"]),
-                                 maturity=first["maturity"], covenants=_parse_kv(first["covenants"]), attributes=attrs,
+                                 maturity=sub.sort_values("as_of")["maturity"].iloc[-1], covenants=_parse_kv(first["covenants"]), attributes=attrs,
                                  source_document_id=self._doc(rel)))
             for r in sub.itertuples(index=False):
                 bal_rows.append(dict(id=self.ids("facility_balance"), facility_id=fac_id, period=r.as_of,

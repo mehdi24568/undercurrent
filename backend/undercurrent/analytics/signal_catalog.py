@@ -9,9 +9,9 @@ from __future__ import annotations
 
 CATALOG: dict[str, dict] = {
     "PD_ELEVATED": dict(basis="model", rule="12-month PD ≥ 5% (watch), ≥ 10% (high), ≥ 20% (critical)",
-                        why="The calibrated hazard model ranks this obligor among the riskiest; PD drives expected loss and review priority.",
+                        why="The hazard model ranks this obligor among the riskiest; PD drives expected loss and review priority.",
                         next="Open the model drivers, confirm the inputs behind the largest contributions, and check whether they are corroborated by other signals.",
-                        uncertainty="Synthetic-data model; calibrated on 2023 outcomes, conservative in benign years. A PD is an estimate, not a forecast of default."),
+                        uncertainty="Trained on synthetic data. The ranking is more dependable than the level: Models & evidence shows how far estimates were from observed defaults. An estimate, not a forecast."),
     "PD_RISING": dict(basis="model", rule="PD ≥ 3% and at least double the PD four quarters earlier",
                       why="Rapid deterioration often matters more than the level: it is the window in which terms can still be renegotiated.",
                       next="Compare this quarter's drivers with those four quarters ago to see what changed.",

@@ -48,12 +48,13 @@ export const api = {
   post: <T = any>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
   put: <T = any>(p: string, b: unknown) => request<T>("PUT", p, b),
   patch: <T = any>(p: string, b: unknown) => request<T>("PATCH", p, b),
+  del: <T = any>(p: string) => request<T>("DELETE", p),
   form: <T = any>(p: string, f: FormData) => request<T>("POST", p, f, true),
 };
 
 export async function download(path: string, filename: string): Promise<void> {
   const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  if (!res.ok) throw new ApiError(res.status, `Export failed (${res.status} ${res.statusText})`);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

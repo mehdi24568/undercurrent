@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { riskColor } from "../lib/format";
 
@@ -55,6 +56,46 @@ export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void 
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><b>{title}</b>{children}</div>;
+}
+
+/** Side panel used for traces and record details. Closes on Escape and returns focus to where it was. */
+export function Drawer({ eyebrow, title, onClose, children, label }: { eyebrow?: ReactNode; title: ReactNode; onClose: () => void; children: ReactNode; label: string }) {
+  const box = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    window.addEventListener("keydown", k);
+    return () => { window.removeEventListener("keydown", k); before?.focus?.(); };
+  }, []);
+  return (
+    <>
+      <div className="drawer-bg" onClick={onClose} aria-hidden="true" />
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={label} ref={box} tabIndex={-1}>
+        <div className="drawer-head">
+          <div>{eyebrow && <div className="eyebrow"><span className="dot" />{eyebrow}</div>}<h2>{title}</h2></div>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </>
+  );
+}
+
+const CLAIM_LABELS: Record<string, string> = {
+  observed_onchain: "Observed on-chain", verified_legal: "Verified record", third_party_attribution: "Stated by a third party",
+  model_inference: "Inferred", uncertain: "Uncertain", unsupported: "Unsupported",
+};
+/** How well a relationship is known. The label carries the meaning; the border style only supports it. */
+export function ClaimClass({ c, title }: { c: string; title?: string }) {
+  return <span className={`cclass ${c}`} title={title}>{CLAIM_LABELS[c] || c.replace(/_/g, " ")}</span>;
+}
+
+export function LedgerStatus({ s, label }: { s: string; label?: string }) {
+  const sev = s === "break" ? "high" : s === "unresolved" ? "watch" : s === "matched" || s === "adjusted" ? "good" : "";
+  return <span className={`sev ${sev}`} style={sev ? undefined : { color: "var(--muted)" }}>{sev && <i aria-hidden="true" />}{label || s}</span>;
 }
 
 export function StatusPill({ status }: { status: string }) {

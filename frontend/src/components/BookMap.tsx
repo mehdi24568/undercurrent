@@ -101,7 +101,7 @@ export function BookMap({ nodes, edges, edgeTypes, selected, onSelect, contagion
       const lit = sel && (e.source === sel.id || e.target === sel.id);
       const inFocus = focus && focus.has(e.source) && focus.has(e.target);
       ctx.globalAlpha = lit ? 0.85 : focus ? (inFocus ? 0.6 : 0.04) : sel ? 0.05 : 0.16;
-      ctx.strokeStyle = e.type === "holds" ? col.s2 : e.type === "lends" || e.type === "finances" ? col.s1 : e.type === "supplies" ? col.ink2 : col.muted;
+      ctx.strokeStyle = e.type === "holds" ? col.s2 : e.type === "lends" || e.type === "finances" || e.type === "invests" ? col.s1 : e.type === "supplies" ? col.ink2 : col.muted;
       ctx.lineWidth = e.type === "supplies" ? 1 + 2.5 * Math.min(1, (e.weight || 0) / 0.6) : lit ? 1.4 : 0.8;
       ctx.beginPath();
       ctx.moveTo(pa.x, pa.y);

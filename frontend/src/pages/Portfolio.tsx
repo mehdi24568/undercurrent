@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Legend, LineChart } from "../components/charts";
-import { ExposureTrace, Reconciliation } from "../components/ExposureTrace";
+import { ExposureTrace } from "../components/ExposureTrace";
 import { Empty, Loading, PanelHead } from "../components/ui";
 import { money, pct, pdPct, periodLabel } from "../lib/format";
 import { Book } from "./Book";
@@ -12,15 +12,14 @@ import { Book } from "./Book";
 export function Portfolio() {
   const [sp, setSp] = useSearchParams();
   const trace = sp.get("trace");
-  const recon = sp.get("recon");
   const close = (k: string) => { const n = new URLSearchParams(sp); n.delete(k); setSp(n, { replace: true }); };
   return (
     <>
       <Book />
       <div className="page" style={{ paddingTop: 0 }}>
         <div className="row" style={{ marginBottom: 14 }}>
-          <button className="btn" onClick={() => setSp({ recon: "1" })}>Reconcile the book total</button>
-          <span className="muted" style={{ fontSize: 12 }}>Every headline figure can be reproduced from source records: open the reconciliation, or the trace for any obligor.</span>
+          <Link className="btn" to="/exposure?tab=systems">Reconcile the book total</Link>
+          <span className="muted" style={{ fontSize: 12 }}>Every headline figure can be rebuilt from source records: open the reconciliation, or the trace of any company.</span>
         </div>
         <div className="grid">
           <section className="panel c8"><History /></section>
@@ -28,7 +27,6 @@ export function Portfolio() {
         </div>
       </div>
       {trace && <ExposureTrace gid={Number(trace)} onClose={() => close("trace")} />}
-      {recon && <Reconciliation onClose={() => close("recon")} />}
     </>
   );
 }

@@ -139,7 +139,7 @@ def _scenario_rows(state) -> list[dict]:
     with db.session_scope() as s:
         keys = [k for (k,) in s.execute(select(db.Scenario.key).order_by(db.Scenario.id)).all()]
         rows = [r for r in compare(s, state, keys) if r["result"]]
-    return [dict(name=r["name"], run_id=r["run_id"], run_at=r["run_at"][:10], current=r["current"], el_base=r["result"]["summary"]["el_base"], el_stressed=r["result"]["summary"]["el_stressed"],
+    return [dict(name=r["name"], run_id=r["run_id"], run_at=r["run_at"][:10], current=r["current"], el_base=r["result"]["base"]["el"], el_stressed=r["result"]["stressed"]["el"],
                  tail_base=r["result"]["base"]["es_99"], tail_stressed=r["result"]["stressed"]["es_99"], tail_se=r["result"]["stressed"]["es_99_se"], movers=[m["name"] for m in r["result"]["top_movers"][:3]]) for r in rows]
 
 
@@ -284,7 +284,7 @@ def _portfolio_topic(state, topic: str) -> tuple[list[str], str, object]:
     """Answers composed from one service each. The service output is returned too, so that the figures can be checked against it."""
     if topic == "scenario":
         rows = _scenario_rows(state)
-        out = [f"- {r['name']}: expected loss {r['el_base']:,.1f}m to {r['el_stressed']:,.1f}m; 99% expected shortfall {r['tail_base']:,.1f}m to {r['tail_stressed']:,.1f}m (sampling error {r['tail_se']:,.1f}m)"
+        out = [f"- {r['name']}: simulated expected loss {r['el_base']:,.1f}m to {r['el_stressed']:,.1f}m; 99% expected shortfall {r['tail_base']:,.1f}m to {r['tail_stressed']:,.1f}m (sampling error {r['tail_se']:,.1f}m)"
                + ("" if r["current"] else "; data changed since this run") + " [compare_scenarios]" for r in rows]
         return out + (["- These are outputs of a simulation on synthetic data under stated assumptions, not forecasts."] if out else ["- No scenario has been run yet. Open the Scenario Studio and run one."]), "compare_scenarios", rows
     if topic == "cross_market":

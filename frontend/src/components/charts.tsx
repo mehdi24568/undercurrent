@@ -211,6 +211,49 @@ export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWid
   );
 }
 
+// ------------------------------------------------------------------ waterfall: totals and the movements between them
+export interface WaterfallRow { key: string; label: string; value: number; total?: boolean }
+
+export function Waterfall({ rows, format, title }: { rows: WaterfallRow[]; format: (v: number) => string; title: string }) {
+  const [ref, width] = useWidth<HTMLDivElement>(280);
+  const [tip, setTip] = useState<TipState | null>(null);
+  const [table, setTable] = useState(false);
+  let run = 0;
+  const bars = rows.map((r) => {
+    const from = r.total ? 0 : run;
+    run = r.total ? r.value : run + r.value;
+    return { ...r, from, to: run };
+  });
+  const hi = Math.max(1e-9, ...bars.map((b) => Math.max(b.from, b.to)));
+  const lw = Math.min(330, width * 0.44);
+  const x = scaleLinear().domain([0, hi]).range([lw, Math.max(lw + 20, width - 84)]);
+  const rowH = 24;
+  const show = (r: WaterfallRow) => (r.total ? format(r.value) : `${r.value < 0 ? "−" : "+"}${format(Math.abs(r.value))}`);
+  return (
+    <div className="chart" ref={ref}>
+      <div className="between"><Legend items={[{ label: "Total", color: "var(--s1)", square: true }, { label: "Movement", color: "var(--s2)", square: true }]} /><TableToggle on={table} set={setTable} /></div>
+      {table ? <DataTable head={["Step", "Amount"]} rows={rows.map((r) => [r.label, show(r)])} /> : (
+        <svg width={width} height={rows.length * rowH + 4} role="img" aria-label={title}>
+          {bars.map((b, i) => {
+            const y0 = i * rowH;
+            const a = x(Math.min(b.from, b.to)), z = x(Math.max(b.from, b.to));
+            return (
+              <g key={b.key} transform={`translate(0,${y0})`} onMouseMove={() => setTip({ x: z, y: y0 + 12, title: b.label, rows: [{ label: b.total ? "Total" : "Movement", value: show(b) }, ...(b.total ? [] : [{ label: "Leaves", value: format(b.to) }])] })} onMouseLeave={() => setTip(null)}>
+                <rect x={0} y={0} width={width} height={rowH} fill="transparent" />
+                <foreignObject x={0} y={3} width={lw - 12} height={rowH - 4}><div className="small" title={b.label} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "18px", fontWeight: b.total ? 600 : 400 }}>{b.label}</div></foreignObject>
+                <rect x={a} y={6} width={Math.max(1.5, z - a)} height={12} fill={b.total ? "var(--s1)" : "var(--s2)"} rx={2} />
+                {i < bars.length - 1 && <line x1={x(b.to)} x2={x(b.to)} y1={18} y2={rowH + 6} stroke="var(--axis)" strokeWidth={1} />}
+                <text className="dlabel" x={z + 6} y={16} style={{ font: `${b.total ? 600 : 500} 11px var(--font-mono)` }}>{show(b)}</text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      <Tip t={tip} />
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ stacked columns over periods (two series, same unit)
 export function StackedColumns({ data, aLabel, bLabel, format, height = 170, xFormat = (x: string) => x }: {
   data: { x: string; a: number; b: number }[]; aLabel: string; bLabel: string; format: (v: number) => string; height?: number; xFormat?: (x: string) => string;

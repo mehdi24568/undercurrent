@@ -18,6 +18,7 @@ from ..ai.runtime import resolve as resolve_ai
 from ..analytics import exposure as expo
 from ..analytics.book import shift_period
 from ..analytics.definitions import METRICS
+from ..analytics.ledger import MEASURES
 from ..analytics.portfolio import simulate
 from ..analytics.signal_catalog import CATALOG, describe
 from ..config import Settings
@@ -57,7 +58,7 @@ def definitions(user: CurrentUser = Depends(current_user), state: AppState = Dep
         dict(key="reporting_lag", label="Information availability", value="as received", unit="", kind="design",
              note="Packages and fund reports are used from the date they were received; loan system, events and rates in real time."),
     ]
-    return dict(metrics=METRICS, signals=CATALOG, assumptions=assumptions, relationship_types=REL_TYPES)
+    return dict(metrics=METRICS, signals=CATALOG, assumptions=assumptions, relationship_types=REL_TYPES, exposure_measures=MEASURES)
 
 
 # ------------------------------------------------------------------ exposure transparency
@@ -171,7 +172,8 @@ def feed(user: CurrentUser = Depends(current_user), state: AppState = Depends(st
                                             observed_at=x.get("observed_at"), first_seen=x.get("first_seen"),
                                             change="new" if (x["group_id"], x["code"]) not in prev_codes else "continuing",
                                             review=rv, why=CATALOG.get(x["code"], {}).get("why"), next=CATALOG.get(x["code"], {}).get("next"),
-                                            basis=CATALOG.get(x["code"], {}).get("basis"), evidence=(x.get("evidence") or [])[:4]))
+                                            basis=CATALOG.get(x["code"], {}).get("basis"), uncertainty=CATALOG.get(x["code"], {}).get("uncertainty"), reliability=x.get("reliability"),
+                                            evidence=(x.get("evidence") or [])[:4]))
     items = []
     for gid, sigs in by_group.items():
         new = [x for x in sigs if x["change"] == "new"]

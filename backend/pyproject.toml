@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "undercurrent"
 version = "0.2.0"
-description = "Connected-exposure early warning for credit portfolios (demonstration build on synthetic data)."
+description = "Cross-market financial intelligence: connected exposure, credit risk and evidence-backed review (demonstration on synthetic data)."
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
@@ -37,6 +37,9 @@ undercurrent = "undercurrent.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["undercurrent*"]
+
+[tool.setuptools.package-data]
+undercurrent = ["onchain/snapshots/*.json"]
 
 [tool.ruff]
 line-length = 110

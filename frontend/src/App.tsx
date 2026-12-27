@@ -5,9 +5,11 @@ import { Loading } from "./components/ui";
 import { Analysis } from "./pages/Analysis";
 import { CaseDetail, Cases } from "./pages/Cases";
 import { ChartPage } from "./pages/ChartPage";
+import { CrossMarket } from "./pages/CrossMarket";
 import { DataPage } from "./pages/DataPage";
 import { Dossier } from "./pages/Dossier";
 import { Entities } from "./pages/Entities";
+import { Exposure } from "./pages/Exposure";
 import { Feed } from "./pages/Feed";
 import { Investigations } from "./pages/Investigations";
 import { Login } from "./pages/Login";
@@ -35,7 +37,9 @@ export function App() {
         <Route path="/overview" element={<Overview />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/portfolio" element={<Portfolio />} />
+        <Route path="/exposure" element={<Exposure />} />
         <Route path="/entities" element={<Entities />} />
+        <Route path="/cross-market" element={<CrossMarket />} />
         <Route path="/network" element={<ChartPage />} />
         <Route path="/analysis" element={<Analysis />} />
         <Route path="/analysis/:id" element={<Analysis />} />

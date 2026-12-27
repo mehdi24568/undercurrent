@@ -48,6 +48,11 @@ export function periodLabel(p: string | null | undefined): string {
   return m ? `Q${m[2]} ${m[1]}` : p;
 }
 
+export function shiftPeriod(p: string, n: number): string {
+  const k = Number(p.slice(0, 4)) * 4 + Number(p.slice(5)) - 1 + n;
+  return `${Math.floor(k / 4)}Q${(k % 4) + 1}`;
+}
+
 export function periodEnd(p: string): string {
   const m = /^(\d{4})Q([1-4])$/.exec(p);
   if (!m) return p;
@@ -75,6 +80,15 @@ export function initials(name: string): string {
 
 export function titleCase(code: string): string {
   return code.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/** "2026-12-27T20:45:11Z" → "27 Dec 2026, 20:45 UTC". Backend timestamps without a zone are UTC. */
+export function stamp(iso: string | null | undefined, withTime = true): string {
+  if (!iso) return "—";
+  const d = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) || iso.length <= 10 ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return withTime && iso.length > 10 ? `${day}, ${d.toISOString().slice(11, 16)} UTC` : day;
 }
 
 export const FAMILY_LABELS: Record<string, string> = {

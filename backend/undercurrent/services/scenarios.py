@@ -27,6 +27,9 @@ def run_scenario(state, params: dict, n_sims: int = 20000) -> dict:
     r = stress.run(rows, state.prod, cfg, exp, exp_s)
     rr = r.pop("rows")
     gids = rr["group_id"].to_numpy()
+    rest = exp.loc[~exp.index.isin(gids), "total_ead"]
+    r["summary"].update(unscored=int((rest > 0).sum()), unscored_ead=float(rest.sum()))
+    r["assumptions"].append(f"PD and covenant results cover the {len(gids)} companies the model can score. {int((rest > 0).sum())} others ({rest.sum():,.1f}m) keep a declared PD in the simulation and are not shocked")
     base_pd = pd.Series(rr["base_pd"].to_numpy(), index=gids)
     st_pd = pd.Series(rr["stressed_pd"].to_numpy(), index=gids)
     common = dict(n_sims=n_sims, seed=cfg["seed"], copula=cfg["copula"], df=cfg["df"])

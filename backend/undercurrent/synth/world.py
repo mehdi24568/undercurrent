@@ -44,6 +44,7 @@ from .calendar import (
     T,
     add_days,
     macro_factor,
+    maturity_in_force,
     period_end,
 )
 from .names import NameFactory, variant
@@ -960,7 +961,7 @@ class World:
                     seniority=f.seniority, collateral=f.collateral, currency="USD",
                     commitment_usd_m=round(f.commit_history.get(t, f.commitment) * share, 3),
                     drawn_usd_m=round(f.history[t] * share, 3), rate_type="floating" if f.floating else "fixed",
-                    spread_bps=round(f.spread * 1e4), maturity=f"{f.maturity_year}-06-30",
+                    spread_bps=round(f.spread * 1e4), maturity=maturity_in_force(f.maturity_year, PERIODS[t]),
                     internal_grade=b.grades.get((g.gid, t), ""), covenants=cov, syndicate=syndicate,
                     status=status, lgd_realised=round(g.lgd, 3) if status == "default" and g.lgd is not None else ""))
         # fund-finance (back-leverage) facilities: commitment sized at first period

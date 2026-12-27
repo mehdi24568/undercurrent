@@ -60,3 +60,12 @@ def macro_factor(t: int) -> float:
     g = max(-2.0, min(1.5, (GDP_YOY[t] - 2.2) / 2.5))
     spread = -(HY_SPREAD_BP[t] - 400) / 400
     return g + spread
+
+
+def maturity_in_force(first_year: int, period: str) -> str:
+    """Maturity date as the loan system shows it at a quarter end. A loan that is still outstanding when it matures is
+    taken to have been extended by three years, which is what an amend-and-extend usually does."""
+    year = first_year
+    while f"{year}-06-30" <= period_end(period):
+        year += 3
+    return f"{year}-06-30"

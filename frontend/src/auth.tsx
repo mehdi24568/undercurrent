@@ -8,14 +8,16 @@ interface AuthState {
   logout: () => void;
   can: (perm: Permission) => boolean;
 }
-export type Permission = "write_case" | "approve_case" | "resolve_entities" | "upload" | "run_scenarios" | "admin";
+export type Permission = "write_case" | "approve_case" | "investigate" | "resolve_entities" | "upload" | "run_scenarios" | "observe_chain" | "admin";
 
 const PERMS: Record<Permission, string[]> = {
   write_case: ["analyst", "credit_officer", "admin"],
   approve_case: ["credit_officer", "admin"],
+  investigate: ["analyst", "credit_officer", "admin"],
   resolve_entities: ["analyst", "credit_officer", "admin"],
   upload: ["analyst", "credit_officer", "admin"],
   run_scenarios: ["analyst", "credit_officer", "admin"],
+  observe_chain: ["analyst", "credit_officer", "admin"],
   admin: ["admin"],
 };
 
