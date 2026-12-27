@@ -21,14 +21,14 @@ import numpy as np
 import pandas as pd
 
 from .book import Book, shift_period
-from .exposure import connected_groups, current_exposures
+from .exposure import ExposureCache, connected_groups
 from .signals import build_signals, priority_queue
 
 HORIZON = 4
 # alerts whose purpose is not to predict default
 OTHER_TARGET = {
     "PACKAGE_OVERDUE": "missing information", "LARGE_EXPOSURE": "concentration", "CONTAGION_HUB": "dependence of other borrowers", "EQUITY_INJECTION": "support event",
-    "UNREPORTED_CLAIMS": "undisclosed financing", "UNEXPLAINED_SECURED_PARTY": "undisclosed financing",
+    "PROTECTION_GAP": "credit protection that may not hold", "UNREPORTED_CLAIMS": "undisclosed financing", "UNEXPLAINED_SECURED_PARTY": "undisclosed financing",
 }
 
 
@@ -76,13 +76,15 @@ def _lead(alert_periods: dict[int, set[str]], defaults: dict[int, str], periods:
 
 
 def alert_backtest(book: Book, panel: pd.DataFrame, eval_scores: pd.DataFrame, anomaly: pd.DataFrame, recon: dict, periods: list[str], model_version: str,
-                   hidden_truth: dict[int, str] | None = None, seed: int = 5) -> dict:
+                   hidden_truth: dict[int, str] | None = None, seed: int = 5, cache: ExposureCache | None = None) -> dict:
+    cache = cache or ExposureCache(book)
     rows, by_code, by_sev = [], defaultdict(set), defaultdict(set)
     rankings: dict[str, dict[str, list[int]]] = defaultdict(dict)
     for p in periods:
-        exp = current_exposures(book, p)
+        lines, exp = cache.at(p)
+        prior = cache.at(shift_period(p, -4))[1] if shift_period(p, -4) in book.periods else None
         cg = connected_groups(book, exp)
-        sigs = build_signals(book, panel, eval_scores, anomaly, recon, exp, cg, p, model_version)
+        sigs = build_signals(book, panel, eval_scores, anomaly, recon, exp, cg, p, model_version, lines=lines, prior=prior)
         live = [g for g in exp.index if (g, p) in panel.index and panel.at[(g, p), "alive"] == 1]
         for g in live:
             rows.append((int(g), p, float(panel.at[(g, p), "default_in_4q"])))

@@ -16,6 +16,8 @@ import pandas as pd
 from .book import Book, period_end, shift_period
 
 SEV_POINTS = {"critical": 3, "high": 2, "watch": 1}
+PROTECTION_BREAKS = {"guarantee_expired", "guarantee_not_eligible", "valuation_stale", "collateral_contested"}
+MIN_AMOUNT = 5.0  # USD m: smaller changes are not worth an analyst's time
 
 
 def _f(x) -> float | None:
@@ -32,9 +34,24 @@ def _pct(x: float) -> str:
     return f"{x * 100:.1f}%"
 
 
+def protection_at_stake(x: dict, b: dict) -> float:
+    """Amount of one record whose protection is in doubt."""
+    if b["type"] == "collateral_contested":
+        return float(x["secured"])
+    if b["type"] == "valuation_stale":
+        return float(x["ead"])
+    return float(max((min(g["cap"], g["coverage_pct"] * x["ead"]) for g in x["guarantors"] if g["reason"]), default=0.0))
+
+
 def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly: pd.DataFrame, recon: dict,
-                  exposures: pd.DataFrame, groups_cg: list[dict], period: str, model_version: str) -> list[dict]:
+                  exposures: pd.DataFrame, groups_cg: list[dict], period: str, model_version: str, lines: list[dict] | None = None,
+                  prior: pd.DataFrame | None = None) -> list[dict]:
+    """``lines`` is the exposure ledger of the same quarter and ``prior`` the exposures four quarters earlier."""
     out: list[dict] = []
+    weak: dict[int, list[tuple[dict, dict]]] = defaultdict(list)
+    for x in lines or []:
+        if x["group_id"] is not None and x["counted"]:
+            weak[x["group_id"]] += [(x, b) for b in x["breaks"] if b["type"] in PROTECTION_BREAKS]
     prev = shift_period(period, -4)
     cg_by_member = {m: g for g in groups_cg for m in g["members"]}
     # who depends on whom (customer -> in-book suppliers)
@@ -209,6 +226,23 @@ def build_signals(book: Book, panel: pd.DataFrame, scores: pd.DataFrame, anomaly
                 add("REPORTING_ANOMALY", "earnings_quality", "high" if sc >= 0.98 else "watch", f"Reporting pattern unusual (top {100 - sc * 100:.1f}%)",
                     "Isolation-forest anomaly score on reporting-behaviour features" + (": " + ", ".join(d["label"] for d in drv) if drv else "") + ".",
                     dict(anomaly_score=sc, drivers=drv), stmt_ev)
+        now = float(exposures.at[gid, "total_ead"])
+        before = float(prior.at[gid, "total_ead"]) if prior is not None and gid in prior.index else 0.0
+        if prior is not None and before > 0 and now >= 1.25 * before and now - before >= MIN_AMOUNT:
+            top = sorted((x for x in lines or [] if x["group_id"] == gid and x["counted"]), key=lambda x: -x["ead"])[:4]
+            add("EXPOSURE_RISE", "concentration", "high" if (pd_now or 0) >= 0.05 else "watch", f"Our exposure up {now / before - 1:.0%} in 4 quarters",
+                f"Total exposure moved from {before:,.1f}m ({prev}) to {now:,.1f}m ({period}): direct {float(prior.at[gid, 'direct_ead']):,.1f}m to {float(exposures.at[gid, 'direct_ead']):,.1f}m, "
+                f"look-through {float(prior.at[gid, 'lt_ead']):,.1f}m to {float(exposures.at[gid, 'lt_ead']):,.1f}m.",
+                dict(total_ead=now, total_ead_4q_ago=before),
+                [dict(type="ledger", id=x["line_id"], label=f"{x['reference']}: {x['ead']:,.1f}m", source_document_id=x["source_document_id"], period=period) for x in top])
+        gaps = [(x, b, a) for x, b in weak.get(gid, []) if (a := protection_at_stake(x, b)) >= MIN_AMOUNT]
+        if gaps:
+            say = {"guarantee_expired": "A guarantee has expired and gives no credit", "guarantee_not_eligible": "A guarantee gives no credit", "valuation_stale": "The collateral value is more than 12 months old, so its cover is unknown",
+                   "collateral_contested": "Another creditor has filed on the same receivables, and our net exposure still counts them"}
+            amt = sum(a for _x, _b, a in gaps)
+            add("PROTECTION_GAP", "concentration", "high" if (pd_now or 0) >= 0.05 else "watch", f"Protection on {amt:,.0f}m needs checking",
+                " ".join(f"{say[b['type']]}: {x['reference']}, {a:,.1f}m ({b['note']})." for x, b, a in gaps[:3]), dict(amount=amt, reasons=list(dict.fromkeys(b["type"] for _x, b, _a in gaps))),
+                [dict(type="ledger", id=x["line_id"], label=f"{x['reference']}: {b['label']}", source_document_id=x["source_document_id"], period=period) for x, b, _a in gaps[:6]])
         cg = cg_by_member.get(gid)
         if cg and cg["pct_tier1"] >= 0.10 and gid == cg["lead_group_id"]:
             sev = "critical" if cg["pct_tier1"] >= 0.25 else "high"

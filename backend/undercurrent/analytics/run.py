@@ -18,7 +18,7 @@ from ..entities.resolution import evaluate as er_evaluate
 from . import anomaly as anom
 from .backtest import alert_backtest
 from .book import load_book, shift_period
-from .exposure import connected_groups, current_exposures
+from .exposure import ExposureCache, connected_groups
 from .metrics import compute_panel, knowledge_frame
 from .models import FULL_FEATURES, TEST, train_and_evaluate
 from .network import build_graph, layout
@@ -87,15 +87,17 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
         if pd.notna(e["group_id"]):
             group_of_ref[e["ref"]] = int(e["group_id"])
     an_eval = anom.evaluate(an_scores, effective, pd.read_csv(truth_hl, dtype=str, keep_default_na=False), group_of_ref) if truth_hl.exists() else {}
-    exp = current_exposures(book)
+    cache = ExposureCache(book)
+    exp = cache.at(book.as_of)[1]
     cg = connected_groups(book, exp)
     scores = tm.scores
     recent = [shift_period(book.as_of, -k) for k in range(7, -1, -1)]
     signals = []
     for p in recent:
-        exp_p = current_exposures(book, p)
+        lines_p, exp_p = cache.at(p)
+        prior = cache.at(shift_period(p, -4))[1] if shift_period(p, -4) in book.periods else None
         cg_p = connected_groups(book, exp_p) if p == book.as_of else []
-        signals += build_signals(book, panel, scores, an_scores, recon, exp_p, cg_p, p, tm.production["version"])
+        signals += build_signals(book, panel, scores, an_scores, recon, exp_p, cg_p, p, tm.production["version"], lines=lines_p, prior=prior)
     # first period of each signal's current uninterrupted run (for "new this quarter" in the intelligence feed)
     fired = {(s["group_id"], s["code"], s["period"]) for s in signals}
     for s in signals:
@@ -110,7 +112,7 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
             if g is not None and r.get("effective") == "Y":
                 hidden[g] = r["hidden_start"]
     test_periods = [p for p in book.periods if TEST[0] <= p <= TEST[1]]
-    backtest = alert_backtest(book, panel, tm.eval_scores, an_scores, recon, test_periods, "evaluation-model", hidden_truth=hidden)
+    backtest = alert_backtest(book, panel, tm.eval_scores, an_scores, recon, test_periods, "evaluation-model", hidden_truth=hidden, cache=cache)
     pd_asof = scores.xs(book.as_of, level=1)["pd_12m"] if book.as_of in scores.index.get_level_values(1) else pd.Series(dtype=float)
     mc = simulate(book, exp, pd_asof, n_sims=20000)
     G = build_graph(book, exp, pd_asof)

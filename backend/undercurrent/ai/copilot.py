@@ -35,6 +35,12 @@ TOOLS = [
          input_schema=_obj({"group_id": {"type": "integer"}, "severity": {"type": "number"}}, ["group_id", "severity"])),
     dict(name="get_portfolio_summary", description="Book totals, concentrations, large exposures and the top of the priority queue.",
          input_schema=_obj({}, [])),
+    dict(name="get_reconciliation", description="Exposure records of one obligor group: source amount, adjustments, exposure, open points. Omit group_id for the whole book's bridge.",
+         input_schema=_obj({"group_id": {"type": "integer"}}, [])),
+    dict(name="compare_scenarios", description="Latest stored stress runs side by side: expected loss, tail loss, stressed exposure. Nothing is recomputed.",
+         input_schema=_obj({}, [])),
+    dict(name="get_cross_market", description="Tokenised positions in the (synthetic) bank book and public tokens observed read-only, with claim classes.",
+         input_schema=_obj({}, [])),
     dict(name="search_obligors", description="Find obligor groups by (partial) name.",
          input_schema=_obj({"query": {"type": "string"}}, ["query"])),
 ]
@@ -76,6 +82,16 @@ class ToolBox:
             out = dict(summary=s.summary, top_sectors=s.concentrations["sector"][:5], top_sponsors=s.concentrations["sponsor"][:5],
                        large_exposures=[{k: g[k] for k in ("name", "total_ead", "pct_tier1", "direct_pct_tier1", "hidden_by_direct_view")} for g in s.cgroups if g["pct_tier1"] >= 0.10],
                        top_queue=[dict(s.group_card(q["group_id"]), priority=q["priority"]) for q in s.queue[:8]])
+        elif name == "get_reconciliation":
+            from ..services.ledger_view import query
+            gid = args.get("group_id")
+            q = query(s, group_id=int(gid) if gid else None)
+            out = dict(totals=q["totals"], open_points=[dict(record=r["reference"], name=r["raw_name"], ead=r["ead"], points=[b["label"] for b in r["breaks"]]) for r in q["rows"] if r["status"] in ("break", "unresolved")][:12],
+                       records=[{k: r[k] for k in ("reference", "pathway_label", "source_usd", "ead", "net", "status_label")} for r in q["rows"][:12]] if gid else [])
+        elif name == "compare_scenarios":
+            out = _scenario_rows(s)
+        elif name == "get_cross_market":
+            out = _cross_market_facts(s)
         elif name == "search_obligors":
             out = [{k: r[k] for k in ("group_id", "name", "sector_name", "total_ead", "pd_12m")} for r in s.search(str(args["query"])[:100], 6)]
         else:
@@ -115,7 +131,34 @@ def _flatten_numbers(obj, out: list) -> None:
 
 
 # ---------------------------------------------------------------- deterministic mode
+def _scenario_rows(state) -> list[dict]:
+    from sqlalchemy import select
+
+    from .. import db
+    from ..services.scenarios import compare
+    with db.session_scope() as s:
+        keys = [k for (k,) in s.execute(select(db.Scenario.key).order_by(db.Scenario.id)).all()]
+        rows = [r for r in compare(s, state, keys) if r["result"]]
+    return [dict(name=r["name"], run_id=r["run_id"], run_at=r["run_at"][:10], current=r["current"], el_base=r["result"]["summary"]["el_base"], el_stressed=r["result"]["summary"]["el_stressed"],
+                 tail_base=r["result"]["base"]["es_99"], tail_stressed=r["result"]["stressed"]["es_99"], tail_se=r["result"]["stressed"]["es_99_se"], movers=[m["name"] for m in r["result"]["top_movers"][:3]]) for r in rows]
+
+
+def _cross_market_facts(state) -> dict:
+    from .. import db
+    from ..services.cross_market import digital_book, public_tokens
+    with db.session_scope() as s:
+        b, pub = digital_book(s, state), public_tokens(s)
+    latest = pub["latest"] or dict(block=dict(number=None, time=None), mode="none")
+    return dict(book=dict(carrying=b["carrying"], ead=b["ead"], excluded=b["excluded"], positions=[{k: i[k] for k in ("name", "issuer", "carrying", "ead", "treatment", "why")} for i in b["instruments"]],
+                          overlap=[{k: o[k] for k in ("name", "via_token", "elsewhere", "total")} for o in b["overlap"][:6]]),
+                public=dict(block=latest["block"]["number"], time=latest["block"]["time"], mode=latest["mode"], tokens=[dict(symbol=t["symbol"], supply=t["supply"], price=t["reference_price"], value=t["implied_value"],
+                            redemption_cover=t["redemption_cover"], unknown=t["unknown"]) for t in pub["tokens"]]))
+
+
 INTENTS = [
+    ("ask", r"\b(what (else )?should (i|we) (ask|investigate|check)|questions? (to|should)|next steps?|investigate next|look into next)"),
+    ("scenario", r"\b(scenario|stress|downturn|recession|rate shock)"),
+    ("records", r"\b(record|ledger|source|break|open point|reconcil|guarantee|collateral|protect|secured|net exposure|data quality)"),
     ("contagion", r"\b(what if|default|contagion|simulat|knock[- ]on|spill)"),
     ("network", r"\b(connected|depend|supplier|customer|network|who else|related|interconnect)"),
     ("exposure", r"\b(exposure|how much|look[- ]?through|lend|ead|tier 1|large exposure)"),
@@ -133,6 +176,11 @@ def _intent(q: str) -> str:
         if re.search(rx, ql):
             return name
     return "why"
+
+
+def _catalog_text(code: str) -> str:
+    from ..analytics.signal_catalog import describe
+    return describe(code)["next"]
 
 
 def _deterministic_group(state, gid: int, question: str) -> dict:
@@ -190,21 +238,82 @@ def _deterministic_group(state, gid: int, question: str) -> dict:
                 line(f"DSO {d('dso')} vs {d('dso_prev')}.", "dso", "dso_prev")]
     elif intent == "missing":
         out += [f"- {m['item']}: {m['why']}" for m in pack["missing"]]
+    elif intent == "scenario":
+        out.append(line(f"12-month PD {d('pd')} today and {d('stress_pd')} under the severe global downturn.", "pd", "stress_pd"))
+        out.append("- *Model output under stated assumptions*, not a forecast. Run or compare scenarios in the Scenario Studio.")
+    elif intent == "records":
+        out += [line(f"Total exposure {d('total_ead')}; {d('net')} remains after collateral and guarantees.", "total_ead", "net"),
+                line(f"Valued collateral covers {d('secured')}.", "secured"), line(f"Eligible guarantees cover {d('guaranteed')}.", "guaranteed"),
+                line(f"{d('unvalued')} is secured but has no current valuation, so its cover is unknown.", "unvalued")]
+        for e in [e for e in pack["items"] if e["category"] == "reconciliation"][:5]:
+            used.append(e["id"])
+            out.append(f"- {e['label']}. {e['display'] if e['display'] not in e['label'] else ''} [{e['id']}]")
+        if not any(e["category"] == "reconciliation" for e in pack["items"]):
+            out.append("- No open reconciliation point on this company's records.")
+    elif intent == "ask":
+        from ..analytics.signal_catalog import describe
+        for sg in sorted(pack["context"]["signals"], key=lambda z: {"critical": 0, "high": 1, "watch": 2}[z["severity"]])[:4]:
+            out.append(f"- *Suggested, from the alert \"{sg['title']}\"*: {describe(sg['code'])['next']}")
+        for x in pack.get("conflicts", [])[:3]:
+            used.extend(x["evidence"])
+            out.append(f"- *To resolve*: {x['text']} [{', '.join(x['evidence'])}]")
+        out += [f"- *To obtain*: {m['item']}. {m['why']}" for m in pack["missing"][:4]]
     else:
         out.append(line(f"12-month PD {d('pd')} (year ago {d('pd_prev')}).", "pd", "pd_prev"))
         out.append(line(f"Drivers: {d('drivers')}.", "drivers"))
         for sg in pack["context"]["signals"][:6]:
             out.append(f"- Signal ({sg['severity']}): {sg['title']} [signals]")
+        for e in [e for e in pack["items"] if e["category"] == "reliability"][:2]:
+            used.append(e["id"])
+            out.append(f"- Reliability: {e['label']}: {e['display']} on synthetic test quarters [{e['id']}]")
+        for x in pack.get("conflicts", [])[:2]:
+            used.extend(x["evidence"])
+            out.append(f"- Evidence that disagrees: {x['text']} [{', '.join(x['evidence'])}]")
     lines = [x for x in out if x]
     if not lines:
         lines = ["- No evidence in the pack addresses this question directly. Try asking about exposure, covenants, hidden leverage, network or changes."]
     answer = f"**{name}** · deterministic answer ({intent})\n\n" + "\n".join(lines)
-    ver = verify_answer_numbers(answer, pack["items"] + [dict(value=a["stress"], unit="", display=f"{a['stress']:.2f}") for a in pack["context"]["contagion"]["affected"]])
+    ver = verify_answer_numbers(answer, pack["items"] + [dict(value=a["stress"], unit="", display=f"{a['stress']:.2f}") for a in pack["context"]["contagion"]["affected"]]
+                                + [dict(value=None, unit="text", display=str(sg["title"])) for sg in pack["context"]["signals"]] + [dict(value=None, unit="text", display=x["text"]) for x in pack.get("conflicts", [])]
+                                + [dict(value=None, unit="text", display=f"{m['item']} {m['why']}") for m in pack["missing"]] + [dict(value=None, unit="text", display=_catalog_text(sg["code"])) for sg in pack["context"]["signals"]])
     return dict(answer=answer, mode="deterministic", intent=intent, citations=[dict(id=i, label=items[i]["label"], display=items[i]["display"], kind=items[i]["kind"])
                                                                             for i in dict.fromkeys(used)], verification=ver, trace=[])
 
 
+def _portfolio_topic(state, topic: str) -> tuple[list[str], str, object]:
+    """Answers composed from one service each. The service output is returned too, so that the figures can be checked against it."""
+    if topic == "scenario":
+        rows = _scenario_rows(state)
+        out = [f"- {r['name']}: expected loss {r['el_base']:,.1f}m to {r['el_stressed']:,.1f}m; 99% expected shortfall {r['tail_base']:,.1f}m to {r['tail_stressed']:,.1f}m (sampling error {r['tail_se']:,.1f}m)"
+               + ("" if r["current"] else "; data changed since this run") + " [compare_scenarios]" for r in rows]
+        return out + (["- These are outputs of a simulation on synthetic data under stated assumptions, not forecasts."] if out else ["- No scenario has been run yet. Open the Scenario Studio and run one."]), "compare_scenarios", rows
+    if topic == "cross_market":
+        x = _cross_market_facts(state)
+        b, p = x["book"], x["public"]
+        out = [f"- Our digital-asset book (synthetic) carries {b['carrying']:,.1f}m; {b['ead']:,.1f}m counts as exposure and {b['excluded']:,.1f}m is excluded because it is already counted. [get_cross_market]"]
+        out += [f"- {i['name']}: {i['treatment'].lower()}. {i['why']} [get_cross_market]" for i in b["positions"][:4]]
+        for t in p["tokens"][:4]:
+            if t["supply"] is not None:
+                out.append(f"- Public token {t['symbol']} (real, not held by the bank): {t['supply']:,.0f} tokens on Ethereum at block {p['block']} [get_cross_market]")
+        return out, "get_cross_market", x
+    from ..services.ledger_view import query
+    q = query(state)
+    t = q["totals"]
+    out = [f"- {t['records']} records with a source amount of {t['source_usd']:,.1f}m reconcile to {t['ead']:,.1f}m of exposure. [get_reconciliation]"]
+    out += [f"- {a['label']}: {a['amount']:,.1f}m [get_reconciliation]" for a in sorted(t["adjustments"], key=lambda a: -abs(a["amount"]))[:4]]
+    out += [f"- {r['raw_name'] or r['reference']} ({r['reference']}, {r['ead']:,.1f}m): {'; '.join(b['label'] for b in r['breaks'])} [get_reconciliation]" for r in q["rows"] if r["status"] in ("break", "unresolved")][:5]
+    return out, "get_reconciliation", dict(totals=t, rows=q["rows"])
+
+
 def _deterministic_portfolio(state, question: str) -> dict:
+    ql = question.lower()
+    topic = "cross_market" if re.search(r"\b(token|on-?chain|stablecoin|digital|blockchain|ethereum|wallet)", ql) else _intent(question)
+    if topic in ("cross_market", "scenario", "records"):
+        lines, tool, data = _portfolio_topic(state, topic)
+        answer = f"**Portfolio** · deterministic answer ({topic.replace('_', ' ')})\n\n" + "\n".join(lines)
+        sources: list = []
+        _flatten_numbers(data, sources)
+        return dict(answer=answer, mode="deterministic", intent=topic, citations=[dict(id=tool, label=tool.replace("_", " "), display="", kind="calculated")], verification=verify_answer_numbers(answer, sources), trace=[])
     s = state.summary
     lines = [f"- Total exposure {s['total_ead']:,.1f}m across {s['obligors']} obligor groups: direct {s['direct_ead']:,.1f}m, look-through {s['lt_ead']:,.1f}m [get_portfolio_summary]",
              f"- {s['overlap_obligors']} obligors are exposed both directly and through financed funds [get_portfolio_summary]",
@@ -215,8 +324,10 @@ def _deterministic_portfolio(state, question: str) -> dict:
         c = state.group_card(q["group_id"])
         lines.append(f"- Priority {q['rank']}: {c['name']} (PD {c['pd_12m'] * 100:.1f}%, exposure {c['total_ead']:,.1f}m) [get_portfolio_summary]" if c["pd_12m"] is not None else f"- Priority {q['rank']}: {c['name']} [get_portfolio_summary]")
     answer = "**Portfolio** · deterministic answer\n\n" + "\n".join(lines)
+    sources: list = []
+    _flatten_numbers(dict(summary=s, groups=state.cgroups, cards=[state.group_card(q["group_id"]) for q in state.queue[:5]]), sources)
     return dict(answer=answer, mode="deterministic", intent="portfolio", citations=[dict(id="get_portfolio_summary", label="Portfolio summary", display="", kind="calculated")],
-                verification=dict(numbers=0, unsupported=[], verified=True, note="composed directly from computed summary"), trace=[])
+                verification=verify_answer_numbers(answer, sources), trace=[])
 
 
 GROUNDED_SCHEMA = {
@@ -232,7 +343,8 @@ GROUNDED_SCHEMA = {
 INTENT_CATEGORIES = {
     "exposure": {"exposure", "concentration"}, "network": {"network", "concentration"}, "contagion": {"network", "exposure"},
     "hidden": {"hidden_leverage", "financials", "earnings_quality"}, "covenant": {"covenant", "liquidity", "credit"},
-    "compare": {"credit", "financials", "earnings_quality", "model"}, "missing": set(), "why": {"model", "credit", "hidden_leverage", "covenant"},
+    "compare": {"credit", "financials", "earnings_quality", "model"}, "missing": set(), "why": {"model", "credit", "hidden_leverage", "covenant", "reliability"},
+    "scenario": {"stress", "model"}, "records": {"exposure", "reconciliation"}, "ask": set(),
 }
 GROUNDED_SYSTEM = """You answer an analyst's question about one company using ONLY the evidence items provided (E1, E2, ...).
 Write 2-6 short claims. Each claim has a type (observed, calculated, model, inference, hypothesis, missing) and cites the evidence ids it uses.
@@ -244,7 +356,7 @@ def _grounded(state, gid: int, question: str, provider) -> dict:
     """Retrieval-first answering for local models: the platform selects evidence deterministically, the model only
     writes cited claims, and every claim is verified. No tool calling is needed, which small models do unreliably."""
     from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
-    from .verify import verify_claim
+    from .verify import BLOCKING, pack_corpus, verify_claim
     pack = build_evidence(state, gid)
     intent = _intent(question)
     cats = INTENT_CATEGORIES.get(intent, set())
@@ -258,15 +370,16 @@ def _grounded(state, gid: int, question: str, provider) -> dict:
                                        f"Company: {pack['context']['name']}. Question: {q}\n" + wrap(json.dumps(dict(evidence=clean, known_gaps=pack["missing"][:5]))),
                                        GROUNDED_SCHEMA)
     ev = {e["id"]: e for e in pack["items"]}
+    corpus = pack_corpus(pack)
     lines, used, statuses = [], [], []
     for c in (out.get("claims") or [])[:8]:
         claim = dict(text=str(c.get("text", ""))[:600], type=c.get("type"), evidence=[str(x) for x in (c.get("evidence") or [])][:8])
-        r = verify_claim(claim, ev)
+        r = verify_claim(claim, ev, corpus, {state.as_of, state.book.knowledge_date})
         statuses.append(r["status"])
         used += [x for x in claim["evidence"] if x in ev]
         mark = "" if r["status"] == "verified" else f" ⚠ {r['status']}"
         lines.append(f"- *{claim['type']}* {claim['text']} [{', '.join(claim['evidence'])}]{mark}")
-    blocking = any(s in ("unsupported", "miscited", "uncited", "invalid_citation") for s in statuses)
+    blocking = any(s in BLOCKING for s in statuses)
     answer = f"**{pack['context']['name']}** · local model answer ({intent})\n\n" + ("\n".join(lines) or "- The model returned no claims.")
     res = dict(answer=answer, mode=f"llm:{meta.get('provider')}:{meta.get('model')}", intent=intent,
                citations=[dict(id=i, label=ev[i]["label"], display=ev[i]["display"], kind=ev[i]["kind"]) for i in dict.fromkeys(used)],

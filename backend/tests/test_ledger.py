@@ -222,3 +222,11 @@ def test_equity_cushion_counts_impaired_loans_at_fair_value():
     from undercurrent.analytics.ledger import fund_positions
     f = fund_positions(tiny_book(), P).loc[FUND]
     assert f["equity_cushion"] == pytest.approx(40 + 4 - 25)
+
+
+def test_protection_alert_states_the_amount_in_doubt(lines):
+    from undercurrent.analytics.signals import protection_at_stake
+    x = dict(ead=100.0, secured=40.0, guarantors=[dict(cap=30.0, coverage_pct=0.5, reason="expired on 2025-01-01"), dict(cap=90.0, coverage_pct=0.8, reason=None)])
+    assert protection_at_stake(x, dict(type="collateral_contested")) == 40.0  # credit that is still counted
+    assert protection_at_stake(x, dict(type="valuation_stale")) == 100.0
+    assert protection_at_stake(x, dict(type="guarantee_expired")) == 30.0  # the cap binds, and the valid guarantee is ignored

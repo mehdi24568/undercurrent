@@ -69,6 +69,34 @@ class Pack:
         return dict(items=[asdict(e) for e in self.items], missing=self.missing)
 
 
+def find_conflicts(items: list[dict], ids: dict[str, str], signals: list[dict]) -> list[dict]:
+    """Places where the evidence disagrees with itself. The memo has to mention each one; the platform does not pick a winner."""
+    by = {e["id"]: e for e in items}
+
+    def v(k: str):
+        x = by[ids[k]]["value"] if k in ids else None
+        return x if isinstance(x, (int, float)) else None
+
+    def d(k: str) -> str:
+        return by[ids[k]]["display"]
+    out = []
+
+    def add(key: str, text: str, *keys: str) -> None:
+        out.append(dict(key=key, text=text, evidence=[ids[k] for k in keys]))
+    if v("debt") and v("sched") and abs(v("debt") - v("sched")) > 0.02 * v("debt"):
+        add("debt_totals", f"Total debt is {d('debt')} in the borrower's accounts but {d('sched')} in its debt schedule.", "debt", "sched")
+    if v("unreported_total"):
+        add("unreported_debt", f"Fund reports show {d('unreported_total')} of claims that the borrower's debt schedule leaves out.", "unreported_total")
+    if v("headroom") is not None and v("headroom_rep") is not None and v("headroom_rep") < 0 <= v("headroom"):
+        add("covenant_basis", f"The covenant test passes with add-backs (headroom {d('headroom')}) and fails without them ({d('headroom_rep')}).", "headroom", "headroom_rep")
+    if v("mark_disp") and v("mark_disp") >= 5:
+        add("marks", f"Lenders value the same debt {d('mark_disp')} points apart.", "mark_disp")
+    crit = [s for s in signals if s["severity"] == "critical" and s["code"] not in ("PD_ELEVATED", "LARGE_EXPOSURE")]
+    if v("pd") is not None and v("pd") < 0.05 and crit:
+        add("model_vs_signals", f"The model's PD is low ({d('pd')}) although {len(crit)} critical alert{'s are' if len(crit) > 1 else ' is'} active. The model does not see every alert.", "pd")
+    return out
+
+
 def build_evidence(state, gid: int) -> dict:
     prof = state.group_profile(gid)
     card = prof["card"]
@@ -119,9 +147,9 @@ def build_evidence(state, gid: int) -> dict:
     ex = prof["exposure"]
     if ex:
         ids["direct_ead"] = p.add("calculated", "exposure", "Our direct exposure (EAD)", ex["direct_ead"], "USD m", asof,
-                                  calc("Σ drawn + 50% × undrawn revolver commitments", [f"facility {f['ref']}" for f in prof["facilities"]]))
+                                  calc("Σ over direct claims: loans, bonds, letters of credit, derivatives (see the exposure ledger)", [f"facility {f['ref']}" for f in prof["facilities"]]))
         ids["lt_ead"] = p.add("calculated", "exposure", "Our look-through exposure via financed funds", ex["lt_ead"], "USD m", asof,
-                              calc("Σ back-leverage EAD × borrower par / fund pool par", [f["fund"] for f in ex["funds"]]))
+                              calc("Σ of our claim on each fund × this borrower's share of the pool", [f["fund"] for f in ex["funds"]]))
         ids["total_ead"] = p.add("calculated", "exposure", "Our total exposure (direct + look-through)", ex["total_ead"], "USD m", asof,
                                  calc("direct + look-through", [ids["direct_ead"], ids["lt_ead"]]))
         if ex["multiple_of_direct"]:
@@ -130,6 +158,15 @@ def build_evidence(state, gid: int) -> dict:
         for f in ex["funds"]:
             p.add("calculated", "exposure", f"Look-through via {f['fund']} ({f['instrument']})", f["lt_ead"], "USD m", asof,
                   calc("back-leverage EAD × par / pool", [f"par {f['par']:.1f}m"]))
+        protection = [("secured", "Exposure covered by valued collateral", "collateral after haircut, used once per pool"), ("guaranteed", "Exposure covered by eligible guarantees", "coverage limited by cap and remaining exposure"),
+                      ("unvalued", "Secured exposure without a current collateral value", "legally secured, but no valuation in the last 12 months"), ("net", "Exposure after collateral and guarantees", "EAD − collateral − guarantees")]
+        for k, lab, how in protection:
+            if ex.get(k) or k == "net":
+                ids[k] = p.add("calculated", "exposure", lab, float(ex[k]), "USD m", asof, calc(how, [ids["total_ead"]]))
+        breaks = [(x, b) for x in state.ledger if x["group_id"] == gid and x["counted"] for b in x["breaks"] if b["type"] != "non_accrual"]
+        for x, b in breaks[:5]:
+            eid = p.add("observed", "reconciliation", f"Reconciliation point on {x['reference']}: {b['label']}", b.get("note") or b["label"], "text", asof, doc(x["source_document_id"], x["line_id"]))
+            ids.setdefault("break_first", eid)
     cg = prof["connected_group"]
     if cg and len(cg["members"]) > 1:
         ids["cg_total"] = p.add("calculated", "concentration", "Connected group exposure", cg["total_ead"], "USD m", asof,
@@ -208,6 +245,14 @@ def build_evidence(state, gid: int) -> dict:
         if m.get("anomaly_score") is not None:
             ids["anom"] = p.add("model", "earnings_quality", "Reporting-anomaly percentile", m["anomaly_score"], "%", asof, dict(type="model", version="iforest-1",
                                 values=m.get("anomaly_drivers")))
+    # how often each active alert was right on past synthetic quarters that the model had not seen
+    bt = (state.evaluation.get("alert_backtest") or {}).get("by_code") or {}
+    for s in prof["signals"]:
+        r = bt.get(s["code"])
+        if r and r.get("precision") is not None and s["severity"] in ("critical", "high") and not str(r.get("verdict", "")).startswith(("too few", "not judged")):
+            eid = p.add("calculated", "reliability", f"Past precision of the alert {s['code'].replace('_', ' ').lower()} (default within four quarters)", float(r["precision"]), "%", asof,
+                        dict(type="backtest", record=s["code"], note=f"{r['alerts']} alerts, synthetic test quarters"))
+            ids.setdefault("reliability_first", eid)
     # ---------------------------------------------------------- reconciliation
     rec = prof["reconciliation"]
     if prof["debt_schedule"]["lines"]:
@@ -269,7 +314,8 @@ def build_evidence(state, gid: int) -> dict:
         p.missing.append(dict(item="Borrower debt schedule", why="No instrument-level schedule on file; hidden-leverage reconciliation not possible.", category="hidden_leverage"))
     out = p.to_dict()
     out["ids"] = {k: v for k, v in ids.items() if v}
-    out["context"] = dict(group_id=gid, name=card["name"], as_of=asof, sector=prof["sector_name"], country=prof["country_name"],
+    out["conflicts"] = find_conflicts(out["items"], out["ids"], prof["signals"])
+    out["context"] = dict(group_id=gid, name=card["name"], as_of=asof, knowledge_date=state.book.knowledge_date, sector=prof["sector_name"], country=prof["country_name"],
                           sponsor=card["sponsor"], signals=[dict(code=s["code"], severity=s["severity"], title=s["title"], since=s.get("since")) for s in prof["signals"]],
                           contagion=dict(affected=[dict(name=a["name"], stress=a["stress"], ead=a["total_ead"]) for a in dr["affected"][:6]]))
     return out

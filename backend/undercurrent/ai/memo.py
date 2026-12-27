@@ -78,7 +78,7 @@ Write a memo as JSON matching the schema. Rules:
 4. For each material anomaly, give at least two competing explanations as hypotheses, including a benign one, and say what evidence would distinguish them.
 5. Be precise and neutral. Do not accuse anyone of fraud; describe inconsistencies and what to verify.
 6. The recommendation chooses one action from the enum and lists concrete verification steps. It is a proposal for human approval.
-7. Use these section keys in order where relevant: summary, exposure, performance, covenants, reconciliation, market, network, model, explanations, next_steps.
+7. Use these section keys in order where relevant: summary, exposure, performance, covenants, reconciliation, market, network, model, contradictions, explanations, next_steps. If known_conflicts is not empty, state every one of them in the contradictions section and do not pick a winner.
 8. Keep it tight: 2-5 claims per section, plain sentences, no markdown."""
 
 
@@ -110,6 +110,10 @@ def compose_deterministic(pack: dict) -> dict:
 
     def has(*keys: str) -> bool:
         return all(k in ids for k in keys)
+
+    def moved(now: str, before: str) -> str:
+        a, b = items[ids[now]]["value"], items[ids[before]]["value"]
+        return "against" if a is None or b is None or d(now) == d(before) else "up from" if a > b else "down from"
 
     def c(text: str, typ: str, *keys: str) -> dict:
         return dict(text=text, type=typ, evidence=[ids.get(k, k) for k in keys if (k in ids or k.startswith("E"))])
@@ -146,6 +150,12 @@ def compose_deterministic(pack: dict) -> dict:
         s.append(c(txt, "calculated", "cg_total", "cg_pct", *(["cg_direct_pct"] if has("cg_direct_pct") else [])))
     elif has("cg_pct"):
         s.append(c(f"Exposure is {d('cg_pct')} of Tier 1 capital.", "calculated", "cg_pct"))
+    if has("net", "total_ead"):
+        parts = [f"{d(k)} is covered by {lab}" for k, lab in (("secured", "valued collateral"), ("guaranteed", "eligible guarantees")) if has(k)]
+        s.append(c((f"Of our exposure, {' and '.join(parts)}; " if parts else "No collateral or guarantee gives credit; ") + f"{d('net')} remains after protection.", "calculated",
+                   *[k for k in ("secured", "guaranteed", "net") if k in ids]))
+    if has("unvalued"):
+        s.append(c(f"{d('unvalued')} is legally secured but has no current collateral value, so its cover is unknown.", "calculated", "unvalued"))
     if s:
         sections.append(dict(key="exposure", heading="Exposure & concentration", claims=s))
     # performance
@@ -154,7 +164,7 @@ def compose_deterministic(pack: dict) -> dict:
         s.append(c(f"LTM revenue is {d('rev')}; reported EBITDA {d('ebitda')} and adjusted (covenant) EBITDA {d('adj')}.", "observed", "rev", "ebitda", "adj"))
     if has("addback"):
         txt = f"Add-backs make up {d('addback')} of adjusted EBITDA"
-        txt += f", up from {d('addback_prev')} a year ago." if has("addback_prev") else "."
+        txt += f", {moved('addback', 'addback_prev')} {d('addback_prev')} a year ago." if has("addback_prev") else "."
         s.append(c(txt, "calculated", "addback", *(["addback_prev"] if has("addback_prev") else [])))
     if has("lev"):
         txt = f"Net leverage is {d('lev')} on adjusted EBITDA"
@@ -163,11 +173,11 @@ def compose_deterministic(pack: dict) -> dict:
     if has("icr"):
         s.append(c(f"Interest cover is {d('icr')}.", "calculated", "icr"))
     if has("dso"):
-        txt = f"Days sales outstanding reached {d('dso')}"
-        txt += f", from {d('dso_prev')} a year earlier." if has("dso_prev") else "."
+        txt = f"Days sales outstanding are {d('dso')}"
+        txt += f", {moved('dso', 'dso_prev')} {d('dso_prev')} a year ago." if has("dso_prev") else "."
         s.append(c(txt, "calculated", "dso", *(["dso_prev"] if has("dso_prev") else [])))
     if has("ocf"):
-        s.append(c(f"Only {d('ocf')} of LTM EBITDA converted into operating cash flow.", "calculated", "ocf"))
+        s.append(c(f"Operating cash flow was {d('ocf')} of LTM EBITDA.", "calculated", "ocf"))
     if s:
         sections.append(dict(key="performance", heading="Financial performance", claims=s))
     # covenants & liquidity
@@ -227,11 +237,14 @@ def compose_deterministic(pack: dict) -> dict:
     if has("pd_24"):
         s.append(c(f"The 24-month cumulative PD is {d('pd_24')}.", "model", "pd_24"))
     if has("stress_pd"):
-        s.append(c(f"Under the severe global downturn scenario the 12-month PD rises to {d('stress_pd')}.", "model", "stress_pd"))
+        s.append(c(f"Under the severe global downturn scenario the 12-month PD is {d('stress_pd')}.", "model", "stress_pd"))
     if has("anom"):
-        s.append(c(f"The reporting-pattern anomaly score is at the {d('anom')} percentile of all borrower-quarters.", "model", "anom"))
+        s.append(c(f"The reporting-pattern anomaly score is at {d('anom')} of the scale of all borrower-quarters.", "model", "anom"))
     if s:
         sections.append(dict(key="model", heading="Model view & stress", claims=s))
+    # where the evidence disagrees with itself
+    if pack.get("conflicts"):
+        sections.append(dict(key="contradictions", heading="Evidence that disagrees", claims=[dict(text=x["text"], type="calculated", evidence=x["evidence"]) for x in pack["conflicts"]]))
     # competing explanations
     s = []
     if unrep or filings:
@@ -288,7 +301,7 @@ def compose(state, gid: int, provider=None, mode: str = "auto") -> dict:
             if flagged:
                 warnings.append(f"Instruction-like text was removed from evidence {', '.join(flagged)} before it reached the model.")
             user = ("Draft the watchlist memo from the data below.\n"
-                    + wrap(json.dumps(dict(case_context=slim_ctx, evidence_pack=items, known_gaps=pack["missing"]), default=str)))
+                    + wrap(json.dumps(dict(case_context=slim_ctx, evidence_pack=items, known_gaps=pack["missing"], known_conflicts=pack.get("conflicts", [])), default=str)))
             memo, meta = provider.generate_json(SYSTEM_PROMPT + "\n\n" + UNTRUSTED_RULES, user, MEMO_SCHEMA)
             generator = f"llm:{meta.get('provider')}:{meta.get('model')}"
             if meta.get("fallback"):

@@ -30,7 +30,7 @@ def test_signal_review_is_recorded_and_counted(client, analyst, state, showcase_
     assert r.status_code == 200, r.text
     v = client.get("/api/value", headers=analyst).json()
     m = {x["key"]: x for x in v["metrics"]}
-    assert m["signals_reviewed"]["value"] >= 1 and m["signals_reviewed"]["kind"] == "measured"
+    assert m["signals_reviewed"]["value"] >= 1 and m["signals_reviewed"]["kind"] == "observed"
 
 
 def test_viewer_cannot_triage(client, viewer, showcase_gid):
@@ -38,7 +38,7 @@ def test_viewer_cannot_triage(client, viewer, showcase_gid):
     assert r.status_code == 403
 
 
-def test_investigation_lifecycle_and_report(client, analyst, state, showcase_gid):
+def test_investigation_lifecycle_and_report(client, analyst, officer, state, showcase_gid):
     gid = _other_group(state, showcase_gid)
     r = client.post("/api/investigations", headers=analyst, json=dict(subject_type="group", subject_id=str(gid), purpose="due_diligence"))
     assert r.status_code == 200, r.text
@@ -56,15 +56,39 @@ def test_investigation_lifecycle_and_report(client, analyst, state, showcase_gid
     t = client.post(f"/api/investigations/{iid}/tasks", headers=analyst, json=dict(title="Request receivables ageing", due="2026-12-15")).json()
     tid = t["tasks"][-1]["id"]
     assert client.post(f"/api/investigations/{iid}/tasks/{tid}/toggle", headers=analyst).json()["tasks"][-1]["status"] == "done"
-    # closing needs a conclusion, and open questions must be resolved or acknowledged
-    assert client.patch(f"/api/investigations/{iid}", headers=analyst, json=dict(status="closed")).status_code == 409
-    c = client.patch(f"/api/investigations/{iid}", headers=analyst, json=dict(status="closed", conclusion="Leverage drift confirmed; keep on watch. Questions unresolved pending package."))
-    assert c.status_code == 200, c.text
+    # an investigation cannot be closed by its author: it needs an assessment and a second person
+    assert client.post(f"/api/investigations/{iid}/submit", headers=analyst).status_code == 409
+    e = client.patch(f"/api/investigations/{iid}", headers=analyst,
+                     json=dict(conclusion="Leverage drift confirmed; keep on watch. Questions unresolved pending package.", risk_rating="elevated", risk_rationale="Leverage is rising and headroom is thin.",
+                               recommendations="Obtain the receivables ageing before the next review."))
+    assert e.status_code == 200 and e.json()["to_do"] == []
+    assert client.post(f"/api/investigations/{iid}/submit", headers=analyst).json()["review_status"] == "submitted"
+    late = client.post(f"/api/investigations/{iid}/findings", headers=analyst, json=dict(kind="note", title="Added during review"))
+    assert late.status_code == 422 and "reviewer" in late.json()["detail"]
+    assert client.post(f"/api/investigations/{iid}/review", headers=analyst, json=dict(decision="approve")).status_code == 403
+    r = client.post(f"/api/investigations/{iid}/review", headers=officer, json=dict(decision="return", comment="Add the covenant headroom."))
+    assert r.json()["status"] == "open" and r.json()["review_status"] == "returned"
+    client.post(f"/api/investigations/{iid}/submit", headers=analyst)
+    done = client.post(f"/api/investigations/{iid}/review", headers=officer, json=dict(decision="approve", comment="Agreed.")).json()
+    assert done["status"] == "closed" and done["review_status"] == "approved" and done["reviewer"] == "officer"
+    hashes = [a["details"].get("content_sha256") for a in done["audit"] if a["action"] in ("investigation.submit", "investigation.approve")]
+    assert hashes[-1] == hashes[-2], "what was approved is what was submitted"
     rep = client.get(f"/api/investigations/{iid}/report?fmt=md", headers=analyst)
     assert rep.status_code == 200
     assert "SYNTHETIC DEMONSTRATION DATA" in rep.text and "## Findings" in rep.text and "## Audit trail" in rep.text
+    assert "approved by officer" in rep.text and "**Elevated** (analyst judgement)" in rep.text
     html = client.get(f"/api/investigations/{iid}/report?fmt=html", headers=analyst).text
-    assert "<h1>" in html and "<script" not in html
+    assert "<h1>" in html and "<script" not in html and '<p class="notice">SYNTHETIC' in html
+
+
+def test_author_of_an_investigation_cannot_approve_it(client, officer, state, showcase_gid):
+    gid = [q["group_id"] for q in state.queue if q["group_id"] != showcase_gid][7]
+    iid = client.post("/api/investigations", headers=officer, json=dict(subject_type="group", subject_id=str(gid))).json()["id"]
+    client.post(f"/api/investigations/{iid}/findings", headers=officer, json=dict(kind="finding", title="Checked the ledger", claim_type="inference"))
+    client.patch(f"/api/investigations/{iid}", headers=officer, json=dict(conclusion="Nothing further to do; questions unresolved.", risk_rating="low", risk_rationale="No material change was found."))
+    assert client.post(f"/api/investigations/{iid}/submit", headers=officer).status_code == 200
+    r = client.post(f"/api/investigations/{iid}/review", headers=officer, json=dict(decision="approve"))
+    assert r.status_code == 409 and "Four-eyes" in r.json()["detail"]
 
 
 def test_investigation_escalates_to_decision_case(client, analyst, state, showcase_gid):
@@ -146,10 +170,16 @@ def test_csv_import_reports_every_rejected_row(client, analyst, state):
 def test_value_report_separates_kinds_and_protects_assumptions(client, analyst, admin):
     v = client.get("/api/value", headers=analyst).json()
     kinds = {m["kind"] for m in v["metrics"]}
-    assert kinds <= {"measured", "calculated", "estimate", "not_measured"}
+    assert kinds <= set(v["kinds"]) and {"observed", "calculated", "hypothetical", "not_measured"} <= kinds
     m = {x["key"]: x for x in v["metrics"]}
     assert m["losses_avoided"]["kind"] == "not_measured" and m["losses_avoided"]["value"] is None
-    assert m["manual_hours_avoided"]["formula"] and m["manual_hours_avoided"]["inputs"]
+    assert m["manual_hours_avoided"]["kind"] == "hypothetical" and m["manual_hours_avoided"]["formula"] and m["manual_hours_avoided"]["inputs"]
+    assert 0 < m["exposure_reconciled"]["value"] < 1 and m["double_count_avoided"]["value"] > 0
+    c = {x["key"]: x for x in v["comparisons"]}
+    assert {"names_exact_name", "names_normalised_name", "queue_pd_only", "direct_view"} <= set(c)
+    for x in v["comparisons"]:
+        assert x["baseline"]["value"] is not None and x["platform"]["value"] is not None and x["sample"], x["key"]
+    assert all(w["problem"] and w["decision"] and w["evidence"] for w in v["workflows"])
     assert client.put("/api/value/assumptions/analyst_hourly_cost", headers=analyst, json=dict(value=120)).status_code == 403
     r = client.put("/api/value/assumptions/analyst_hourly_cost", headers=admin, json=dict(value=120))
     assert r.status_code == 200 and r.json()["source"] == "organisation baseline"

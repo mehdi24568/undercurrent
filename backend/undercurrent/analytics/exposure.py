@@ -87,6 +87,20 @@ def current_exposures(book: Book, period: str | None = None, lines: list[dict] |
     return df
 
 
+class ExposureCache:
+    """Ledger and exposures for any quarter, computed once."""
+
+    def __init__(self, book: Book):
+        self.book = book
+        self._at: dict[str, tuple[list[dict], pd.DataFrame]] = {}
+
+    def at(self, period: str) -> tuple[list[dict], pd.DataFrame]:
+        if period not in self._at:
+            lines = exposure_ledger(self.book, period)
+            self._at[period] = (lines, current_exposures(self.book, period, lines=lines))
+        return self._at[period]
+
+
 def exposure_history(book: Book, periods: list[str]) -> dict[str, pd.DataFrame]:
     """The same calculation at each period end (one definition of exposure for every trend chart)."""
     return {p: current_exposures(book, p) for p in periods}

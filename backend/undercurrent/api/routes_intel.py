@@ -271,9 +271,16 @@ class InvestigationIn(BaseModel):
 
 
 class InvestigationPatch(BaseModel):
-    status: str | None = Field(default=None, pattern="^(open|in_review|closed)$")
     summary: str | None = Field(default=None, max_length=8000)
     conclusion: str | None = Field(default=None, max_length=8000)
+    risk_rating: str | None = Field(default=None, pattern="^(low|moderate|elevated|severe)$")
+    risk_rationale: str | None = Field(default=None, max_length=8000)
+    recommendations: str | None = Field(default=None, max_length=8000)
+
+
+class ReviewDecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approve|return)$")
+    comment: str = Field("", max_length=4000)
 
 
 class FindingIn(BaseModel):
@@ -282,6 +289,7 @@ class FindingIn(BaseModel):
     body: str = Field("", max_length=8000)
     claim_type: str = Field("inference", pattern="^(observed|calculated|model|inference|hypothesis)$")
     evidence: list[dict] = Field(default_factory=list, max_length=40)
+    origin: str = Field("analyst", pattern="^(analyst|assistant)$")
 
 
 class FindingPatch(BaseModel):
@@ -313,6 +321,7 @@ def list_investigations(user: CurrentUser = Depends(current_user), s: Session = 
         fs = s.execute(select(db.Finding).where(db.Finding.investigation_id == i.id)).scalars().all()
         out.append(dict(id=i.id, title=i.title, subject_type=i.subject_type, subject_id=i.subject_id, subject_label=i.subject_label,
                         purpose=i.purpose, status=i.status, owner=i.owner, created_at=i.created_at.isoformat(), updated_at=i.updated_at.isoformat(),
+                        review_status=i.review_status, risk_rating=i.risk_rating, submitted_by=i.submitted_by, reviewer=i.reviewer,
                         findings=sum(1 for f in fs if f.kind == "finding"), open_questions=sum(1 for f in fs if f.kind == "question" and f.status == "open")))
     return dict(investigations=out, purposes=inv_svc.PURPOSES)
 
@@ -337,14 +346,40 @@ def get_investigation(iid: int, user: CurrentUser = Depends(current_user), s: Se
 def patch_investigation(iid: int, body: InvestigationPatch, user: CurrentUser = Depends(require("investigate")), s: Session = Depends(session_dep)):
     i = _inv(s, iid)
     try:
-        if body.status:
-            inv_svc.set_status(s, i, user.username, body.status, body.conclusion, body.summary)
-        else:
-            if body.summary is not None:
-                i.summary = body.summary
-            if body.conclusion is not None:
-                i.conclusion = body.conclusion
-            record(s, user.username, "investigation.edit", "investigation", i.id, {})
+        inv_svc.edit(s, i, user.username, **body.model_dump())
+        s.commit()
+    except inv_svc.InvestigationError as e:
+        raise HTTPException(409, str(e)) from e
+    return inv_svc.payload(s, i)
+
+
+@router.post("/investigations/{iid}/submit")
+def submit_investigation(iid: int, user: CurrentUser = Depends(require("investigate")), s: Session = Depends(session_dep)):
+    i = _inv(s, iid)
+    try:
+        inv_svc.submit(s, i, user.username)
+        s.commit()
+    except inv_svc.InvestigationError as e:
+        raise HTTPException(409, str(e)) from e
+    return inv_svc.payload(s, i)
+
+
+@router.post("/investigations/{iid}/review")
+def review_investigation(iid: int, body: ReviewDecisionIn, user: CurrentUser = Depends(require("approve_case")), s: Session = Depends(session_dep)):
+    i = _inv(s, iid)
+    try:
+        inv_svc.decide(s, i, user.username, body.decision, body.comment)
+        s.commit()
+    except inv_svc.InvestigationError as e:
+        raise HTTPException(409, str(e)) from e
+    return inv_svc.payload(s, i)
+
+
+@router.post("/investigations/{iid}/reopen")
+def reopen_investigation(iid: int, user: CurrentUser = Depends(require("investigate")), s: Session = Depends(session_dep)):
+    i = _inv(s, iid)
+    try:
+        inv_svc.reopen(s, i, user.username)
         s.commit()
     except inv_svc.InvestigationError as e:
         raise HTTPException(409, str(e)) from e
@@ -355,7 +390,7 @@ def patch_investigation(iid: int, body: InvestigationPatch, user: CurrentUser = 
 def add_finding(iid: int, body: FindingIn, user: CurrentUser = Depends(require("investigate")), s: Session = Depends(session_dep)):
     i = _inv(s, iid)
     try:
-        inv_svc.add_finding(s, i, user.username, body.kind, body.title, body.body, body.claim_type, body.evidence)
+        inv_svc.add_finding(s, i, user.username, body.kind, body.title, body.body, body.claim_type, body.evidence, body.origin)
         s.commit()
     except inv_svc.InvestigationError as e:
         raise HTTPException(422, str(e)) from e

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import db
 from ..ai.memo import ACTIONS, compose
-from ..ai.verify import verify_memo
+from ..ai.verify import BLOCKING, verify_memo
 from .audit import record
 
 
@@ -51,6 +51,8 @@ def draft_memo(s: Session, state, case: db.Case, user: str, provider=None, mode:
                    content=dict(out["memo"], warnings=out["warnings"]), generator=out["generator"],
                    verification=out["verification"], created_by=user)
     case.evidence_snapshot = out["evidence"]["items"]
+    memo.content["conflicts"] = out["evidence"].get("conflicts", [])
+    memo.content["evidence_context"] = {k: out["evidence"]["context"].get(k) for k in ("name", "as_of", "knowledge_date", "sector", "country", "sponsor", "signals", "contagion")}
     case.status = "drafted"
     case.updated_at = _now()
     s.add(memo)
@@ -66,7 +68,9 @@ def save_memo(s: Session, case: db.Case, user: str, content: dict) -> db.Memo:
     prev = latest_memo(s, case.id)
     if prev is None:
         raise WorkflowError("No draft to edit")
-    pack = dict(items=case.evidence_snapshot or [])
+    # the verification basis (conflicts, names, dates) belongs to the evidence snapshot and cannot be edited away
+    content = dict(content, conflicts=prev.content.get("conflicts", []), evidence_context=prev.content.get("evidence_context", {}))
+    pack = dict(items=case.evidence_snapshot or [], conflicts=content["conflicts"], context=content["evidence_context"])
     ver = verify_memo(content, pack)
     memo = db.Memo(case_id=case.id, version=prev.version + 1, content=content, generator=f"edited:{user} (from v{prev.version}, {prev.generator})",
                    verification=ver, created_by=user)
@@ -159,10 +163,12 @@ def export(s: Session, case: db.Case, group_name: str, fmt: str = "md") -> tuple
         lines += [f"## {sec['heading']}", ""]
         for ci, cl in enumerate(sec.get("claims", [])):
             st = vres.get(f"s{si}.c{ci}", {}).get("status", "")
-            mark = {"verified": "✓", "warning": "!", "unsupported": "✗", "uncited": "✗", "invalid_citation": "✗"}.get(st, "·")
+            mark = "✓" if st == "verified" else "!" if st == "warning" else "✗" if st in BLOCKING else "·"
             cites = " ".join(f"[{e}]" for e in cl.get("evidence", []))
             lines.append(f"- *{TYPE_LABEL.get(cl.get('type'), cl.get('type'))}* {mark} {cl['text']} {cites}")
         lines.append("")
+    if memo.verification.get("conflicts_omitted"):
+        lines += ["## Disagreements in the evidence that the memo does not mention", ""] + [f"- {m}" for m in memo.verification["conflicts_omitted"]] + [""]
     if c.get("missing_information"):
         lines += ["## Missing information", ""] + [f"- {m}" for m in c["missing_information"]] + [""]
     lines += ["## Evidence appendix", "", "| ID | Kind | Item | Value | Period | Source |", "|---|---|---|---|---|---|"]
@@ -214,7 +220,7 @@ def _md_to_html(md: str, title: str) -> str:
             out.append(f"<h1>{line[2:]}</h1>")
         elif raw.startswith("## "):
             out.append(f"<h2>{line[3:]}</h2>")
-        elif raw.startswith("&gt; "):
+        elif raw.startswith("> "):
             out.append(f'<p class="notice">{line[5:]}</p>')
         elif raw.strip():
             out.append(f"<p>{line}</p>")
@@ -225,6 +231,6 @@ def _md_to_html(md: str, title: str) -> str:
     css = ("body{font:15px/1.55 Georgia,'Times New Roman',serif;color:#17191c;background:#f6f3ec;max-width:880px;margin:40px auto;padding:0 24px}"
            "h1{font-size:26px;font-weight:600;border-bottom:1px solid #1a1a1a;padding-bottom:8px}h2{font:600 12px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em;"
            "text-transform:uppercase;margin-top:32px;border-top:1px solid #cfc8b8;padding-top:12px}li{margin:6px 0}code{font-size:12px}"
-           ".notice{background:#1a1a1a;color:#f6f3ec;padding:8px 12px;font:12px ui-monospace,monospace}a.cite{color:#b3401e;font:11px ui-monospace,monospace;text-decoration:none}"
+           ".notice{background:#13243b;color:#f6f3ec;padding:8px 12px;font:12px ui-monospace,monospace}a.cite{color:#1f5f66;font:11px ui-monospace,monospace;text-decoration:none}"
            "table{border-collapse:collapse;width:100%;font:12px/1.4 ui-monospace,Menlo,monospace}th,td{border-bottom:1px solid #d8d1c2;padding:4px 6px;text-align:left;vertical-align:top}")
     return f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{html.escape(title)}</title><style>{css}</style></head><body>{''.join(out)}</body></html>"

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
-from .verify import verify_claim
+from .verify import BLOCKING, verify_claim
 
 SCHEMA = {
     "type": "object",
@@ -85,6 +85,6 @@ def assist(payload: dict, pack: dict | None, provider=None) -> dict:
         r = verify_claim(dict(text=str(c.get("text", ""))[:1000], type=c.get("type"), evidence=[str(x) for x in c.get("evidence", [])][:10]), ev)
         checked.append(dict(text=str(c.get("text", ""))[:1000], type=c.get("type"), evidence=c.get("evidence", []), verification=r["status"],
                             unsupported=r["unsupported"]))
-    blocking = any(c["verification"] in ("unsupported", "invalid_citation") for c in checked)
+    blocking = any(c["verification"] in BLOCKING for c in checked)
     return dict(summary=checked, questions=[str(q)[:300] for q in out.get("questions", [])][:6], generated_by=generated_by,
                 warning=warning, blocking=blocking, note="Suggestion only: nothing is saved until you accept it.")

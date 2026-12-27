@@ -156,7 +156,7 @@ def test_local_model_answers_are_retrieval_first_and_verified(state, showcase_gi
 def test_copilot_tools_are_read_only():
     from undercurrent.ai.copilot import TOOLS
     names = {t["name"] for t in TOOLS}
-    assert names == {"get_evidence", "get_exposure", "get_network", "simulate_default", "get_portfolio_summary", "search_obligors"}
+    assert names == {"get_evidence", "get_exposure", "get_network", "simulate_default", "get_portfolio_summary", "search_obligors", "get_reconciliation", "compare_scenarios", "get_cross_market"}
     assert not any(w in n for n in names for w in ("update", "delete", "write", "approve", "submit", "set_"))
 
 

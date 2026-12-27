@@ -748,6 +748,7 @@ class Finding(Base):
     claim_type: Mapped[str] = mapped_column(String(16), default="observed")  # observed | calculated | model | inference | hypothesis
     status: Mapped[str] = mapped_column(String(16), default="open")  # open | supported | refuted | answered | closed
     evidence: Mapped[list] = mapped_column(JSON, default=list)
+    origin: Mapped[str | None] = mapped_column(String(24), nullable=True)  # signal | gap | analyst | assistant (drafted by the assistant, accepted by the analyst)
     created_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

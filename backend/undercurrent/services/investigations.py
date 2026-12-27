@@ -1,12 +1,18 @@
 """Investigations, signal triage and the watchlist: the shared workflow between a signal and a decision.
 
-signal → (triage) → investigation (findings, open questions, tasks, evidence) → decision case (memo,
-four-eyes approval) → watchlist / monitoring item. Every step is written to the audit log.
+signal → (triage) → investigation (findings, open questions, tasks, evidence, risk assessment) → review by a second
+person → closed, or a decision case (memo, four-eyes approval) → watchlist / monitoring item. Every step is written to
+the audit log.
+
+An investigation closes only when someone who did not work on it approves it. While it is with the reviewer its content
+is locked, and the audit log stores a fingerprint of the content at submission and at approval.
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 import re
 from datetime import UTC, datetime
 
@@ -21,6 +27,10 @@ SUBJECT_TYPES = {"group", "fund", "portfolio", "relationship"}
 PURPOSES = {"monitoring": "Portfolio monitoring", "due_diligence": "Due diligence", "counterparty": "Counterparty assessment",
             "portfolio_review": "Portfolio review"}
 CLAIM_TYPES = {"observed", "calculated", "model", "inference", "hypothesis"}
+RATINGS = {"low": "Low", "moderate": "Moderate", "elevated": "Elevated", "severe": "Severe"}
+ORIGINS = {"signal", "gap", "analyst", "assistant"}
+# work that makes someone an author, and therefore unable to approve
+AUTHOR_ACTIONS = ("investigation.open", "investigation.edit", "investigation.assess", "investigation.submit", "finding.add", "question.add", "note.add", "finding.update", "question.update", "note.update")
 FINDING_STATUS = {"finding": {"open", "supported", "refuted"}, "question": {"open", "answered", "closed"}, "note": {"open"}}
 
 
@@ -99,18 +109,18 @@ def open_investigation(s: Session, state, user: str, subject_type: str, subject_
             cat = describe(x["code"])
             basis = {"model": "model", "observed": "observed", "reconciliation": "calculated"}.get(cat["basis"], "calculated")
             s.add(db.Finding(investigation_id=inv.id, kind="finding", title=x["title"][:240], body=x["detail"], claim_type=basis,
-                             status="open", evidence=[dict(e, signal=x["code"]) for e in (x.get("evidence") or [])], created_by=user))
+                             status="open", evidence=[dict(e, signal=x["code"]) for e in (x.get("evidence") or [])], origin="signal", created_by=user))
             if cat["next"]:
                 s.add(db.Finding(investigation_id=inv.id, kind="question", title=cat["next"][:240],
                                  body=f"Suggested next step for {x['code']}. {cat['uncertainty']}", claim_type="inference", status="open",
-                                 evidence=[], created_by=user))
+                                 evidence=[], origin="signal", created_by=user))
             review_signal(s, user, gid, x["code"], x["period"], "investigating", None, "Opened in an investigation", investigation_id=inv.id)
         try:
             from ..ai.evidence import build_evidence
             pack = build_evidence(state, gid)
             for m in pack.get("missing", [])[:6]:
                 s.add(db.Finding(investigation_id=inv.id, kind="question", title=f"Obtain: {m['item']}"[:240], body=m["why"],
-                                 claim_type="inference", status="open", evidence=[], created_by=user))
+                                 claim_type="inference", status="open", evidence=[], origin="gap", created_by=user))
         except Exception as exc:  # noqa: BLE001 - an evidence-pack failure must not block opening the investigation
             import logging
             logging.getLogger("undercurrent.investigations").warning("Evidence pack unavailable for group %s: %s", gid, exc)
@@ -119,10 +129,18 @@ def open_investigation(s: Session, state, user: str, subject_type: str, subject_
     return inv
 
 
-def add_finding(s: Session, inv: db.Investigation, user: str, kind: str, title: str, body: str, claim_type: str,
-                evidence: list[dict]) -> db.Finding:
+def _editable(inv: db.Investigation) -> None:
     if inv.status == "closed":
         raise InvestigationError("The investigation is closed")
+    if inv.review_status == "submitted":
+        raise InvestigationError("The investigation is with the reviewer. It can be changed after it is returned.")
+
+
+def add_finding(s: Session, inv: db.Investigation, user: str, kind: str, title: str, body: str, claim_type: str,
+                evidence: list[dict], origin: str = "analyst") -> db.Finding:
+    _editable(inv)
+    if origin not in ORIGINS:
+        raise InvestigationError("Unknown origin")
     if kind not in FINDING_STATUS:
         raise InvestigationError("kind must be finding, question or note")
     if claim_type not in CLAIM_TYPES:
@@ -130,17 +148,16 @@ def add_finding(s: Session, inv: db.Investigation, user: str, kind: str, title: 
     if kind == "finding" and claim_type in ("observed", "calculated", "model") and not evidence:
         raise InvestigationError("Observed, calculated and model findings must cite at least one source record")
     f = db.Finding(investigation_id=inv.id, kind=kind, title=title.strip()[:240], body=(body or "")[:8000], claim_type=claim_type,
-                   status="open", evidence=_clean_evidence(evidence), created_by=user)
+                   status="open", evidence=_clean_evidence(evidence), origin=origin, created_by=user)
     s.add(f)
     inv.updated_at = _now()
     s.flush()
-    record(s, user, f"{kind}.add", "investigation", inv.id, dict(finding_id=f.id, title=f.title, claim_type=claim_type, evidence=len(f.evidence)))
+    record(s, user, f"{kind}.add", "investigation", inv.id, dict(finding_id=f.id, title=f.title, claim_type=claim_type, evidence=len(f.evidence), origin=origin))
     return f
 
 
 def update_finding(s: Session, inv: db.Investigation, f: db.Finding, user: str, status: str | None = None, body: str | None = None) -> db.Finding:
-    if inv.status == "closed":
-        raise InvestigationError("The investigation is closed")
+    _editable(inv)
     if status is not None:
         if status not in FINDING_STATUS[f.kind]:
             raise InvestigationError(f"Invalid status for a {f.kind}")
@@ -156,6 +173,8 @@ def update_finding(s: Session, inv: db.Investigation, f: db.Finding, user: str, 
 def add_task(s: Session, inv: db.Investigation, user: str, title: str, assignee: str | None, due: str | None) -> db.Task:
     if due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
         raise InvestigationError("due must be YYYY-MM-DD")
+    if inv.status == "closed":
+        raise InvestigationError("The investigation is closed")
     t = db.Task(investigation_id=inv.id, title=title.strip()[:240], assignee=assignee or user, due=due, created_by=user)
     s.add(t)
     s.flush()
@@ -170,27 +189,97 @@ def complete_task(s: Session, t: db.Task, user: str, done: bool = True) -> db.Ta
     return t
 
 
-def set_status(s: Session, inv: db.Investigation, user: str, status: str, conclusion: str | None = None, summary: str | None = None) -> None:
-    if status not in ("open", "in_review", "closed"):
-        raise InvestigationError("status must be open, in_review or closed")
-    if summary is not None:
-        inv.summary = summary[:8000]
-    if conclusion is not None:
-        inv.conclusion = conclusion[:8000]
-    if status == "closed":
-        if not (inv.conclusion or "").strip() or len(inv.conclusion.strip()) < 20:
-            raise InvestigationError("Write a conclusion (at least 20 characters) before closing")
-        open_q = s.execute(select(db.Finding).where(db.Finding.investigation_id == inv.id, db.Finding.kind == "question",
-                                                    db.Finding.status == "open")).scalars().all()
-        if open_q and "unresolved" not in inv.conclusion.lower():
-            raise InvestigationError(f"{len(open_q)} open question(s): answer or close them, or say in the conclusion why they remain unresolved")
-        inv.closed_at = _now()
-    else:
-        inv.closed_at = None
-    before = inv.status
-    inv.status = status
+def edit(s: Session, inv: db.Investigation, user: str, **fields) -> None:
+    """Change the written parts: summary, conclusion, risk assessment and recommendations."""
+    _editable(inv)
+    rating = fields.get("risk_rating")
+    if rating is not None and rating not in RATINGS:
+        raise InvestigationError(f"risk_rating must be one of {', '.join(RATINGS)}")
+    changed = []
+    for k in ("summary", "conclusion", "risk_rating", "risk_rationale", "recommendations"):
+        v = fields.get(k)
+        if v is not None and v != getattr(inv, k):
+            setattr(inv, k, v[:8000])
+            changed.append(k)
+    if not changed:
+        return
     inv.updated_at = _now()
-    record(s, user, "investigation.status", "investigation", inv.id, dict(before=before, after=status))
+    action = "investigation.assess" if any(k.startswith("risk") or k == "recommendations" for k in changed) else "investigation.edit"
+    record(s, user, action, "investigation", inv.id, dict(changed=changed, risk_rating=inv.risk_rating))
+
+
+def content_hash(s: Session, inv: db.Investigation) -> str:
+    """Fingerprint of what the reviewer reads: text, assessment, findings and evidence references."""
+    fs = s.execute(select(db.Finding).where(db.Finding.investigation_id == inv.id).order_by(db.Finding.id)).scalars()
+    raw = json.dumps([inv.title, inv.summary, inv.conclusion, inv.risk_rating, inv.risk_rationale, inv.recommendations,
+                      [[f.id, f.kind, f.title, f.body, f.claim_type, f.status, f.evidence, f.origin] for f in fs]], sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def open_points(s: Session, inv: db.Investigation) -> list[str]:
+    """What is still missing before the investigation can go to a reviewer."""
+    out = []
+    if len((inv.conclusion or "").strip()) < 20:
+        out.append("Write a conclusion of at least 20 characters")
+    if inv.risk_rating not in RATINGS:
+        out.append("Choose a risk rating")
+    if len((inv.risk_rationale or "").strip()) < 20:
+        out.append("Explain the risk rating in at least 20 characters")
+    fs = s.execute(select(db.Finding).where(db.Finding.investigation_id == inv.id)).scalars().all()
+    n = sum(1 for f in fs if f.kind == "question" and f.status == "open")
+    if n and "unresolved" not in (inv.conclusion or "").lower():
+        out.append(f"{n} open question(s): answer or close them, or say in the conclusion why they remain unresolved")
+    if not any(f.kind == "finding" for f in fs):
+        out.append("Record at least one finding")
+    return out
+
+
+def submit(s: Session, inv: db.Investigation, user: str) -> None:
+    _editable(inv)
+    todo = open_points(s, inv)
+    if todo:
+        raise InvestigationError(". ".join(todo))
+    inv.status, inv.review_status = "in_review", "submitted"
+    inv.submitted_by, inv.submitted_at = user, _now()
+    inv.reviewer = inv.reviewed_at = inv.review_comment = None
+    inv.updated_at = inv.submitted_at
+    record(s, user, "investigation.submit", "investigation", inv.id, dict(content_sha256=content_hash(s, inv), risk_rating=inv.risk_rating))
+
+
+def authors(s: Session, inv: db.Investigation) -> set[str]:
+    rows = s.execute(select(db.AuditLog.actor).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id), db.AuditLog.action.in_(AUTHOR_ACTIONS))).scalars()
+    return set(rows) | {inv.created_by} | ({inv.submitted_by} if inv.submitted_by else set())
+
+
+def decide(s: Session, inv: db.Investigation, user: str, decision: str, comment: str = "") -> None:
+    if inv.review_status != "submitted":
+        raise InvestigationError("Only a submitted investigation can be reviewed")
+    if user in authors(s, inv):
+        raise InvestigationError("Four-eyes rule: the reviewer must not have worked on this investigation")
+    if decision not in ("approve", "return"):
+        raise InvestigationError("decision must be approve or return")
+    comment = (comment or "").strip()[:4000]
+    if decision == "return" and len(comment) < 5:
+        raise InvestigationError("Say what needs to change when returning an investigation")
+    sha = content_hash(s, inv)
+    sent = s.execute(select(db.AuditLog.details).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id), db.AuditLog.action == "investigation.submit")
+                     .order_by(db.AuditLog.id.desc()).limit(1)).scalar_one_or_none()
+    if sent and sent.get("content_sha256") != sha:
+        raise InvestigationError("The content differs from what was submitted. Return it and have it submitted again.")
+    inv.reviewer, inv.reviewed_at, inv.review_comment = user, _now(), comment
+    inv.updated_at = inv.reviewed_at
+    if decision == "approve":
+        inv.review_status, inv.status, inv.closed_at = "approved", "closed", inv.reviewed_at
+    else:
+        inv.review_status, inv.status = "returned", "open"
+    record(s, user, f"investigation.{'approve' if decision == 'approve' else 'return'}", "investigation", inv.id, dict(content_sha256=sha, comment=comment, risk_rating=inv.risk_rating))
+
+
+def reopen(s: Session, inv: db.Investigation, user: str) -> None:
+    if inv.status != "closed":
+        raise InvestigationError("Only a closed investigation can be reopened")
+    inv.status, inv.review_status, inv.closed_at, inv.updated_at = "open", None, None, _now()
+    record(s, user, "investigation.reopen", "investigation", inv.id, {})
 
 
 def escalate_to_case(s: Session, state, inv: db.Investigation, user: str) -> db.Case:
@@ -224,13 +313,16 @@ def payload(s: Session, inv: db.Investigation) -> dict:
         id=inv.id, title=inv.title, subject_type=inv.subject_type, subject_id=inv.subject_id, subject_label=inv.subject_label,
         purpose=inv.purpose, purpose_label=PURPOSES.get(inv.purpose, inv.purpose), status=inv.status, priority=inv.priority, owner=inv.owner,
         origin=inv.origin, summary=inv.summary, conclusion=inv.conclusion, created_by=inv.created_by, created_at=inv.created_at.isoformat(),
-        updated_at=inv.updated_at.isoformat(), closed_at=inv.closed_at.isoformat() if inv.closed_at else None,
-        findings=[dict(id=f.id, kind=f.kind, title=f.title, body=f.body, claim_type=f.claim_type, status=f.status, evidence=f.evidence,
+        updated_at=inv.updated_at.isoformat(), closed_at=inv.closed_at.isoformat() if inv.closed_at else None, risk_rating=inv.risk_rating, risk_rating_label=RATINGS.get(inv.risk_rating or ""), risk_rationale=inv.risk_rationale or "",
+        recommendations=inv.recommendations or "", review_status=inv.review_status, submitted_by=inv.submitted_by, submitted_at=inv.submitted_at.isoformat() if inv.submitted_at else None,
+        reviewer=inv.reviewer, reviewed_at=inv.reviewed_at.isoformat() if inv.reviewed_at else None, review_comment=inv.review_comment, authors=sorted(authors(s, inv)),
+        to_do=open_points(s, inv) if inv.status != "closed" and inv.review_status != "submitted" else [], ratings=RATINGS,
+        findings=[dict(id=f.id, kind=f.kind, title=f.title, body=f.body, claim_type=f.claim_type, status=f.status, evidence=f.evidence, origin=f.origin,
                        created_by=f.created_by, created_at=f.created_at.isoformat()) for f in fs],
         tasks=[dict(id=t.id, title=t.title, assignee=t.assignee, due=t.due, status=t.status, created_by=t.created_by,
                     done_at=t.done_at.isoformat() if t.done_at else None) for t in ts],
         case=dict(id=case.id, status=case.status, decision=case.decision) if case else None,
-        audit=[dict(ts=a.ts.isoformat(), actor=a.actor, action=a.action, hash=a.hash[:12]) for a in audit],
+        audit=[dict(ts=a.ts.isoformat(), actor=a.actor, action=a.action, details=a.details, hash=a.hash[:12]) for a in audit],
     )
 
 
@@ -239,17 +331,20 @@ def render_report(p: dict, fmt: str = "md") -> tuple[str, str]:
     findings = [f for f in p["findings"] if f["kind"] == "finding"]
     questions = [f for f in p["findings"] if f["kind"] == "question"]
     notes = [f for f in p["findings"] if f["kind"] == "note"]
+    review = {"submitted": f"with the reviewer since {str(p['submitted_at'])[:10]}", "approved": f"approved by {p['reviewer']} on {str(p['reviewed_at'])[:10]}",
+              "returned": f"returned by {p['reviewer']} on {str(p['reviewed_at'])[:10]}"}.get(p["review_status"] or "", "not yet submitted")
     lines = [f"# {p['title']}", "",
              "> SYNTHETIC DEMONSTRATION DATA. All organisations and figures are fictional. Decision support only.", "",
              f"**Subject:** {p['subject_label']} ({p['subject_type']})  ", f"**Purpose:** {p['purpose_label']}  ",
              f"**Status:** {p['status']} · owner {p['owner']} · opened {p['created_at'][:10]}" + (f" · closed {p['closed_at'][:10]}" if p["closed_at"] else "") + "  ",
+             f"**Review:** {review}  ",
              f"**Evidence coverage:** {sum(1 for f in findings if f['evidence'])}/{len(findings)} findings cite source records", ""]
     if p["summary"]:
         lines += ["## Summary", "", p["summary"], ""]
     lines += ["## Findings", ""]
     for i, f in enumerate(findings, 1):
         refs = "; ".join(e.get("label") or f"{e.get('type')} {e.get('id')}" for e in f["evidence"]) or "no source records cited"
-        lines.append(f"- **F{i}. {f['title']}** · *{lab.get(f['claim_type'], f['claim_type'])}* · {f['status']}. {f['body']} — Sources: {refs}")
+        lines.append(f"- **F{i}. {f['title']}** · *{lab.get(f['claim_type'], f['claim_type'])}* · {f['status']}. {f['body']} Sources: {refs}." + (" Drafted by the assistant and accepted by the analyst." if f.get("origin") == "assistant" else ""))
     if not findings:
         lines.append("- None recorded.")
     lines += ["", "## Open questions", ""] + ([f"- [{q['status']}] {q['title']}" + (f" — {q['body']}" if q["body"] else "") for q in questions] or ["- None."])
@@ -259,7 +354,13 @@ def render_report(p: dict, fmt: str = "md") -> tuple[str, str]:
                                                 for t in p["tasks"]] or ["- None."])
     if p["case"]:
         lines += ["", "## Decision case", "", f"Case #{p['case']['id']} · {p['case']['status']}" + (f" · decision: {p['case']['decision']}" if p["case"]["decision"] else "")]
-    lines += ["", "## Conclusion", "", p["conclusion"] or "_Not concluded._", "", "## Audit trail", ""]
+    lines += ["", "## Risk assessment", "", f"**{p['risk_rating_label']}** (analyst judgement). {p['risk_rationale']}" if p["risk_rating"] else "Not assessed."]
+    if p["recommendations"]:
+        lines += ["", "## Recommendations", "", p["recommendations"]]
+    lines += ["", "## Conclusion", "", p["conclusion"] or "Not concluded."]
+    if p["review_comment"]:
+        lines += ["", "## Reviewer's comment", "", f"{p['reviewer']}: {p['review_comment']}"]
+    lines += ["", "## Audit trail", ""]
     lines += [f"- {a['ts'][:16].replace('T', ' ')} · {a['actor']} · {a['action']} · `{a['hash']}`" for a in p["audit"]]
     md = "\n".join(lines)
     if fmt == "md":
