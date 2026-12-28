@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Legend, LineChart } from "../components/charts";
+import { EXPOSURE_TONES, Legend, LineChart } from "../components/charts";
 import { ExposureTrace } from "../components/ExposureTrace";
 import { Empty, Loading, PanelHead } from "../components/ui";
 import { money, pct, pdPct, periodLabel } from "../lib/format";
@@ -36,13 +36,13 @@ function History() {
   const h = (q.data?.history || []) as any[];
   return (
     <>
-      <PanelHead label="06" title="How the book changed" tools={<span className="muted" style={{ fontSize: 12 }}>quarter-end positions</span>} />
+      <PanelHead label="09" title="How the book changed" tools={<span className="muted" style={{ fontSize: 12 }}>quarter-end positions</span>} />
       {!q.data ? <Loading /> : (
         <>
-          <Legend items={[{ label: "Direct", color: "var(--s1)" }, { label: "Look-through", color: "var(--s2)" }]} />
+          <Legend items={[{ label: "Direct", color: EXPOSURE_TONES[0] }, { label: "Look-through", color: EXPOSURE_TONES[1] }]} />
           <LineChart height={190} title="Exposure by quarter" yFormat={(v) => money(v, 0)} xFormat={periodLabel}
-            series={[{ key: "d", label: "Direct", color: "var(--s1)", points: h.map((r) => ({ x: r.period, y: r.direct_ead })) },
-              { key: "l", label: "Look-through", color: "var(--s2)", points: h.map((r) => ({ x: r.period, y: r.lt_ead })) }]} />
+            series={[{ key: "d", label: "Direct", color: EXPOSURE_TONES[0], points: h.map((r) => ({ x: r.period, y: r.direct_ead })) },
+              { key: "l", label: "Look-through", color: EXPOSURE_TONES[1], points: h.map((r) => ({ x: r.period, y: r.lt_ead })) }]} />
           <div className="tablewrap"><table className="t compact" style={{ marginTop: 10 }}>
             <thead><tr><th>Quarter</th><th className="r">Total</th><th className="r">Obligors</th><th className="r">New</th><th className="r">Exited</th><th className="r">EAD-weighted PD</th><th className="r">Top-10 share</th></tr></thead>
             <tbody>{h.slice(-6).map((r) => (
@@ -66,7 +66,7 @@ function Watchlist({ onTrace }: { onTrace: (g: number) => void }) {
   const items = (q.data?.items || []) as any[];
   return (
     <>
-      <PanelHead label="07" title="Watchlist" tools={<span className="muted" style={{ fontSize: 12 }}>{items.length} active</span>} />
+      <PanelHead label="10" title="Watchlist" tools={<span className="muted" style={{ fontSize: 12 }}>{items.length} active</span>} />
       {!q.data ? <Loading lines={2} /> : items.length === 0 ? <Empty title="Nothing under monitoring">Approved watchlist decisions and manual additions appear here with a review date.</Empty> : (
         <ul className="mini">{items.slice(0, show ? 50 : 8).map((w) => (
           <li key={w.id}>

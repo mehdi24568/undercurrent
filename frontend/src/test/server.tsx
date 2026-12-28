@@ -26,6 +26,7 @@ export function serve(role: string, handler: Handler = () => undefined): void {
     if (!r && url.pathname === "/api/auth/me") r = { body: user };
     if (!r && url.pathname === "/api/auth/login") r = { body: { token: "test", user } };
     if (!r && /^\/api\/ledger\/.+/.test(url.pathname)) r = { body: fixture("/api/ledger/line") };
+    if (!r && url.search && url.pathname + url.search in REPLIES) r = { body: fixture(url.pathname + url.search) };
     if (!r && url.pathname === "/api/views") r = { body: { views: [] } };
     if (!r && url.pathname === "/api/entities") r = { body: { results: [], kinds: {} } };
     if (!r && url.pathname in REPLIES) r = { body: fixture(url.pathname) };

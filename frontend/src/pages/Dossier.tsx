@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { DriverBars, LineChart, StackedColumns, type Series } from "../components/charts";
+import { DriverBars, EXPOSURE_TONES, LineChart, StackedColumns, type Series } from "../components/charts";
 import { DepthChart } from "../components/DepthChart";
 import { MeasureTable, TraceTables } from "../components/ExposureTrace";
 import { LedgerLine } from "../components/LedgerLine";
@@ -53,9 +53,7 @@ export function Dossier() {
         <div className="between">
           <h1 className="dossier-title">{c.name}</h1>
           <div className="head-actions">
-            <Link className="btn" to={`/analysis/${gid}`}>Financial analysis</Link>
-            <Link className="btn" to={`/entities?node=G${gid}`}>Relationships</Link>
-            <Link className="btn" to={`/portfolio?trace=${gid}`}>Exposure trace</Link>
+            <Link className="btn" to={`/entities?node=G${gid}`}>Registry entry</Link>
             <button className="btn" onClick={() => setTab("network")}>Simulate default</button>
             {can("investigate") && <Link className="btn" to={`/investigations?subject=${gid}`}>Investigate</Link>}
             {openC ? <button className="btn primary" onClick={() => nav(`/cases/${openC.id}`)}>Open case #{openC.id}</button>
@@ -155,7 +153,7 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
               <div className="callout mt8"><b>Registry claims not explained by scheduled facilities</b>
                 <ul style={{ margin: "6px 0 0", paddingLeft: 16 }}>{rec.unexplained.map((u: any) => <li key={u.claim_id}>{u.secured_party} on {u.debtor}: <i>{u.collateral}</i> <span className="mono tiny muted">{u.filing_no} · {u.filed_date}</span></li>)}</ul></div>
             )}
-            {!rec && <p className="panel-note"><Sev s="good" label="Reconciled" /> Every observed claim maps to a scheduled facility.</p>}
+            <p className="panel-note">{rec ? "Whether these are debts the borrower left out is not established." : <><Sev s="good" label="No gap" /> Every outside record matches a line of the schedule.</>} <Link to={`/analysis/${d.card.group_id}#reconciliation`}>All five checks</Link></p>
           </>
         )}
       </section>
@@ -212,7 +210,7 @@ function Financials({ gid }: { gid: number }) {
       </> : <section className="panel c12"><div className="callout info">No borrower reporting package: this obligor is visible only through financed funds' look-through reports. Metrics below are fund-reported.</div></section>}
       {markSeries.length > 0 && <section className="panel c6"><PanelHead title="Fund marks on our look-through positions" /><LineChart series={markSeries} yFormat={(v) => v.toFixed(0)} xFormat={periodLabel} /></section>}
       <section className="panel c6"><PanelHead title="Our exposure over time" />
-        <StackedColumns data={directPts.slice(-12).map((p: any) => ({ x: p.period, a: p.value || 0, b: (ltMap.get(p.period) as number) || 0 }))} aLabel="Direct" bLabel="Look-through" format={(v) => money(v, 0)} xFormat={periodLabel} />
+        <StackedColumns data={directPts.slice(-12).map((p: any) => ({ x: p.period, a: p.value || 0, b: (ltMap.get(p.period) as number) || 0 }))} aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={money} xFormat={periodLabel} />
       </section>
       {hasStmt && (
         <section className="panel c12">

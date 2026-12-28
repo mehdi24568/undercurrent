@@ -136,7 +136,7 @@ function SystemStatus({ admin }: { admin: boolean }) {
         </div>
       )}
       {reset.data && <p className="panel-note">{reset.data.mode === "workflow" ? "Demo workflow reset." : reset.data.note}</p>}
-      <div className="row" style={{ marginTop: 22, alignItems: "center" }}><Mark size={36} /><div><b className="serif" style={{ fontSize: 18 }}>Undercurrent</b><div className="muted" style={{ fontSize: 12 }}>{POSITIONING}</div></div></div>
+      <div className="row" style={{ marginTop: 22, alignItems: "center" }}><Mark size={36} /><div><b style={{ fontSize: 15 }}>Undercurrent</b><div className="muted" style={{ fontSize: 12 }}>{POSITIONING}</div></div></div>
     </>
   );
 }

@@ -56,7 +56,7 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
               <li key={s.code}>
                 <Sev s={s.severity} /><button className="linkbtn" aria-expanded={why === s.code} onClick={() => setWhy(why === s.code ? null : s.code)}>{s.title}</button>
                 {s.change === "new" ? <span className="pill new">new</span> : <span className="obs">since {periodLabel(s.first_seen)}</span>}
-                <span className="obs">{FAMILY_LABELS[s.family] || s.family} · {s.basis} · observed {s.observed_at}</span>
+                <span className="obs">{FAMILY_LABELS[s.family] || s.family} · {s.basis} · dated {s.observed_at}</span>
                 {s.review && <span className="pill done">{s.review.status}{s.review.usefulness ? ` · ${s.review.usefulness.replace("_", " ")}` : ""}</span>}
                 {why === s.code && <div style={{ flexBasis: "100%" }}><SignalAnswers s={s} gid={it.group_id} who={it.name} ead={it.total_ead} /></div>}
               </li>

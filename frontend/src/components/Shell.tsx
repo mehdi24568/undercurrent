@@ -1,43 +1,52 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  Boxes, Bot, Compass, Database, FileSearch, Gauge, Gavel, Layers, LayoutDashboard, ListTree, Menu, Monitor, Moon, Network, Radar, Scale, Search, Settings, ShieldCheck,
-  Sun, TrendingUp, Waves,
+  Boxes, Bot, ChartNoAxesColumn, Compass, Database, FileSearch, Gauge, Gavel, History, Layers, LayoutDashboard, ListTree, Menu, Monitor, Moon, Network, Radar, Scale, Search, Settings,
+  ShieldCheck, Sun, TrendingUp, Waves, Workflow,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PageBoundary } from "./PageBoundary";
 import { api, type Meta } from "../api";
 import { useAuth } from "../auth";
+import { EntityProvider, useEntity } from "../lib/entity";
 import { initials, money, pdPct, periodLabel } from "../lib/format";
 import { applyTheme, readStore, writeStore, type ThemePref } from "../lib/storage";
 import { Mark } from "./Brand";
 import { Copilot } from "./Copilot";
+import { EntityBar } from "./EntityBar";
 import { Tour, startTour } from "./Tour";
 
 type NavItem = { to: string; label: string; key: string; icon: typeof Radar };
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: "Monitor", items: [
+  { group: "Portfolio", items: [
     { to: "/overview", label: "Overview", key: "o", icon: LayoutDashboard },
-    { to: "/feed", label: "Intelligence feed", key: "f", icon: Radar },
-  ] },
-  { group: "Exposure", items: [
-    { to: "/portfolio", label: "Portfolio", key: "p", icon: Layers },
+    { to: "/connected", label: "Connected exposure", key: "w", icon: ChartNoAxesColumn },
+    { to: "/portfolio", label: "Positions", key: "p", icon: Layers },
     { to: "/exposure", label: "Exposure ledger", key: "x", icon: Scale },
-    { to: "/entities", label: "Entities & links", key: "e", icon: ListTree },
-    { to: "/network", label: "Network", key: "n", icon: Network },
     { to: "/cross-market", label: "Cross-market", key: "t", icon: Boxes },
   ] },
-  { group: "Risk", items: [
-    { to: "/analysis", label: "Financial analysis", key: "a", icon: TrendingUp },
-    { to: "/scenarios", label: "Scenario studio", key: "s", icon: Waves },
-    { to: "/models", label: "Models & evidence", key: "m", icon: ShieldCheck },
+  { group: "Intelligence", items: [
+    { to: "/feed", label: "Intelligence feed", key: "f", icon: Radar },
   ] },
-  { group: "Decide", items: [
+  { group: "Entities & relationships", items: [
+    { to: "/relationships", label: "Relationship graph", key: "r", icon: Workflow },
+    { to: "/entities", label: "Entity registry", key: "e", icon: ListTree },
+    { to: "/network", label: "Contagion map", key: "n", icon: Network },
+  ] },
+  { group: "Financial analysis", items: [
+    { to: "/analysis", label: "Financials", key: "a", icon: TrendingUp },
+    { to: "/timeline", label: "Credit timeline", key: "l", icon: History },
+  ] },
+  { group: "Scenarios & stress", items: [
+    { to: "/scenarios", label: "Scenario studio", key: "s", icon: Waves },
+  ] },
+  { group: "Investigations & decisions", items: [
     { to: "/investigations", label: "Investigations", key: "i", icon: FileSearch },
     { to: "/cases", label: "Decision cases", key: "c", icon: Gavel },
   ] },
-  { group: "Govern", items: [
+  { group: "Data quality & evidence", items: [
     { to: "/data", label: "Data & audit", key: "d", icon: Database },
+    { to: "/models", label: "Models & evidence", key: "m", icon: ShieldCheck },
     { to: "/value", label: "Value", key: "v", icon: Gauge },
   ] },
 ];
@@ -51,6 +60,10 @@ export function useMeta() {
 const narrow = () => window.innerWidth <= 900;
 
 export function Shell({ children }: { children: ReactNode }) {
+  return <EntityProvider><Frame>{children}</Frame></EntityProvider>;
+}
+
+function Frame({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const meta = useMeta();
   const nav = useNavigate();
@@ -58,7 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
   const [copilot, setCopilot] = useState(() => readStore("uc.copilot") === "1" && !narrow());
-  const [theme, setTheme] = useState<ThemePref>(() => (readStore("uc.theme") as ThemePref) || "system");
+  const [theme, setTheme] = useState<ThemePref>(() => (readStore("uc.theme") as ThemePref) || "dark");
   const pending = useRef<string | null>(null);
   const feed = useQuery({ queryKey: ["feed"], queryFn: () => api.get("/api/feed"), staleTime: 60_000 });
 
@@ -87,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const m = meta.data;
   const cycleTheme = () => setTheme((t) => (t === "system" ? "light" : t === "light" ? "dark" : "system"));
-  const groupCtx = useMemo(() => { const mm = /^\/(?:obligor|analysis)\/(\d+)/.exec(loc.pathname); return mm ? Number(mm[1]) : null; }, [loc.pathname]);
+  const { gid: groupCtx } = useEntity();
   const caseCtx = useMemo(() => { const mm = /^\/cases\/(\d+)/.exec(loc.pathname); return mm ? Number(mm[1]) : null; }, [loc.pathname]);
   const unreviewed = feed.data?.summary?.unreviewed as number | undefined;
   const aiLocal = m?.ai?.mode === "llm";
@@ -118,7 +131,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </button>
         </div>
         <div className="side-foot">
-          {m && <>Reporting period <b>{periodLabel(m.as_of)}</b><br />Data received to <b>{m.knowledge_date}</b><br />v{m.version} · synthetic data</>}
+          {m && <>Reporting period <b>{periodLabel(m.as_of)}</b><br />Data received to <b>{m.knowledge_date}</b><br />{m.our_lender} · fictional</>}
         </div>
       </nav>
       {menu && <div className="drawer-bg" onClick={() => setMenu(false)} aria-hidden="true" />}
@@ -128,8 +141,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="top-right">
           {m && <span className="chip hide-sm" title={`Reporting period ${m.as_of}; information as received by ${m.knowledge_date}`}>As known {m.knowledge_date}</span>}
           {m?.synthetic && <span className="chip synthetic" title={m.notice}>Synthetic data</span>}
-          {m && <button className={`chip hide-sm hide-md ${aiLocal ? "ai-on" : ""}`} onClick={() => nav("/settings")} title={m.ai.note || ""}>
-            <span className="dot" />{aiLocal ? `Local AI · ${m.ai.model}` : "AI off · deterministic"}</button>}
+          {m && aiLocal && <button className="chip hide-sm hide-md ai-on" onClick={() => nav("/settings")} title={m.ai.note || ""}><span className="dot" />Local AI · {m.ai.model}</button>}
           <button className={`iconbtn ${copilot ? "on" : ""}`} onClick={() => setCopilot((c) => !c)} aria-label="Toggle assistant (Ctrl J)" title="Assistant (Ctrl J)"><Bot size={16} /></button>
           <button className="iconbtn" onClick={cycleTheme} aria-label={`Theme: ${theme}`} title={`Theme: ${theme}`}>{theme === "dark" ? <Moon size={16} /> : theme === "light" ? <Sun size={16} /> : <Monitor size={16} />}</button>
           {user && (
@@ -142,7 +154,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className="body">
-        <main className="main" id="main"><PageBoundary key={loc.pathname}>{children}</PageBoundary></main>
+        <main className="main" id="main"><EntityBar /><PageBoundary key={loc.pathname}>{children}</PageBoundary></main>
         {copilot && <Copilot groupId={groupCtx} caseId={caseCtx} onClose={() => setCopilot(false)} />}
       </div>
       {palette && <CommandPalette onClose={() => setPalette(false)} toggleTheme={cycleTheme} toggleCopilot={() => setCopilot((c) => !c)} />}
@@ -161,15 +173,15 @@ function CommandPalette({ onClose, toggleTheme, toggleCopilot }: { onClose: () =
   const ents = useQuery({ queryKey: ["entsearch", deb], queryFn: () => api.get(`/api/entities?q=${encodeURIComponent(deb)}&limit=6`), enabled: deb.trim().length >= 2 });
   const items = useMemo(() => {
     const out: { group: string; label: string; sub?: string; run: () => void }[] = [];
-    for (const r of (search.data?.results || []) as any[]) out.push({ group: "Obligors", label: r.name, sub: `${r.sector_name} · PD ${pdPct(r.pd_12m)} · exposure ${money(r.total_ead)}${r.kind === "legal_entity" ? ` · via ${r.match}` : ""}`, run: () => nav(`/obligor/${r.group_id}`) });
-    for (const r of ((ents.data?.results || []) as any[]).filter((x) => !x.group_id)) out.push({ group: "Funds, sponsors, lenders", label: r.name, sub: r.kind, run: () => nav(`/entities?node=${r.node}`) });
+    for (const r of (search.data?.results || []) as any[]) out.push({ group: "Companies", label: r.name, sub: `${r.sector_name} · PD ${pdPct(r.pd_12m)} · exposure ${money(r.total_ead)}${r.kind === "legal_entity" ? ` · via ${r.match}` : ""}`, run: () => nav(`/obligor/${r.group_id}`) });
+    for (const r of ((ents.data?.results || []) as any[]).filter((x) => !x.group_id)) out.push({ group: "Funds, sponsors, lenders", label: r.name, sub: r.kind, run: () => nav(`/relationships?node=${r.node}`) });
     const ql = q.toLowerCase();
     for (const n of ALL_NAV) if (!ql || n.label.toLowerCase().includes(ql)) out.push({ group: "Go to", label: n.label, sub: `g ${n.key}`, run: () => nav(n.to) });
     const actions = [
       { label: "Start the guided demo", run: () => { startTour(); nav("/overview"); } },
       { label: "Toggle theme", run: toggleTheme }, { label: "Toggle assistant", run: toggleCopilot },
       { label: "Run severe downturn scenario", run: () => nav("/scenarios?run=severe_global") }, { label: "Review entity matches", run: () => nav("/data?tab=resolution") },
-      { label: "Import a CSV file", run: () => nav("/data?tab=imports") }, { label: "Open the exposure ledger", run: () => nav("/exposure") }, { label: "Review records that need attention", run: () => nav("/exposure?status=break") },
+      { label: "Import a CSV file", run: () => nav("/data?tab=imports") }, { label: "Show where our exposure comes from", run: () => nav("/connected") }, { label: "Open the exposure ledger", run: () => nav("/exposure") }, { label: "Review records that need attention", run: () => nav("/exposure?status=break") },
       { label: "Review possible duplicate companies", run: () => nav("/data?tab=resolution&view=duplicates") }, { label: "Read public token contracts", run: () => nav("/cross-market?tab=public") },
     ];
     for (const a of actions) if (!ql || a.label.toLowerCase().includes(ql)) out.push({ group: "Actions", ...a });

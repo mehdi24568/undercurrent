@@ -3,8 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, download } from "../api";
 import { useAuth } from "../auth";
+import { CompanySearch } from "../components/CompanySearch";
 import { evidenceLink } from "../components/SignalAnswers";
-import { Empty, ErrorBox, Kind, Loading, PanelHead } from "../components/ui";
+import { Suggestions, useOpenInvestigation } from "../components/Suggestions";
+import { ErrorBox, Kind, Loading, PanelHead } from "../components/ui";
 import { stamp } from "../lib/format";
 
 const PURPOSES: Record<string, string> = { monitoring: "Portfolio monitoring", due_diligence: "Due diligence", counterparty: "Counterparty assessment", portfolio_review: "Portfolio review" };
@@ -22,19 +24,13 @@ export function Investigations() {
 
 function InvestigationList() {
   const nav = useNavigate();
-  const qc = useQueryClient();
   const { can } = useAuth();
-  const [sp] = useSearchParams();
+  const [sp, setSp] = useSearchParams();
   const subject = sp.get("subject");
   const list = useQuery({ queryKey: ["investigations"], queryFn: () => api.get("/api/investigations") });
   const chosen = useQuery({ queryKey: ["identity", Number(subject)], queryFn: () => api.get(`/api/groups/${subject}/identity`), enabled: !!subject });
-  const [q, setQ] = useState("");
   const [purpose, setPurpose] = useState("monitoring");
-  const search = useQuery({ queryKey: ["search", q], queryFn: () => api.get(`/api/search?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 });
-  const create = useMutation({
-    mutationFn: (gid: number) => api.post("/api/investigations", { subject_type: "group", subject_id: String(gid), purpose }),
-    onSuccess: (r: any) => { qc.invalidateQueries({ queryKey: ["investigations"] }); qc.invalidateQueries({ queryKey: ["feed"] }); nav(`/investigations/${r.id}`); },
-  });
+  const create = useOpenInvestigation();
   const existing = useMemo(() => (list.data?.investigations || []).find((i: any) => i.subject_type === "group" && i.subject_id === subject && i.status !== "closed"), [list.data, subject]);
   useEffect(() => { if (existing) nav(`/investigations/${existing.id}`, { replace: true }); }, [existing, nav]);
   return (
@@ -48,9 +44,9 @@ function InvestigationList() {
       </div>
       <div className="ws">
         <section className="panel">
-          <PanelHead label="01" title="Investigations" />
-          {list.isError ? <ErrorBox error={list.error} /> : !list.data ? <Loading /> : list.data.investigations.length === 0 ? (
-            <Empty title="No investigations yet">Open one from the intelligence feed, from a dossier, or with the form on the right.</Empty>
+          <PanelHead title="Opened by analysts" tools={list.data && <span className="muted small">{list.data.investigations.length || "none yet"}</span>} />
+          {list.isError ? <ErrorBox error={list.error} /> : !list.data ? <Loading lines={2} /> : list.data.investigations.length === 0 ? (
+            <p className="panel-note" style={{ marginTop: 0 }}>Nobody has opened an investigation. The alerts below are where one could start.</p>
           ) : (
             <div className="tablewrap"><table className="t">
               <thead><tr><th>Investigation</th><th>Purpose</th><th>Stage</th><th>Risk rating</th><th className="r">Findings</th><th className="r">Open questions</th><th>Analyst</th><th>Reviewer</th><th>Updated</th></tr></thead>
@@ -62,17 +58,17 @@ function InvestigationList() {
               ))}</tbody>
             </table></div>
           )}
+          <PanelHead title="Questions the alerts raise" tools={<Kind k="recommendation" />} />
+          <Suggestions />
         </section>
         <aside className="siderail">
-          <PanelHead label="New" title="Open an investigation" />
+          <PanelHead title="Open one yourself" />
           {!can("investigate") ? <p className="panel-note">Your role is read-only.</p> : (
             <div className="formrow">
               <label className="field">Purpose<select className="select" value={purpose} onChange={(e) => setPurpose(e.target.value)}>{Object.entries(PURPOSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-              <label className="field">Company<input className="input" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-              {subject && !existing && <button className="btn primary" onClick={() => create.mutate(Number(subject))} disabled={create.isPending}>Open for {chosen.data?.name || "the selected company"}</button>}
-              <ul className="mini">{(search.data?.results || []).slice(0, 8).map((r: any) => (
-                <li key={r.group_id}><span>{r.name}<span className="sub">{r.sector_name}</span></span><button className="btn sm" onClick={() => create.mutate(r.group_id)} disabled={create.isPending}>Open</button></li>
-              ))}</ul>
+              <CompanySearch width={300} placeholder="Choose a company" onPick={(h) => { const n = new URLSearchParams(sp); n.set("subject", h.id); setSp(n, { replace: true }); }} />
+              {subject && !existing && <button className="btn primary" onClick={() => create.mutate({ gid: Number(subject), purpose })} disabled={create.isPending}>Open for {chosen.data?.name || "the selected company"}</button>}
+              <p className="panel-note" style={{ marginTop: 0 }}>It starts with the company's current critical and high alerts as findings, each with its records.</p>
               {create.isError && <ErrorBox error={create.error} />}
             </div>
           )}

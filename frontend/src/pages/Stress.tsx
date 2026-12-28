@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ExceedanceChart } from "../components/charts";
-import { Empty, ErrorBox, Fig, Loading, PanelHead } from "../components/ui";
+import { Provenance } from "../components/evidence";
+import { DriverSteps, LossShift, ShiftRows, TailList } from "../components/LossShift";
+import { Drawer, Empty, ErrorBox, Fig, Kind, Loading, PanelHead } from "../components/ui";
 import { BUCKET_LABELS, isNum, money, mult, pct, pdPct, signed, stamp } from "../lib/format";
+import type { Drivers, TailContributor } from "../types";
 
 interface Params {
   ebitda_shock_all: number; ebitda_shock: Record<string, number>; group_ebitda_shock: Record<string, number>; rate_shock_bp: number; spread_shock_bp: number; gdp_shock: number;
@@ -60,7 +63,7 @@ function Migration({ m }: { m: { labels: string[]; matrix: number[][] } }) {
       <tbody>{m.matrix.map((row, i) => (
         <tr key={i}><td className="name">{m.labels[i]}</td>{row.map((v, j) => {
           const s = v ? Math.min(7, Math.floor(Math.sqrt(v / max) * 7.99)) : -1;
-          return <td key={j} className="cell"><div style={{ background: s < 0 ? "transparent" : `var(--seq-${s})`, color: s >= 5 ? "#fff" : "var(--ink)", outline: i === j ? "1px solid var(--rule-2)" : undefined }}>{v || "·"}</div></td>;
+          return <td key={j} className="cell"><div style={{ background: s < 0 ? "transparent" : `var(--seq-${s})`, color: s >= 6 ? "var(--on-seq)" : s === 5 ? "#fff" : "var(--ink)", outline: i === j ? "1px solid var(--rule-2)" : undefined }}>{v || "·"}</div></td>;
         })}</tr>
       ))}</tbody>
     </table>
@@ -152,10 +155,10 @@ function Compare({ keys, sectors, onRun, running }: { keys: string[]; sectors: R
   const done = S.filter((s) => s.result);
   const base = done[0]?.result;
   const row = (label: string, b: ReactNode, f: (r: any) => ReactNode, note?: string) => <tr><td className="name">{label}{note && <span className="sub">{note}</span>}</td><td className="r num">{b}</td>{S.map((s) => <td key={s.key} className="r num">{s.result ? f(s.result) : "—"}</td>)}</tr>;
-  const COLORS = ["var(--s2)", "var(--ink-2)", "var(--brass)"];
   return (
     <>
       <PanelHead title="Side by side" tools={<span className="muted tiny">same book, same random draws</span>} />
+      {done.length > 0 && <div className="surface" style={{ marginBottom: 18 }}><ShiftRows rows={done.map((s) => ({ key: s.key, name: s.name, d: s.result.distribution, base: s.result.base, stressed: s.result.stressed }))} /></div>}
       <div className="tablewrap"><table className="t">
         <thead><tr><th>Measure</th><th className="r">Baseline</th>{S.map((s) => <th key={s.key} className="r" style={{ whiteSpace: "normal", minWidth: 110 }}>{s.name}</th>)}</tr></thead>
         <tbody>
@@ -171,10 +174,6 @@ function Compare({ keys, sectors, onRun, running }: { keys: string[]; sectors: R
           <tr><td className="name">Run</td><td />{S.map((s) => <td key={s.key} className="r small">{s.result ? <>#{s.run_id}<span className="sub">{s.current ? stamp(s.run_at) : "on older data, run again"}</span></> : can("run_scenarios") ? <button className="btn sm" disabled={running} onClick={() => onRun(s.key)}>{running ? "Running…" : "Run"}</button> : "not run"}</td>)}</tr>
         </tbody>
       </table></div>
-      {done.length > 0 && (done.length <= 3 ? <>
-        <h3 className="subhead">Chance of losing more than a given amount</h3>
-        <ExceedanceChart format={(v) => money(v, 0)} series={done.map((s, i) => ({ label: s.name, color: COLORS[i], dashed: i === 1, pts: s.result.stressed.exceedance }))} />
-      </> : <p className="panel-note">The loss chart compares up to three scenarios.</p>)}
     </>
   );
 }
@@ -195,16 +194,77 @@ function Reproduce({ runId }: { runId: number }) {
   );
 }
 
-function Result({ res, sectors, stale }: { res: any; sectors: Record<string, string>; stale: boolean }) {
+function Contributor({ c, res, onClose }: { c: TailContributor; res: any; onClose: () => void }) {
+  const row = (label: string, a: ReactNode, b: ReactNode) => <tr><td>{label}</td><td className="r">{a}</td><td className="r">{b}</td></tr>;
+  return (
+    <Drawer label="Tail contributor" eyebrow={<>No. {c.rank} in the worst {pct(1 - res.tail.confidence, 0)} of years · {res.name}</>} title={c.name} onClose={onClose}>
+      <p>In the {res.tail.years} worst of {res.distribution.years.toLocaleString("en-US")} simulated years, {c.name} costs <b className="num">{money(c.contribution)}</b> on average: {pct(c.share)} of the loss in those years. It defaults in {pct(c.default_rate_in_tail, 0)} of them. <Kind k="model" /></p>
+      <table className="recon"><thead><tr><th /><th className="r">Today</th><th className="r">Under stress</th></tr></thead><tbody>
+        {row("Default probability, 12 months", pdPct(c.base_pd), pdPct(c.pd))}
+        {row("Exposure", money(c.base_ead), money(c.ead))}
+        {row("Loss in the worst years", money(c.base_contribution), money(c.contribution))}
+        {row("Share of that loss", pct(c.base_share), pct(c.share))}
+      </tbody></table>
+      <h3 className="subhead">How the loss reaches us</h3>
+      <table className="recon"><tbody>
+        <tr><td>On our own claims</td><td className="r">{money(c.direct)}</td></tr><tr><td>Through funds, after their own equity has absorbed its part</td><td className="r">{money(c.through_funds)}</td></tr>
+      </tbody></table>
+      <p className="panel-note">The two parts are simulated, so they can differ from the total by rounding. A large contribution comes from exposure, default probability and links to other companies together. It is not a prediction that this company will default.</p>
+      <div className="row mt16">
+        <Link className="btn" to={`/obligor/${c.group_id}`}>Dossier</Link><Link className="btn" to={`/connected/${c.group_id}`}>Connected exposure</Link>
+        <Link className="btn" to={`/relationships?node=G${c.group_id}`}>Relationships</Link><Link className="btn" to={`/timeline/${c.group_id}`}>Timeline</Link>
+      </div>
+    </Drawer>
+  );
+}
+
+function DriversPanel({ runId }: { runId: number }) {
+  const { can } = useAuth();
+  const m = useMutation({ mutationFn: (id: number) => api.post<Drivers>(`/api/scenario-runs/${id}/drivers`) });
+  const d = m.variables === runId ? m.data : undefined;
+  return (
+    <section className="panel c12">
+      <PanelHead as="h3" title="Which shock does the damage" tools={!d && can("run_scenarios") && <button className="btn sm" onClick={() => m.mutate(runId)} disabled={m.isPending}>{m.isPending ? "Simulating one shock at a time…" : "Work it out"}</button>} />
+      {m.isError && m.variables === runId && <ErrorBox error={m.error} />}
+      {d ? <DriverSteps d={d} /> : <p className="panel-note" style={{ marginTop: 0 }}>Applies each shock alone to today's book, with the same random draws, and measures how far the loss moves. {can("run_scenarios") ? "It takes a second or so for each shock." : "Your role cannot run simulations."}</p>}
+    </section>
+  );
+}
+
+function Result({ res, sectors, stale, focus }: { res: any; sectors: Record<string, string>; stale: boolean; focus: number | null }) {
   const nav = useNavigate();
+  const [open, setOpen] = useState<TailContributor | null>(null);
   const S = res.stress.summary;
   const B = res.portfolio_base.with_contagion;
   const X = res.portfolio_stressed.with_contagion;
   const E = res.exposures;
   const M = res.mark_to_market;
   const chk = res.portfolio_stressed.checks;
+  const P = res.portfolio_stressed.params;
+  const people = (res.contributors || []) as TailContributor[];
+  const mine = focus !== null ? people.find((p) => p.group_id === focus) : undefined;
   return (
     <div className={stale ? "stale" : ""}>
+      <div className="surface" style={{ marginBottom: 18 }}>
+        {res.distribution ? <LossShift d={res.distribution} base={B} stressed={X} /> : <Empty title="This run has no stored loss curve">It was made before curves were kept. The figures below are complete. Run the scenario again to draw it.</Empty>}
+        <Provenance items={[
+          ["Run", <span key="r">#{res.run_id}, {stamp(res.run_at)}, by {res.run_by}</span>], ["Kind", <span key="k"><Kind k="model" /> simulation</span>], ["Shocks", <Kind key="s" k="assumption" />],
+          ["Simulated years", <span key="n" className="num">{P.n_sims.toLocaleString("en-US")}</span>], ["Seed", <span key="e" className="num">{P.seed}</span>], ["Data", <span key="d" className="num">{String(res.data_hash || "").slice(0, 10)}</span>],
+        ]} />
+      </div>
+      <div className="grid" style={{ marginBottom: 22 }}>
+        <section className="panel c7">
+          <PanelHead as="h3" title="Who the worst 1% of years are made of" tools={people.length > 0 && <span className="muted tiny">{people.length} companies in all</span>} />
+          {people.length ? <TailList rows={people} focus={focus} onOpen={setOpen} limit={10} /> : <p className="panel-note">The full list was not stored with this run.</p>}
+          {focus !== null && people.length > 0 && !mine && <p className="panel-note">The company in focus is not in this simulation: we have no performing exposure to it.</p>}
+        </section>
+        <section className="panel c5">
+          <PanelHead as="h3" title="What was changed" tools={<Kind k="assumption" />} />
+          <ul className="shocks">{describeParams(res.params, sectors).map((x) => { const [a, b] = x.split(": "); return <li key={x}><span>{a}</span><b className="num">{b || ""}</b></li>; })}</ul>
+          <p className="panel-note">Chosen by hand to describe a bad year. Nobody has estimated how likely it is, and it is not a supervisory scenario.</p>
+        </section>
+      </div>
+      {open && <Contributor c={open} res={res} onClose={() => setOpen(null)} />}
       <div className="strip s3">
         <Fig label="Average PD" value={pdPct(S.ewpd_stressed)} sub={`baseline ${pdPct(S.ewpd_base)} · ${S.obligors} scored companies`} />
         <Fig label="Expected loss" value={money(X.el)} sub={`± ${money(1.96 * X.el_se)} · baseline ${money(B.el)}`} />
@@ -215,12 +275,13 @@ function Result({ res, sectors, stale }: { res: any; sectors: Record<string, str
       </div>
       <p className="panel-note" style={{ marginTop: -10, marginBottom: 20 }}>Ranges are 95% sampling error of the simulation only. They do not cover errors in PDs, correlation or recovery assumptions. Losses are after the funds' own equity absorbs its share; PD × EAD × LGD before that cushion is {money(S.el_stressed)}.</p>
       <div className="grid">
+        <DriversPanel key={res.run_id} runId={res.run_id} />
         <section className="panel c6">
           <PanelHead as="h3" title="Chance of losing more than a given amount" />
-          <ExceedanceChart format={(v) => money(v, 0)} series={[
-            { label: "Baseline", color: "var(--s1)", pts: B.exceedance },
-            { label: "Stressed", color: "var(--s2)", pts: X.exceedance },
-            { label: "Stressed, no contagion", color: "var(--s2)", dashed: true, pts: res.portfolio_stressed.without_contagion.exceedance },
+          <ExceedanceChart format={money} series={[
+            { label: "Today's book", color: "var(--base)", pts: B.exceedance },
+            { label: "Under stress", color: "var(--stress)", pts: X.exceedance },
+            { label: "Stress, no contagion", color: "var(--stress)", dashed: true, pts: res.portfolio_stressed.without_contagion.exceedance },
           ]} />
           <p className="panel-note">Twelve-month credit loss, log scale. The dashed line has the same stressed PDs, with defaults that do not spread along trade links.</p>
         </section>
@@ -233,11 +294,6 @@ function Result({ res, sectors, stale }: { res: any; sectors: Record<string, str
           <PanelHead as="h3" title="Companies that drive the increase" />
           <div className="tablewrap"><table className="t compact"><thead><tr><th>Company</th><th className="r">PD</th><th className="r">Leverage</th><th className="r">Added loss</th></tr></thead>
             <tbody>{res.top_movers.slice(0, 10).map((r: any) => <tr key={r.group_id} className="click" onClick={() => nav(`/obligor/${r.group_id}`)}><td className="name">{r.name}</td><td className="r num">{pdPct(r.base_pd)} → {pdPct(r.stressed_pd)}</td><td className="r num">{mult(r.base_lev, 1)} → {mult(r.stressed_lev, 1)}</td><td className="r num">+{money(r.delta_el)}</td></tr>)}</tbody></table></div>
-        </section>
-        <section className="panel c6">
-          <PanelHead as="h3" title="Who makes up the worst 1% of years" tools={<span className="muted tiny">average contribution</span>} />
-          <div className="tablewrap"><table className="t compact"><thead><tr><th>Company</th><th className="r">Exposure</th><th className="r">Contribution</th><th className="r">Share</th></tr></thead>
-            <tbody>{res.portfolio_stressed.tail_contributors.slice(0, 10).map((r: any) => <tr key={r.group_id} className="click" onClick={() => nav(`/obligor/${r.group_id}`)}><td className="name">{r.name}</td><td className="r num">{money(r.total_ead)}</td><td className="r num">{money(r.es99_contribution)}</td><td className="r num">{pct(r.share)}</td></tr>)}</tbody></table></div>
         </section>
         <section className="panel c6">
           <PanelHead as="h3" title="By sector" />
@@ -264,11 +320,10 @@ function Result({ res, sectors, stale }: { res: any; sectors: Record<string, str
           </section>
         )}
         <section className="panel c12">
-          <PanelHead as="h3" title="Settings, assumptions and proof" tools={<span className="muted tiny mono">run #{res.run_id} · data {String(res.data_hash || "").slice(0, 10)}</span>} />
+          <PanelHead as="h3" title="Assumptions and proof" tools={<span className="muted tiny mono">run #{res.run_id} · data {String(res.data_hash || "").slice(0, 10)}</span>} />
           <div className="grid" style={{ gap: 18 }}>
-            <div className="c4"><h4 className="subhead" style={{ marginTop: 0 }}>What was changed</h4><ul className="plain small">{describeParams(res.params, sectors).map((x) => <li key={x}>{x}</li>)}</ul></div>
-            <div className="c4"><h4 className="subhead" style={{ marginTop: 0 }}>What was assumed</h4><ul className="plain small">{res.stress.assumptions.map((x: string) => <li key={x}>{x}</li>)}<li>PD bands: {BUCKET_LABELS.join(", ")}</li></ul></div>
-            <div className="c4"><h4 className="subhead" style={{ marginTop: 0 }}>How it was simulated</h4><p className="small ink2" style={{ margin: 0 }}>{res.portfolio_stressed.params.n_sims.toLocaleString("en-US")} simulated years, {res.portfolio_stressed.params.copula === "student_t" ? "Student t" : "Gaussian"} copula, correlation {res.portfolio_stressed.params.rho.toFixed(3)}, seed {res.portfolio_stressed.params.seed}. Without contagion and fund cushions the simulated mean must match a direct calculation: {money(chk.simulated_el_uncushioned)} against {money(chk.analytic_el_uncushioned)}, {Math.abs(chk.z).toFixed(1)} standard errors apart.</p>
+            <div className="c6"><h4 className="subhead" style={{ marginTop: 0 }}>What was assumed</h4><ul className="plain small">{res.stress.assumptions.map((x: string) => <li key={x}>{x}</li>)}<li>PD bands: {BUCKET_LABELS.join(", ")}</li></ul></div>
+            <div className="c6"><h4 className="subhead" style={{ marginTop: 0 }}>How it was simulated</h4><p className="small ink2" style={{ margin: 0 }}>{P.n_sims.toLocaleString("en-US")} simulated years, {P.copula === "student_t" ? "Student t" : "Gaussian"} copula, correlation {P.rho.toFixed(3)}, seed {P.seed}. Without contagion and fund cushions the simulated mean must match a direct calculation: {money(chk.simulated_el_uncushioned)} against {money(chk.analytic_el_uncushioned)}, {Math.abs(chk.z).toFixed(1)} standard errors apart.</p>
               <div className="mt8"><Reproduce runId={res.run_id} /></div></div>
           </div>
         </section>
@@ -276,6 +331,13 @@ function Result({ res, sectors, stale }: { res: any; sectors: Record<string, str
     </div>
   );
 }
+
+/** How the stored result of a scenario relates to its settings and to today's data. */
+const STATE: Record<string, [string, string?]> = {
+  never_run: ["not run yet"], current: ["up to date"],
+  settings_changed: ["Settings edited since the last run", "The result below belongs to the earlier settings, listed beside it. Run the scenario again to use the new ones."],
+  data_changed: ["Data or method changed since the last run", "The result below was worked out on older data or with an earlier version of the calculation. Run the scenario again to bring it up to date."],
+};
 
 export function Stress() {
   const qc = useQueryClient();
@@ -285,18 +347,25 @@ export function Stress() {
   const view = sp.get("view") || "one";
   const key = sp.get("key") || sp.get("run") || "severe_global";
   const picked = (sp.get("compare") || "").split(",").filter(Boolean);
+  const focus = Number(sp.get("focus")) || null;
   const patch = (o: Record<string, string | null>) => setSp((old) => { const n = new URLSearchParams(old); for (const [k, v] of Object.entries(o)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
   const latest = useQuery({ queryKey: ["scenario", key], queryFn: () => api.get(`/api/scenarios/${key}/latest`), enabled: view === "one" });
   const run = useMutation({
     mutationFn: (k: string) => api.post(`/api/scenarios/${k}/run`),
-    onSuccess: (r: any) => { qc.setQueryData(["scenario", r.key], r); qc.invalidateQueries({ queryKey: ["scenarios"] }); qc.invalidateQueries({ queryKey: ["compare"] }); },
+    onSuccess: (r: any) => { qc.setQueryData(["scenario", r.key], r); qc.invalidateQueries({ queryKey: ["scenarios"] }); qc.invalidateQueries({ queryKey: ["compare"] }); qc.invalidateQueries({ queryKey: ["entity-context"] }); },
   });
   const autoRan = useRef(false);
   const autoKey = sp.get("run");
   const mayRun = can("run_scenarios");
   const runMutate = run.mutate;
   useEffect(() => { if (autoKey && mayRun && !autoRan.current) { autoRan.current = true; runMutate(autoKey); } }, [autoKey, mayRun, runMutate]);
-  const res = run.data?.key === key ? run.data : latest.data?.stress ? latest.data : null;
+  // Everything on screen belongs to the scenario in the address. A run in progress, its result and its error are shown
+  // only under the scenario that was started, even if the reader has moved to another one meanwhile.
+  const res = latest.data?.stress && latest.data.key === key ? latest.data : null;
+  const running = run.isPending && run.variables === key;
+  const failed = run.isError && run.variables === key;
+  const elsewhere = run.isPending && run.variables !== key;
+  const nameOf = (k?: string) => (list.data?.scenarios || []).find((s: any) => s.key === k)?.name || k;
   const sc = (list.data?.scenarios || []).find((s: any) => s.key === key);
   const sectors = (list.data?.sectors || {}) as Record<string, string>;
   const toggle = (k: string) => patch({ compare: (picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k].slice(-6)).join(",") || null, view: "compare" });
@@ -321,7 +390,7 @@ export function Stress() {
               {list.data.scenarios.map((s: any) => (
                 <li key={s.key} style={{ gridTemplateColumns: view === "compare" ? "22px 1fr" : "1fr", background: view === "one" && s.key === key ? "var(--select-wash)" : undefined, paddingLeft: 8 }}>
                   {view === "compare" && <input type="checkbox" checked={picked.includes(s.key)} onChange={() => toggle(s.key)} aria-label={`Compare ${s.name}`} />}
-                  <div><button className="linkbtn t1" onClick={() => (view === "compare" ? toggle(s.key) : patch({ key: s.key, view: "one", run: null }))}>{s.name}</button><div className="t2 clamp2">{s.description}</div><div className="t3">{s.builtin ? "supplied" : `by ${s.created_by}`}{s.last_run ? ` · last run ${stamp(s.last_run, false)}` : " · not run yet"}</div></div>
+                  <div><button className="linkbtn t1" onClick={() => (view === "compare" ? toggle(s.key) : patch({ key: s.key, view: "one", run: null }))}>{s.name}</button><div className="t2 clamp2">{s.description}</div><div className="t3">{STATE[s.state]?.[0] || "not run yet"}{s.last_run ? ` · ${stamp(s.last_run, false)}` : ""}{s.builtin ? "" : ` · by ${s.created_by}`}{run.isPending && run.variables === s.key ? " · running now" : ""}</div>{s.same_settings_as && <div className="t3">same settings as {s.same_settings_as.name || nameOf(s.same_settings_as)}</div>}</div>
                 </li>
               ))}
             </ul>
@@ -331,11 +400,12 @@ export function Stress() {
           {view === "design" ? <Designer sectors={sectors} onCancel={() => patch({ view: "one" })} onDone={(k) => { patch({ key: k, view: "one", run: null }); run.mutate(k); }} />
             : view === "compare" ? <Compare keys={picked} sectors={sectors} onRun={(k) => run.mutate(k)} running={run.isPending} /> : (
               <>
-                <PanelHead title={sc?.name || key} tools={mayRun && <button className="btn primary sm" onClick={() => run.mutate(key)} disabled={run.isPending}>{run.isPending ? "Simulating 40,000 years…" : res ? "Run again" : "Run scenario"}</button>} />
+                <PanelHead title={sc?.name || key} tools={mayRun && <button className="btn primary sm" onClick={() => run.mutate(key)} disabled={run.isPending}>{running ? "Simulating 40,000 years…" : elsewhere ? `Waiting for ${nameOf(run.variables)}` : res ? "Run again" : "Run scenario"}</button>} />
                 <p className="small ink2" style={{ marginTop: 0 }}>{sc?.description}</p>
-                {run.isError && <ErrorBox error={run.error} />}
+                {failed && <ErrorBox error={run.error} />}
+                {res && STATE[sc?.state]?.[1] && <div className="callout warn" style={{ marginBottom: 14 }}><b>{STATE[sc.state][0]}.</b> {STATE[sc.state][1]}</div>}
                 {latest.isError && <ErrorBox error={latest.error} retry={() => latest.refetch()} />}
-                {res ? <Result res={res} sectors={sectors} stale={run.isPending} /> : run.isPending || latest.isLoading ? <Loading lines={8} /> : <Empty title="Not run yet">Run it to see new PDs, covenant breaches and simulated losses.</Empty>}
+                {res ? <Result res={res} sectors={sectors} stale={running} focus={focus} /> : running || latest.isLoading ? <Loading lines={8} /> : <Empty title="Not run yet">Run it to see new PDs, covenant breaches and simulated losses.</Empty>}
               </>
             )}
         </section>

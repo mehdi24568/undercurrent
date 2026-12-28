@@ -143,7 +143,7 @@ export function DepthChart({ center, nodes, edges, stress, onOpen, height = 560 
               {n.kind === "bank" && <><circle cx={p.x} cy={p.y} r={7} fill="var(--ink)" /><circle cx={p.x} cy={p.y} r={11} fill="none" stroke="var(--ink)" /></>}
               {(n.kind === "lender" || n.kind === "trade_finance") && <rect x={p.x - 5} y={p.y - 5} width={10} height={10} fill="var(--surface)" stroke="var(--accent)" strokeWidth={1.5} />}
               {n.critical && n.kind === "obligor" && <path d={`M${p.x + s - 1},${p.y - s - 9} l5,8 h-10 z`} fill="var(--st-critical)" />}
-              {label && <text x={lx} y={ly} textAnchor={anchor} style={isC ? { font: "400 17px var(--font-serif)", fill: "var(--ink)" } : undefined}>
+              {label && <text x={lx} y={ly} textAnchor={anchor} style={isC ? { font: "600 14px var(--font-sans)", fill: "var(--ink)" } : undefined}>
                 {n.label.length > 26 && !isC ? n.label.slice(0, 25) + "…" : n.label}</text>}
             </g>
           );

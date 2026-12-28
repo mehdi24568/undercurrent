@@ -20,8 +20,13 @@ export function writeStore(key: string, value: string | null, kind: "local" | "s
 
 export type ThemePref = "system" | "light" | "dark";
 
+const lightQuery = () => (typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null);
+
+/** Dark is the design's own theme. "system" follows the computer and keeps following it while the page is open. */
 export function applyTheme(pref: ThemePref): void {
   const root = document.documentElement;
-  if (pref === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", pref);
+  const mq = lightQuery();
+  const set = () => root.setAttribute("data-theme", pref === "system" ? (mq?.matches ? "light" : "dark") : pref);
+  set();
+  if (mq) mq.onchange = pref === "system" ? set : null;
 }

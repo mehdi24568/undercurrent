@@ -14,7 +14,7 @@ const TABS = [["records", "Records"], ["systems", "Reconciliation by source"], [
 const FILTERS = ["system", "pathway", "status", "currency", "break_type"] as const;
 const FILTER_LABELS: Record<(typeof FILTERS)[number], string> = { system: "Any source system", pathway: "Any pathway", status: "Any status", currency: "Any currency", break_type: "Any issue" };
 /** Everything that defines a view of the ledger. Paging and the open record are left out on purpose. */
-const VIEW_KEYS = ["period", "group_id", ...FILTERS, "q", "sort", "dir"];
+const VIEW_KEYS = ["period", "group_id", "fund_id", ...FILTERS, "q", "sort", "dir"];
 const MEASURE_LABELS: Record<string, string> = {
   gross: "Gross exposure", ead: "Exposure at default (EAD)", committed: "Committed", contingent: "Contingent", lookthrough: "Look-through", legal: "Legal (direct claims)", secured: "Secured",
   unsecured: "Unsecured", unvalued: "Cover unknown", guaranteed: "Guaranteed", net: "Net exposure", economic: "Economic exposure",
@@ -67,7 +67,7 @@ function Records() {
   const q0 = get("q");
   useEffect(() => setText(q0), [q0]);
   const params = new URLSearchParams();
-  for (const k of ["period", "group_id", ...FILTERS, "q"]) if (get(k)) params.set(k, get(k));
+  for (const k of ["period", "group_id", "fund_id", ...FILTERS, "q"]) if (get(k)) params.set(k, get(k));
   params.set("sort", sort); params.set("descending", String(desc));
   const base = params.toString();
   const q = useQuery({ queryKey: ["ledger", base, page], queryFn: () => api.get(`/api/ledger?${base}&limit=${PAGE}&offset=${page * PAGE}`), placeholderData: keepPreviousData });
@@ -81,7 +81,6 @@ function Records() {
   );
   const group = get("group_id");
   const active = VIEW_KEYS.filter((k) => get(k)).length;
-  const attention = (d?.facets?.status || []).filter((x: any) => ["break", "unresolved"].includes(x.value)).reduce((a: number, x: any) => a + x.n, 0);
   const asOf = meta.data?.as_of;
   if (q.isError && !d) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   return (
@@ -99,6 +98,7 @@ function Records() {
           </select>
         ))}
         {group && <button className="tag on" onClick={() => patch({ group_id: null })}>{d?.rows?.[0]?.group_name || `Company #${group}`} <X size={12} aria-label="Remove company filter" /></button>}
+        {get("fund_id") && <button className="tag on" onClick={() => patch({ fund_id: null })}>{d?.fund || `Fund #${get("fund_id")}`} <X size={12} aria-label="Remove fund filter" /></button>}
         {active > 0 && <button className="btn sm ghost" onClick={() => setSp({}, { replace: true })}>Clear</button>}
         <span style={{ flex: 1 }} />
         <SavedViews current={Object.fromEntries(VIEW_KEYS.filter((k) => get(k)).map((k) => [k, get(k)]))} onOpen={(p) => setSp(p as Record<string, string>)} />
@@ -112,7 +112,7 @@ function Records() {
             <Fig label="Source amounts" value={money(t.source_usd)} sub="as reported, in USD" />
             <Fig label="Exposure at default" value={money(t.ead)} sub={<span className={`check ${Math.abs(t.difference) < 1e-6 ? "ok" : "bad"}`}>{Math.abs(t.difference) < 1e-6 ? "✓ source + adjustments" : `✗ off by ${money(t.difference)}`}</span>} />
             <Fig label="Net exposure" value={money(t.net)} sub={`${money(t.secured)} collateral · ${money(t.guaranteed)} guarantees`} />
-            <Fig label="Need attention" value={num(attention, 0)} sub={<button className="linkbtn" onClick={() => patch({ status: "break", break_type: null })}>show records with an issue</button>} alert={attention > 0} />
+            <Fig label="Need attention" value={num(t.needs_check, 0)} sub={t.needs_check === 0 ? "none in this view" : <button className="linkbtn" onClick={() => patch({ status: "break", break_type: null })}>show records with an issue</button>} alert={t.needs_check > 0} />
           </div>
           <div className="grid">
             <section className="panel c12">
@@ -134,7 +134,7 @@ function Records() {
                       <td className="r num" title={r.adjustments.map((a: any) => `${a.label}: ${a.amount.toFixed(1)}m`).join("\n")}>{Math.abs(r.adjustment_total) > 1e-9 ? `${r.adjustment_total < 0 ? "−" : "+"}${money(Math.abs(r.adjustment_total))}` : <span className="muted">0</span>}</td>
                       <td className="r num"><b>{money(r.ead)}</b></td>
                       <td className="r num">{money(r.net)}</td>
-                      <td className="num small">{r.report_date || "—"}</td>
+                      <td className="num small nowrap">{r.report_date || "—"}</td>
                       <td><LedgerStatus s={r.status} label={r.status_label} />{r.breaks.length > 0 && <span className="sub">{r.breaks.map((b: any) => b.label).join(" · ")}</span>}{r.exclusion && <span className="sub">{r.exclusion}</span>}</td>
                     </tr>
                   ))}</tbody>

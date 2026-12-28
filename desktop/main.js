@@ -146,7 +146,7 @@ function guardWindow(win) {
 
 function createSplash() {
   splash = new BrowserWindow({
-    width: 520, height: 340, frame: false, resizable: false, show: false, backgroundColor: "#142b36", title: "Undercurrent",
+    width: 520, height: 340, frame: false, resizable: false, show: false, backgroundColor: "#0b0f17", title: "Undercurrent",
     icon: path.join(__dirname, "build", "icon.png"),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: IS_DEV, preload: path.join(__dirname, "splash-preload.js") },
   });
@@ -164,7 +164,7 @@ async function openMain() {
   await session.defaultSession.cookies.set({ url, name: "uc_desktop", value: TOKEN, httpOnly: true, sameSite: "strict", secure: false });
   if (!mainWin) {
     mainWin = new BrowserWindow({
-      width: 1440, height: 920, minWidth: 980, minHeight: 640, show: false, backgroundColor: "#f3f1e9", title: "Undercurrent",
+      width: 1440, height: 920, minWidth: 980, minHeight: 640, show: false, backgroundColor: "#0b0f17", title: "Undercurrent",
       icon: path.join(__dirname, "build", "icon.png"),
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: IS_DEV, preload: path.join(__dirname, "preload.js"), spellcheck: false },
     });

@@ -1,9 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { CompanySearch } from "../components/CompanySearch";
+import { Reconciliation } from "../components/Reconciliation";
 import { useMeta } from "../components/Shell";
 import { Empty, ErrorBox, Fig, Kind, Loading, PanelHead, Sev } from "../components/ui";
+import { useEntity } from "../lib/entity";
+import { useHashScroll } from "../lib/useHashScroll";
 import { isNum, money, mult, num, pct, pdPct, periodLabel } from "../lib/format";
 
 function fmt(unit: string | undefined, v: number | null | undefined): string {
@@ -34,10 +38,10 @@ export function Analysis() {
   const { id } = useParams();
   const nav = useNavigate();
   const meta = useMeta();
-  useEffect(() => { if (!id && meta.data?.showcase_group_id) nav(`/analysis/${meta.data.showcase_group_id}`, { replace: true }); }, [id, meta.data, nav]);
-  const [q, setQ] = useState("");
-  const search = useQuery({ queryKey: ["search", q], queryFn: () => api.get(`/api/search?q=${encodeURIComponent(q)}`), enabled: q.trim().length >= 2 });
+  const { gid } = useEntity();
+  useEffect(() => { const g = gid ?? meta.data?.showcase_group_id; if (!id && g) nav(`/analysis/${g}`, { replace: true }); }, [id, gid, meta.data, nav]);
   const a = useQuery({ queryKey: ["analysis", id], queryFn: () => api.get(`/api/groups/${id}/analysis`), enabled: !!id });
+  useHashScroll(!!a.data);
   const d = a.data;
   return (
     <div className="page">
@@ -45,18 +49,11 @@ export function Analysis() {
         <div>
           <div className="eyebrow"><span className="dot" />Financial analysis{d ? ` · ${d.sector_name}` : ""}</div>
           <h1 className="page-title">{d ? d.name : "Financial condition"} <em>{d ? "in context" : ""}</em></h1>
-          <p className="lede">Statements as received, ratios against sector peers, covenant sensitivity and consistency checks. <Kind k="observed" /> figures come from source records, <Kind k="calculated" /> ones are traceable arithmetic, <Kind k="model" /> ones are estimates.</p>
+          <p className="lede">Statements as received, ratios against sector peers, room under the covenants, and whether different records agree.</p>
         </div>
         <div className="head-actions" style={{ alignItems: "center" }}>
-          <div style={{ position: "relative" }}>
-            <input className="input" placeholder="Another company…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a company" style={{ minWidth: 240 }} />
-            {q.length >= 2 && search.data?.results?.length > 0 && (
-              <ul className="palette" style={{ position: "absolute", top: 34, right: 0, zIndex: 20, listStyle: "none", padding: 4, margin: 0, width: 320 }}>
-                {search.data.results.slice(0, 6).map((r: any) => <li key={r.group_id} style={{ padding: "6px 8px", cursor: "pointer" }} onClick={() => { setQ(""); nav(`/analysis/${r.group_id}`); }}>{r.name}<span className="sub" style={{ display: "block", color: "var(--muted)", fontSize: 11 }}>{r.sector_name}</span></li>)}
-              </ul>
-            )}
-          </div>
-          {id && <Link className="btn" to={`/obligor/${id}`}>Dossier</Link>}
+          {id && <Link className="btn" to={`/timeline/${id}`}>How it got here</Link>}
+          <CompanySearch onPick={(h) => nav(`/analysis/${h.id}`)} />
         </div>
       </div>
       {a.isError ? <ErrorBox error={a.error} /> : !d ? <Loading /> : (
@@ -70,7 +67,7 @@ export function Analysis() {
           </div>
           <div className="grid">
             <section className="panel c7">
-              <PanelHead label="01" title="Ratios against sector peers" tools={<span className="muted" style={{ fontSize: 11 }}>bar: peer interquartile range · tick: median · dot: this company</span>} />
+              <PanelHead label="01" title="Ratios against sector peers" tools={<span className="muted" style={{ fontSize: 11 }}>bar: middle half of peers · tick: median · dot: this company</span>} />
               <div className="tablewrap"><table className="t compact">
                 <thead><tr><th>Measure</th><th className="r">Value</th><th className="r">Year ago</th><th className="r">Peer median</th><th style={{ width: 160 }}>Position</th><th className="r">Percentile</th></tr></thead>
                 <tbody>{d.ratios.map((r: any) => (
@@ -92,16 +89,10 @@ export function Analysis() {
                   <p className="panel-note">{d.covenant.note}</p>
                 </>
               )}
-              <PanelHead label="03" title="Consistency checks" />
-              {d.consistency_checks.length === 0 ? <p className="panel-note">No checks available for this obligor.</p> : d.consistency_checks.map((c: any, i: number) => (
-                <div key={i} className="statusline" style={{ alignItems: "flex-start" }}>
-                  <span className={`lamp ${c.status === "consistent" ? "ok" : "bad"}`} />
-                  <div><b>{c.check}</b> · {periodLabel(c.period)} · {c.status}<div className="muted" style={{ fontSize: 12 }}>
-                    {c.schedule_total != null && <>Schedule {money(c.schedule_total)} vs balance sheet {money(c.balance_sheet)} (difference {money(c.difference)}). </>}
-                    {c.unreported != null && <>{money(c.unreported)} of positions not in the schedule{c.unexplained_parties?.length ? `; unexplained secured parties: ${c.unexplained_parties.join(", ")}` : ""}. </>}
-                    {c.note}</div></div>
-                </div>
-              ))}
+            </section>
+            <section className="panel c12" id="reconciliation">
+              <PanelHead label="03" title="Do the records agree?" tools={<Kind k="calculated" />} />
+              <Reconciliation r={d.reconciliation} gid={Number(id)} />
             </section>
             <section className="panel c7">
               <PanelHead label="04" title="Statements as received" tools={<Kind k="observed" />} />

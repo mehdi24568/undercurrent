@@ -3,23 +3,16 @@ import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Mark, POSITIONING } from "../components/Brand";
+import { Mark } from "../components/Brand";
 import { initials } from "../lib/format";
 
-// Currents running beneath a surface line, from near the surface to depth: the brand idea, drawn large and quiet.
+// A surface line with currents running beneath it to depth: the brand idea, drawn large and quiet.
 function Currents() {
-  const lines = Array.from({ length: 10 }, (_, i) => i);
   return (
-    // Anchored bottom-right; the surface line starts right of the headline and the teal node sits above the footer note,
-    // so neither crosses text at small window sizes (e.g. a 1366×768 laptop).
-    <svg viewBox="0 0 600 600" style={{ position: "absolute", right: -160, bottom: -190, width: 680, opacity: 0.9 }} aria-hidden="true">
-      <path d="M200 120 H560" stroke="#f3f1e9" strokeOpacity=".22" strokeWidth="2" />
-      {lines.map((i) => (
-        <path key={i} fill="none" stroke="#a9c9be" strokeOpacity={0.05 + i * 0.02} strokeWidth={1.2}
-          d={`M60 ${180 + i * 18} C 260 ${180 + i * 18}, 300 ${360 + i * 20}, 540 ${360 + i * 20}`} />
-      ))}
-      <circle cx="60" cy="342" r="6" fill="#3b8580" />
-      <circle cx="540" cy="540" r="7" fill="#a99468" /><circle cx="540" cy="540" r="20" fill="none" stroke="#a99468" strokeOpacity=".4" />
+    <svg viewBox="0 0 700 460" preserveAspectRatio="xMaxYMax slice" className="currents" aria-hidden="true">
+      <path d="M0 60H700" stroke="#94a3b8" strokeOpacity=".3" strokeWidth="1.5" />
+      {Array.from({ length: 12 }, (_, i) => <path key={i} fill="none" stroke="#2dd4bf" strokeOpacity={0.06 + i * 0.018} strokeWidth={1.2} d={`M0 ${104 + i * 17}C250 ${104 + i * 17} 330 ${250 + i * 18} 700 ${250 + i * 18}`} />)}
+      <circle cx="90" cy="60" r="5" fill="#f1f5f9" /><circle cx="560" cy="425" r="7" fill="#2dd4bf" />
     </svg>
   );
 }
@@ -41,23 +34,18 @@ export function Login() {
     <div className="login">
       <section className="login-art">
         <Currents />
-        <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12 }}>
-          <Mark size={40} reverse />
-          <div><div style={{ font: "600 22px/1 var(--font-serif)" }}>Undercurrent</div>
-            <div className="eyebrow" style={{ color: "#a9c9be", marginTop: 6 }}>Cross-market financial intelligence</div></div>
-        </div>
+        <div className="row" style={{ position: "relative", gap: 12 }}><Mark size={34} /><b style={{ fontSize: 17, letterSpacing: "-0.02em" }}>Undercurrent</b></div>
         <div style={{ position: "relative" }}>
           <h1>See what connects. <i>Understand what changes.</i> Act with evidence.</h1>
-          <p className="mt16">Undercurrent links fragmented financial records (loan systems, fund reports, registries, statements) into one picture of positions and relationships, surfaces what changed, traces every figure to its source and carries the work through investigation to a reviewed decision.</p>
+          <p className="mt16">Loan systems, fund reports, registries and company accounts, joined into one view of who we are exposed to and why. Every figure leads back to the record it came from.</p>
         </div>
-        <div className="footer-note" style={{ position: "relative", color: "#8fa5a6" }}>Demonstration build · synthetic dataset · all organisations fictional · decision support only</div>
       </section>
       <section className="login-form">
-        <div className="eyebrow">Sign in</div>
-        <h2 className="page-title" style={{ marginBottom: 16 }}>Halvane Bank <em>· portfolio intelligence</em></h2>
+        <h2 className="page-title" style={{ margin: "0 0 6px" }}>Halvane Bank N.A.</h2>
+        <p className="small ink2" style={{ margin: "0 0 18px" }}><span className="chip synthetic" style={{ marginRight: 8 }}>Synthetic data</span>The bank, its borrowers and every other organisation are fictional.</p>
         {demo ? (
           <>
-            <p className="lede small" style={{ marginBottom: 16 }}>Demo mode: choose a persona. Roles are enforced on the server: analysts investigate and draft, credit officers approve (four-eyes), administrators manage settings.</p>
+            <p className="small" style={{ margin: "0 0 10px" }}>Choose who to work as. Each role can do different things.</p>
             {(users.data?.users || []).map((u: any) => (
               <button key={u.username} className="persona" onClick={() => go(u.username)} disabled={!!busy}>
                 <span className="avatar">{initials(u.display_name)}</span>
@@ -75,7 +63,6 @@ export function Login() {
         )}
         {users.isError && <div className="errorbox mt16">The local service is not reachable yet. If you started it yourself, check that it is running.</div>}
         {err && <div className="errorbox mt16">{err}</div>}
-        <p className="footer-note" style={{ marginTop: 24 }}>{POSITIONING}</p>
       </section>
     </div>
   );

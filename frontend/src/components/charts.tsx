@@ -2,7 +2,7 @@
 import { scaleBand, scaleLinear, scaleLog, scalePoint } from "d3-scale";
 import { area, curveMonotoneX, curveStepAfter, line } from "d3-shape";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isNum } from "../lib/format";
+import { isNum, money, tick } from "../lib/format";
 
 export function useWidth<T extends HTMLElement>(min = 200): [React.RefObject<T>, number] {
   const ref = useRef<T>(null);
@@ -157,8 +157,12 @@ export function Sparkline({ values, width = 72, height = 20, color = "var(--ink-
 // ------------------------------------------------------------------ horizontal bars (optionally two stacked segments)
 export interface BarRow { key: string; label: ReactNode; a: number; b?: number; note?: ReactNode; onClick?: () => void }
 
-export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWidth = 190 }: {
-  rows: BarRow[]; aLabel: string; bLabel?: string; format: (v: number) => string; refs?: { v: number; label: string }[]; max?: number; labelWidth?: number;
+/** Near and through funds: the same two colours wherever our exposure is split. */
+export const EXPOSURE_TONES: [string, string] = ["var(--x-direct)", "var(--x-fund)"];
+const SERIES_TONES: [string, string] = ["var(--s1)", "var(--s2)"];
+
+export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWidth = 190, tones = SERIES_TONES }: {
+  tones?: [string, string]; rows: BarRow[]; aLabel: string; bLabel?: string; format: (v: number) => string; refs?: { v: number; label: string }[]; max?: number; labelWidth?: number;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>(260);
   const [tip, setTip] = useState<TipState | null>(null);
@@ -172,7 +176,7 @@ export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWid
   return (
     <div className="chart" ref={ref}>
       <div className="between">
-        <Legend items={[{ label: aLabel, color: "var(--s1)", square: true }, ...(bLabel ? [{ label: bLabel, color: "var(--s2)", square: true }] : [])]} />
+        <Legend items={[{ label: aLabel, color: tones[0], square: true }, ...(bLabel ? [{ label: bLabel, color: tones[1], square: true }] : [])]} />
         <TableToggle on={table} set={setTable} />
       </div>
       {table ? (
@@ -193,13 +197,13 @@ export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWid
                  onMouseMove={(e) => {
                    const rect = (e.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect();
                    setTip({ x: e.clientX - rect.left, y: y0 + 10, title: typeof r.label === "string" ? r.label : r.key, rows: [
-                     { label: aLabel, value: format(r.a), color: "var(--s1)" }, ...(bLabel ? [{ label: bLabel, value: format(r.b || 0), color: "var(--s2)" }, { label: "Total", value: format(total(r)) }] : [])] });
+                     { label: aLabel, value: format(r.a), color: tones[0] }, ...(bLabel ? [{ label: bLabel, value: format(r.b || 0), color: tones[1] }, { label: "Total", value: format(total(r)) }] : [])] });
                  }} onMouseLeave={() => setTip(null)}>
                 <rect x={0} y={-2} width={width} height={rowH} fill="transparent" />
                 <foreignObject x={0} y={0} width={lw - 10} height={rowH - 4}><div className="small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "18px" }}>{r.label}</div></foreignObject>
-                <rect x={lw} y={4} width={Math.max(0, wa)} height={10} fill="var(--s1)" rx={wb > 0 ? 0 : 2} />
-                {wb > 0 && <rect x={lw + wa + 2} y={4} width={Math.max(0, wb - 2)} height={10} fill="var(--s2)" rx={2} />}
-                <text className="dlabel" x={lw + wa + wb + 6} y={13} style={{ font: "500 11px var(--font-mono)" }}>{format(total(r))}</text>
+                <rect x={lw} y={4} width={Math.max(0, wa)} height={10} fill={tones[0]} rx={wb > 0 ? 0 : 2} />
+                {wb > 0 && <rect x={lw + wa + 2} y={4} width={Math.max(0, wb - 2)} height={10} fill={tones[1]} rx={2} />}
+                <text className="dlabel" x={lw + wa + wb + 6} y={13} style={{ font: "500 11px var(--font-mono)", paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 5 }}>{format(total(r))}</text>
                 {r.note && <foreignObject x={lw + wa + wb + 64} y={0} width={Math.max(0, width - (lw + wa + wb + 64))} height={rowH - 4}><div className="tiny" style={{ lineHeight: "18px", whiteSpace: "nowrap" }}>{r.note}</div></foreignObject>}
               </g>
             );
@@ -255,8 +259,11 @@ export function Waterfall({ rows, format, title }: { rows: WaterfallRow[]; forma
 }
 
 // ------------------------------------------------------------------ stacked columns over periods (two series, same unit)
-export function StackedColumns({ data, aLabel, bLabel, format, height = 170, xFormat = (x: string) => x }: {
-  data: { x: string; a: number; b: number }[]; aLabel: string; bLabel: string; format: (v: number) => string; height?: number; xFormat?: (x: string) => string;
+/** Amounts on a scale are round, so they carry no decimals. */
+const mark = (format: (v: number) => string, v: number) => (format === money ? tick(v) : format(v));
+
+export function StackedColumns({ data, aLabel, bLabel, format, height = 170, xFormat = (x: string) => x, tones = SERIES_TONES }: {
+  tones?: [string, string]; data: { x: string; a: number; b: number }[]; aLabel: string; bLabel: string; format: (v: number) => string; height?: number; xFormat?: (x: string) => string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
@@ -267,18 +274,18 @@ export function StackedColumns({ data, aLabel, bLabel, format, height = 170, xFo
   const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor((width - m.l) / 70))));
   return (
     <div className="chart" ref={ref}>
-      <div className="between"><Legend items={[{ label: aLabel, color: "var(--s1)", square: true }, { label: bLabel, color: "var(--s2)", square: true }]} /><TableToggle on={table} set={setTable} /></div>
+      <div className="between"><Legend items={[{ label: aLabel, color: tones[0], square: true }, { label: bLabel, color: tones[1], square: true }]} /><TableToggle on={table} set={setTable} /></div>
       {table ? <DataTable head={["Period", aLabel, bLabel]} rows={data.map((d) => [xFormat(d.x), format(d.a), format(d.b)])} /> : (
         <svg width={width} height={height} role="img" aria-label={`${aLabel} and ${bLabel} by period`}>
-          {y.ticks(4).map((t) => <g key={t}><line className="gridline" x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} /><text className="tick" x={m.l - 6} y={y(t) + 3} textAnchor="end">{format(t)}</text></g>)}
+          {y.ticks(4).map((t) => <g key={t}><line className="gridline" x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} /><text className="tick" x={m.l - 6} y={y(t) + 3} textAnchor="end">{mark(format, t)}</text></g>)}
           {data.map((d, i) => {
             const bx = x(d.x) ?? 0, bw = x.bandwidth();
             const ya = y(d.a), yb = y(d.a + d.b);
             return (
-              <g key={d.x} onMouseMove={() => setTip({ x: bx + bw, y: yb, title: xFormat(d.x), rows: [{ label: aLabel, value: format(d.a), color: "var(--s1)" }, { label: bLabel, value: format(d.b), color: "var(--s2)" }, { label: "Total", value: format(d.a + d.b) }] })} onMouseLeave={() => setTip(null)}>
+              <g key={d.x} onMouseMove={() => setTip({ x: bx + bw, y: yb, title: xFormat(d.x), rows: [{ label: aLabel, value: format(d.a), color: tones[0] }, { label: bLabel, value: format(d.b), color: tones[1] }, { label: "Total", value: format(d.a + d.b) }] })} onMouseLeave={() => setTip(null)}>
                 <rect x={bx - 2} y={m.t} width={bw + 4} height={height - m.t - m.b} fill="transparent" />
-                <rect x={bx} y={ya} width={bw} height={Math.max(0, height - m.b - ya)} fill="var(--s1)" />
-                {d.b > 0 && <rect x={bx} y={yb} width={bw} height={Math.max(0, ya - yb - 2)} fill="var(--s2)" rx={2} />}
+                <rect x={bx} y={ya} width={bw} height={Math.max(0, height - m.b - ya)} fill={tones[0]} />
+                {d.b > 0 && <rect x={bx} y={yb} width={bw} height={Math.max(0, ya - yb - 2)} fill={tones[1]} rx={2} />}
                 {showTick(i, data.length, every) && <text className="tick" x={bx + bw / 2} y={height - 8} textAnchor="middle">{xFormat(d.x)}</text>}
               </g>
             );
@@ -331,7 +338,7 @@ export function LossChart({ a, b, aLabel, bLabel, markers = [], height = 200, fo
           </g>
         ))}
         <line className="axisline" x1={m.l} x2={width - m.r} y1={height - m.b} y2={height - m.b} />
-        {x.ticks(6).map((t) => <text key={t} className="tick" x={x(t)} y={height - 8} textAnchor="middle">{format(t)}</text>)}
+        {x.ticks(6).map((t) => <text key={t} className="tick" x={x(t)} y={height - 8} textAnchor="middle">{mark(format, t)}</text>)}
       </svg>
       <Tip t={tip} />
     </div>
@@ -363,7 +370,7 @@ export function ExceedanceChart({ series, height = 200, format }: { series: { la
           </g>
         ))}
         <line className="axisline" x1={m.l} x2={width - m.r} y1={height - m.b} y2={height - m.b} />
-        {x.ticks(5).map((t) => <text key={t} className="tick" x={x(t)} y={height - 8} textAnchor="middle">{format(t)}</text>)}
+        {x.ticks(5).map((t) => <text key={t} className="tick" x={x(t)} y={height - 8} textAnchor="middle">{mark(format, t)}</text>)}
       </svg>
       <Tip t={tip} />
     </div>

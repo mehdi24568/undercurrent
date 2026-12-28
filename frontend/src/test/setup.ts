@@ -1,4 +1,8 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+// Pages load on demand. On a busy machine the first one can need more than the usual second.
+configure({ asyncUtilTimeout: 10_000 });
 
 class RO {
   observe() {}

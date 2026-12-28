@@ -5,19 +5,23 @@ import { Loading } from "./components/ui";
 import { Analysis } from "./pages/Analysis";
 import { CaseDetail, Cases } from "./pages/Cases";
 import { ChartPage } from "./pages/ChartPage";
+import { Connected } from "./pages/Connected";
 import { CrossMarket } from "./pages/CrossMarket";
 import { DataPage } from "./pages/DataPage";
 import { Dossier } from "./pages/Dossier";
 import { Entities } from "./pages/Entities";
 import { Exposure } from "./pages/Exposure";
 import { Feed } from "./pages/Feed";
+import { FundPage } from "./pages/Fund";
 import { Investigations } from "./pages/Investigations";
 import { Login } from "./pages/Login";
 import { Models } from "./pages/Models";
 import { Overview } from "./pages/Overview";
 import { Portfolio } from "./pages/Portfolio";
+import { Relationships } from "./pages/Relationships";
 import { Scenarios } from "./pages/Scenarios";
 import { SettingsPage } from "./pages/Settings";
+import { TimelinePage } from "./pages/Timeline";
 import { Value } from "./pages/Value";
 
 // v0.1 paths kept as redirects so bookmarks and exported links still work
@@ -37,12 +41,18 @@ export function App() {
         <Route path="/overview" element={<Overview />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/portfolio" element={<Portfolio />} />
+        <Route path="/connected" element={<Connected />} />
+        <Route path="/connected/:id" element={<Connected />} />
         <Route path="/exposure" element={<Exposure />} />
+        <Route path="/fund/:id" element={<FundPage />} />
+        <Route path="/relationships" element={<Relationships />} />
         <Route path="/entities" element={<Entities />} />
         <Route path="/cross-market" element={<CrossMarket />} />
         <Route path="/network" element={<ChartPage />} />
         <Route path="/analysis" element={<Analysis />} />
         <Route path="/analysis/:id" element={<Analysis />} />
+        <Route path="/timeline" element={<TimelinePage />} />
+        <Route path="/timeline/:id" element={<TimelinePage />} />
         <Route path="/scenarios" element={<Scenarios />} />
         <Route path="/investigations" element={<Investigations />} />
         <Route path="/investigations/:id" element={<Investigations />} />

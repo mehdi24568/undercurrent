@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { BarList, LineChart, LossChart, StackedColumns } from "../components/charts";
+import { BarList, EXPOSURE_TONES, LineChart, LossChart, StackedColumns } from "../components/charts";
 import { ErrorBox, Fig, Loading, PanelHead, RiskDot, SECTOR_SHORT, Sev } from "../components/ui";
 import { BUCKET_LABELS, money, pct, pdPct, periodEnd, periodLabel } from "../lib/format";
 import { useMeta } from "../components/Shell";
@@ -19,7 +19,7 @@ function HeatMatrix({ rows, onPick }: { rows: { sector: string; label: string; v
               <td className="name" style={{ whiteSpace: "nowrap" }}>{r.label}</td>
               {r.values.map((v, i) => {
                 const s = step(v);
-                return <td key={i} className="cell"><div style={{ background: s < 0 ? "transparent" : `var(--seq-${s})`, color: s >= 5 ? "#fff" : "var(--ink)" }}>{v > 0 ? v.toFixed(0) : "·"}</div></td>;
+                return <td key={i} className="cell"><div style={{ background: s < 0 ? "transparent" : `var(--seq-${s})`, color: s >= 6 ? "var(--on-seq)" : s === 5 ? "#fff" : "var(--ink)" }}>{v > 0 ? v.toFixed(0) : "·"}</div></td>;
               })}
               <td className="r num">{money(r.total)}</td>
             </tr>
@@ -80,7 +80,7 @@ export function Book() {
               <BarList rows={large.map((g: any) => ({ key: String(g.lead_group_id), a: g.direct_ead / s.tier1_capital, b: g.lt_ead / s.tier1_capital,
                 label: <span>{g.hidden_by_direct_view && <span className="sev critical" style={{ marginRight: 6 }}><i /></span>}{g.name.replace(" (connected group)", "")}{g.members.length > 1 && <span className="muted"> +{g.members.length - 1}</span>}</span>,
                 onClick: () => nav(`/obligor/${g.lead_group_id}`) }))}
-                aLabel="Direct" bLabel="Look-through" format={(v) => pct(v, 1)} refs={[{ v: 0.1, label: "10% large exposure" }, { v: 0.25, label: "25% limit" }]} max={0.27} />
+                aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={(v) => pct(v, 1)} refs={[{ v: 0.1, label: "10% large exposure" }, { v: 0.25, label: "25% limit" }]} max={0.27} />
               <p className="panel-note"><span className="sev critical"><i />Hidden</span> exceeds the 10% threshold only once look-through and connected counterparties are counted. Tier 1 capital (synthetic) {money(s.tier1_capital)}.</p>
             </section>
 
@@ -101,7 +101,7 @@ export function Book() {
             </section>
             <section className="panel c5">
               <PanelHead label="04" title="Exposure by 12-month PD band" />
-              <StackedColumns data={d.risk_distribution.map((r: any) => ({ x: r.bucket, a: r.direct_ead, b: r.lt_ead }))} aLabel="Direct" bLabel="Look-through" format={(v) => money(v, 0)} />
+              <StackedColumns data={d.risk_distribution.map((r: any) => ({ x: r.bucket, a: r.direct_ead, b: r.lt_ead }))} aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={money} />
               <p className="panel-note">{d.risk_distribution.map((r: any) => `${r.bucket}: ${r.obligors}`).join(" · ")} obligors</p>
             </section>
 
@@ -127,7 +127,7 @@ export function Book() {
             </section>
             <section className="panel c5">
               <PanelHead label="06" title="Book over time" />
-              <StackedColumns data={d.trend.map((t: any) => ({ x: t.period, a: t.direct_ead, b: t.lt_ead }))} aLabel="Direct" bLabel="Look-through" format={(v) => money(v, 0)} xFormat={periodLabel} height={150} />
+              <StackedColumns data={d.trend.map((t: any) => ({ x: t.period, a: t.direct_ead, b: t.lt_ead }))} aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={money} xFormat={periodLabel} height={150} />
               <LineChart height={120} series={[{ key: "ewpd", label: "EAD-weighted 12-month PD", color: "var(--s1)", points: d.trend.map((t: any) => ({ x: t.period, y: t.ewpd })) }]} yFormat={(v) => pct(v, 1)} xFormat={periodLabel} title="EAD-weighted PD over time" />
               <p className="panel-note">Historical PDs are re-scored with the current model (in-sample before 2025).</p>
             </section>
@@ -135,7 +135,7 @@ export function Book() {
             <section className="panel c6">
               <PanelHead label="07" title="Sponsor concentration" />
               <BarList rows={d.concentrations.sponsor.slice(0, 10).map((r: any) => ({ key: r.key, label: <span>{r.label} <span className="muted tiny">· {r.obligors}</span></span>, a: r.direct_ead, b: r.lt_ead }))}
-                aLabel="Direct" bLabel="Look-through" format={(v) => money(v, 0)} />
+                aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={(v) => money(v, 0)} />
             </section>
             <section className="panel c6">
               <PanelHead label="08" title="Funds we finance (back-leverage)" />

@@ -5,30 +5,30 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
   <title>Undercurrent</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #142b36; color: #f3f1e9; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+    html, body { margin: 0; height: 100%; background: #0b0f17; color: #f1f5f9; font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
     .wrap { height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 30px 34px 24px; box-sizing: border-box; -webkit-app-region: drag; }
     .brand { display: flex; align-items: center; gap: 14px; }
-    .brand b { font: 600 24px Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }
-    .brand small { display: block; font: 500 10px ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: #a9c9be; margin-top: 4px; }
-    .status { color: #cfd8d4; min-height: 44px; }
-    .bar { height: 3px; background: rgba(169, 201, 190, .18); border-radius: 2px; overflow: hidden; margin: 10px 0 0; }
-    .bar i { display: block; height: 100%; width: 30%; background: #a9c9be; animation: slide 1.4s ease-in-out infinite; }
+    .brand b { font: 650 23px Inter, "Segoe UI", system-ui, sans-serif; letter-spacing: -0.02em; }
+    .brand small { display: block; font: 500 10px ui-monospace, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: #7e8ca1; margin-top: 4px; }
+    .status { color: #a3b1c4; min-height: 44px; }
+    .bar { height: 3px; background: rgba(148, 163, 184, .18); border-radius: 2px; overflow: hidden; margin: 10px 0 0; }
+    .bar i { display: block; height: 100%; width: 30%; background: #2dd4bf; animation: slide 1.4s ease-in-out infinite; }
     @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
-    .err .bar { display: none; } .err .status { color: #f1bfa9; }
+    .err .bar { display: none; } .err .status { color: #f87171; }
     .acts { display: none; gap: 8px; margin-top: 12px; -webkit-app-region: no-drag; }
     .err .acts { display: flex; }
-    button { font: inherit; background: transparent; color: #f3f1e9; border: 1px solid rgba(169, 201, 190, .45); border-radius: 3px; padding: 5px 12px; cursor: pointer; }
-    button.primary { background: #a9c9be; color: #142b36; border-color: #a9c9be; }
-    .foot { font: 10.5px ui-monospace, Consolas, monospace; color: #8fa5a6; }
+    button { font: inherit; background: transparent; color: #f1f5f9; border: 1px solid rgba(148, 163, 184, .42); border-radius: 3px; padding: 5px 12px; cursor: pointer; }
+    button.primary { background: #e2e8f0; color: #0b0f17; border-color: #e2e8f0; }
+    .foot { font: 10.5px ui-monospace, Consolas, monospace; color: #7e8ca1; }
   </style>
 </head>
 <body>
   <div class="wrap" id="wrap">
     <div class="brand">
       <svg width="44" height="44" viewBox="0 0 64 64" aria-hidden="true">
-        <rect width="64" height="64" rx="14" fill="#F3F1E9" />
-        <path d="M14 19.5H50" stroke="#142B36" stroke-width="4.5" stroke-linecap="round" />
-        <path d="M15.5 30.5C28 30.5 30.5 45.5 46.5 45.5" fill="none" stroke="#1E5960" stroke-width="4.5" stroke-linecap="round" />
+        <rect width="64" height="64" rx="14" fill="#142B36" />
+        <path d="M14 19.5H50" stroke="#F3F1E9" stroke-width="4.5" stroke-linecap="round" />
+        <path d="M15.5 30.5C28 30.5 30.5 45.5 46.5 45.5" fill="none" stroke="#A9C9BE" stroke-width="4.5" stroke-linecap="round" />
         <circle cx="15.5" cy="30.5" r="4.2" fill="#3B8580" /><circle cx="47" cy="45.5" r="5" fill="#A99468" />
       </svg>
       <div><b>Undercurrent</b><small>Financial intelligence</small></div>

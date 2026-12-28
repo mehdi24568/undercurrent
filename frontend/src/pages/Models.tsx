@@ -4,10 +4,11 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { BarList, CalibrationChart, LineChart } from "../components/charts";
 import { Empty, ErrorBox, Fig, Loading, PanelHead } from "../components/ui";
-import { num, pct, periodLabel, titleCase } from "../lib/format";
+import { money, num, pct, periodLabel, titleCase } from "../lib/format";
+import type { Waterfall } from "../types";
 
 const NAMES: Record<string, string> = {
-  hazard_gbm_full: "Hazard GBM + network (champion)", gbm_full: "GBM + network (12m classifier)", gbm_financial: "GBM, financial features only",
+  hazard_gbm_full: "Hazard GBM, all features (champion)", gbm_full: "GBM, all features", gbm_financial: "GBM, financial features only",
   lr_full: "Logistic regression, all features", random_forest: "Random forest, all features", mlp_full: "Neural net (MLP), all features", lr_ratio_scorecard: "Ratio scorecard (6-ratio LR)",
   internal_grade_rule: "Bank internal grade (baseline)", covenant_rule: "Covenant-breach rule (baseline)",
 };
@@ -72,23 +73,21 @@ export function Models() {
                 </table>
               </div>
               <p className="panel-note">CIs: cluster bootstrap over obligor groups (300 resamples). *Covenant rule: precision of a binary alert. Internal grade AUC uses bank-direct obligors only.</p>
-              <div className="callout info mt8">
-                <b>Network features, measured honestly.</b> Adding network and reconciliation features to the GBM changes test AUC by {ev.bootstrap_ci.delta_auc_network?.mean >= 0 ? "+" : ""}{ev.bootstrap_ci.delta_auc_network?.mean?.toFixed(3)} (95% CI {ev.bootstrap_ci.delta_auc_network?.ci?.map((x: number) => x.toFixed(3)).join(" to ")}): not significant in aggregate. On the {ev.models.network_evidence_subset?.rows} obligor-quarters carrying network evidence, AUC is {ev.models.network_evidence_subset?.gbm_full?.auc?.toFixed(3)} with them vs {ev.models.network_evidence_subset?.gbm_financial?.auc?.toFixed(3)} without. Their main value is the deterministic hidden-leverage reconciliation, which does not depend on the PD model.
-              </div>
             </section>
+            <NetworkValue ev={ev} an={an} contagion={q.data.portfolio?.contagion_addon} />
             <Threshold ev={ev} />
             <section className="panel c5">
-              <PanelHead label="03" title="Are the PD levels right?" />
+              <PanelHead label="04" title="Are the PD levels right?" />
               <CalibrationChart pts={ev.calibration.hazard_gbm_full} />
               <p className="panel-note">Tenths of the test rows by predicted PD. On average the model said {pct(cal.mean_pd, 1)} and {pct(cal.observed_rate, 1)} defaulted: the calibration quarters had more defaults than the test quarters. The slope is {cal.slope.toFixed(2)}, where 1 would be ideal. The model used on today's book was calibrated again on {sp ? `${periodLabel(sp.production_calibration[0])} to ${periodLabel(sp.production_calibration[1])}` : "later quarters"}; its accuracy cannot be known until those outcomes are in.</p>
             </section>
             <section className="panel c6">
-              <PanelHead label="04" title="Stability: AUC by test quarter" />
+              <PanelHead label="05" title="Stability: AUC by test quarter" />
               <LineChart height={170} series={[{ key: "auc", label: "AUC", color: "var(--s1)", points: Object.entries(ev.stability.auc_by_quarter).map(([p, v]: [string, any]) => ({ x: p, y: v.auc })) }]} yFormat={(v) => v.toFixed(2)} xFormat={periodLabel} yMin={0.5} yMax={1} />
               <p className="panel-note">PSI of score distribution, train vs test: {ev.stability.psi_train_vs_test.toFixed(3)} (under 0.1 is usually read as stable). Inputs move more than the score: {ev.stability.feature_drift.slice(0, 3).map((f: any) => f.label).join(", ")} drift most. {ev.stability.feature_drift_note}</p>
             </section>
             <section className="panel c6">
-              <PanelHead label="05" title="Share of defaults flagged in advance" />
+              <PanelHead label="06" title="Share of defaults flagged in advance" />
               <BarList rows={[
                 { key: "h5", label: "Model PD ≥ 5%", a: ev.lead_time.hazard_pd_ge_5pct.detected_share, note: <span className="muted">median {ev.lead_time.hazard_pd_ge_5pct.median_lead_quarters}q ahead</span> },
                 { key: "h10", label: "Model PD ≥ 10%", a: ev.lead_time.hazard_pd_ge_10pct.detected_share, note: <span className="muted">median {ev.lead_time.hazard_pd_ge_10pct.median_lead_quarters}q ahead</span> },
@@ -98,11 +97,11 @@ export function Models() {
               <p className="panel-note">Alert burden at PD ≥ 5%: {pct(ev.operational.alert_burden.pd_ge_5pct.alert_rate, 0)} of obligor-quarters (~{ev.operational.alert_burden.pd_ge_5pct.alerts_per_quarter}/quarter), precision {pct(ev.operational.alert_burden.pd_ge_5pct.precision, 0)}.</p>
             </section>
             <section className="panel c6">
-              <PanelHead label="06" title="What the model uses most" />
+              <PanelHead label="07" title="What the model uses most" />
               <BarList rows={ev.importance.slice(0, 12).map((f: any) => ({ key: f.feature, label: f.label, a: f.gain_share }))} aLabel="Share of total split gain" format={(v) => pct(v, 1)} labelWidth={240} />
             </section>
             <section className="panel c6">
-              <PanelHead label="07" title="Finding hidden debt (planted cases)" />
+              <PanelHead label="08" title="Finding hidden debt (planted cases)" />
               {an ? (
                 <table className="t compact">
                   <thead><tr><th>Detector</th><th className="r">AUC</th><th className="r">PR-AUC</th><th className="r">Recall @top 5%</th></tr></thead>
@@ -115,7 +114,7 @@ export function Models() {
             {q.data.alert_backtest && <Alerts b={q.data.alert_backtest} />}
             {q.data.entity_resolution && <Matching er={q.data.entity_resolution} />}
             <section className="panel c12">
-              <PanelHead label="10" title="Limitations" />
+              <PanelHead label="11" title="Limitations" />
               <ul className="small ink2" style={{ columns: 2, columnGap: 40, margin: 0 }}>
                 <li>Synthetic data: every result reflects the generator's assumptions. Real defaults are rarer, messier and partly unpredictable.</li>
                 <li>Test window holds {ev.sizes.test_defaulting_groups} defaulting groups, so confidence intervals are wide.</li>
@@ -135,6 +134,32 @@ export function Models() {
   );
 }
 
+/** Where relationship data earns its place, and where it does not. Every figure comes from a stored run or from today's records. */
+function NetworkValue({ ev, an, contagion }: { ev: any; an: any; contagion: any }) {
+  const book = useQuery({ queryKey: ["waterfall", "book"], queryFn: () => api.get<Waterfall>("/api/exposure/waterfall") });
+  const d = ev.bootstrap_ci.delta_auc_network;
+  const s = ev.models.network_evidence_subset;
+  const h = book.data?.headline;
+  const crosses = d && d.ci[0] < 0 && d.ci[1] > 0;
+  return (
+    <section className="panel c12" id="network-value">
+      <PanelHead label="02" title="Do relationships make the default model better?" />
+      <p style={{ margin: "0 0 10px", maxWidth: "95ch" }}>{!d ? "This was not measured in the stored run." : crosses ? <><b>Not measurably.</b> The same model with and without network features ranks defaults about equally well, and the range of the difference includes zero. Relationship data is used for other work, shown below.</> : <><b>The difference is outside its error range on this test.</b> It was measured once, on synthetic data.</>}</p>
+      <div className="tablewrap"><table className="t compact">
+        <thead><tr><th>What relationships are used for</th><th>Measured result</th><th>What it supports</th></tr></thead>
+        <tbody>
+          {d && <tr><td><b>Ranking companies by default risk</b></td><td className="num">{d.mean >= 0 ? "+" : ""}{d.mean.toFixed(3)} AUC, 95% range {d.ci.map((x: number) => x.toFixed(3)).join(" to ")}</td><td className="small ink2">{crosses ? "No claim of better prediction." : "A small gain on this test only."}</td></tr>}
+          {s?.gbm_full && <tr><td><b>The same, only where links exist</b><span className="sub">{num(s.rows, 0)} company-quarters, {s.positives} defaults</span></td><td className="num">AUC {s.gbm_full.auc.toFixed(3)} with, {s.gbm_financial.auc.toFixed(3)} without</td><td className="small ink2">No range was computed for this subset, so the gap is not evidence of a gain.</td></tr>}
+          {h && <tr><td><b>Adding up exposure</b><span className="sub">arithmetic on records, no model</span></td><td className="num">{money(h.beyond_direct)} of {money(h.total)} lies beyond the direct view</td><td className="small ink2">Finds exposure that a list of our own loans misses. <Link className="ext" to="/connected">Show it</Link></td></tr>}
+          {an?.group_detection && <tr><td><b>Finding debt outside the schedule</b><span className="sub">rule on filings and fund reports</span></td><td className="num">{an.group_detection.detected} of {an.group_detection.groups} planted cases found</td><td className="small ink2">Shows the rule works on cases planted for it. It says nothing about how often real ones can be found.</td></tr>}
+          {contagion && <tr><td><b>Losses that spread between companies</b><span className="sub">simulation, transmission is an assumption</span></td><td className="num">{pct(contagion.es_99_pct)} more loss in the worst 1% of years</td><td className="small ink2">A size for the question “what if”. The strength of transmission is chosen, not estimated.</td></tr>}
+        </tbody>
+      </table></div>
+      <p className="panel-note">Relationships also explain an alert: each one names the records and parties behind it. That helps a reader check it, but we have not measured by how much.</p>
+    </section>
+  );
+}
+
 const CUTS: Record<string, string> = { pd_ge_5pct: "PD ≥ 5%", pd_ge_10pct: "PD ≥ 10%", pd_ge_20pct: "PD ≥ 20%", top_decile: "Riskiest tenth" };
 
 /** Confusion matrix at a chosen cut-off. */
@@ -143,7 +168,7 @@ function Threshold({ ev }: { ev: any }) {
   const c = ev.operational.confusion[cut];
   return (
     <section className="panel c7">
-      <PanelHead label="02" title="What a cut-off catches and misses" tools={<div className="seg">{Object.entries(CUTS).filter(([k]) => ev.operational.confusion[k]).map(([k, l]) => <button key={k} className={cut === k ? "on" : ""} aria-pressed={cut === k} onClick={() => setCut(k)}>{l}</button>)}</div>} />
+      <PanelHead label="03" title="What a cut-off catches and misses" tools={<div className="seg">{Object.entries(CUTS).filter(([k]) => ev.operational.confusion[k]).map(([k, l]) => <button key={k} className={cut === k ? "on" : ""} aria-pressed={cut === k} onClick={() => setCut(k)}>{l}</button>)}</div>} />
       <div className="tablewrap"><table className="t compact" aria-label="Confusion matrix">
         <thead><tr><th>Test company-quarters</th><th className="r">Defaulted within a year</th><th className="r">Did not</th><th className="r">Total</th></tr></thead>
         <tbody>
@@ -164,7 +189,7 @@ function Alerts({ b }: { b: any }) {
   const rows = (Object.entries(b.by_code) as [string, any][]).sort((x, y) => y[1].alerts - x[1].alerts);
   return (
     <section className="panel c12">
-      <PanelHead label="08" title="How often each alert was right" tools={<span className="muted tiny">{b.periods.length} unseen quarters · {num(b.obligor_quarters, 0)} company-quarters · {b.defaults_in_window} defaults</span>} />
+      <PanelHead label="09" title="How often each alert was right" tools={<span className="muted tiny">{b.periods.length} unseen quarters · {num(b.obligor_quarters, 0)} company-quarters · {b.defaults_in_window} defaults</span>} />
       <div className="tablewrap"><table className="t compact">
         <thead><tr><th>Alert</th><th className="r">Raised</th><th className="r">Companies</th><th className="r">Followed by default</th><th className="r">95% range</th><th className="r">Share of defaults</th><th className="r">Times average</th><th className="r">Typical lead</th><th>Reading</th></tr></thead>
         <tbody>
@@ -196,7 +221,7 @@ function Matching({ er }: { er: any }) {
   );
   return (
     <section className="panel c12">
-      <PanelHead label="09" title="Matching names to companies" tools={<Link className="btn sm" to="/data?tab=resolution">Review queue</Link>} />
+      <PanelHead label="10" title="Matching names to companies" tools={<Link className="btn sm" to="/data?tab=resolution">Review queue</Link>} />
       <div className="tablewrap"><table className="t compact">
         <thead><tr><th>Test</th><th className="r">Links that are right</th><th className="r">Names linked</th><th className="r">Wrong links</th><th className="r">Missed links</th><th className="r">Sent to a person</th></tr></thead>
         <tbody>
@@ -219,7 +244,7 @@ function ModelIntegrity({ ev }: { ev: any }) {
   return (
     <div className="grid" style={{ marginTop: 22 }}>
       <section className="panel c6">
-        <PanelHead label="11" title="Information timing: what the look-ahead was worth" />
+        <PanelHead label="12" title="Information timing: what the look-ahead was worth" />
         <p className="panel-note" style={{ marginTop: 0 }}>{ev.information_design}</p>
         {la && <table className="t compact" style={{ marginTop: 8 }}>
           <thead><tr><th>Design</th><th className="r">Test AUC</th><th className="r">PR-AUC</th><th className="r">Brier</th><th className="r">Rows</th></tr></thead>
@@ -231,7 +256,7 @@ function ModelIntegrity({ ev }: { ev: any }) {
         {dq && <p className="panel-note">Data-quality stress: {dq.description}. AUC {dq.baseline.auc.toFixed(3)} → {dq.degraded.auc.toFixed(3)} ({dq.rows_degraded} rows degraded).</p>}
       </section>
       <section className="panel c6">
-        <PanelHead label="12" title="Performance by segment (champion, test)" />
+        <PanelHead label="13" title="Performance by segment (champion, test)" />
         <div className="tablewrap"><table className="t compact">
           <thead><tr><th>Segment</th><th className="r">Rows</th><th className="r">Defaults</th><th className="r">AUC</th><th className="r">PR-AUC</th><th className="r">Mean PD vs observed</th></tr></thead>
           <tbody>{seg.map(([k, s]) => (
@@ -242,7 +267,7 @@ function ModelIntegrity({ ev }: { ev: any }) {
         </table></div>
       </section>
       <section className="panel c12">
-        <PanelHead label="13" title="Assumption register" tools={<span className="muted" style={{ fontSize: 12 }}>every parameter behind a headline number</span>} />
+        <PanelHead label="14" title="Assumption register" tools={<span className="muted" style={{ fontSize: 12 }}>every parameter behind a headline number</span>} />
         {!defs.data ? <Loading lines={3} /> : (
           <div className="tablewrap"><table className="t compact">
             <thead><tr><th>Assumption</th><th>Value</th><th>Kind</th><th>Note</th></tr></thead>

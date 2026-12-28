@@ -16,6 +16,12 @@ export function money(v: number | null | undefined, digits = 1): string {
   return `${v.toFixed(2)}m`;
 }
 
+/** Scale marks: the unit stays on the number, and round values carry no decimals. */
+export function tick(v: number): string {
+  const x = Number((Math.abs(v) >= 1000 ? v / 1000 : v).toPrecision(6));
+  return x === 0 ? "0" : `${x}${Math.abs(v) >= 1000 ? "bn" : "m"}`;
+}
+
 export function pct(v: number | null | undefined, digits = 1): string {
   if (!isNum(v)) return "—";
   return `${(v * 100).toFixed(digits)}%`;

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -99,7 +99,7 @@ export function Entities() {
   const setOther = (v: string) => setSp((o) => { const n = new URLSearchParams(o); n.set("with", v); return n; });
   const [otherQ, setOtherQ] = useState("");
   useEffect(() => { const t = setTimeout(() => setDeb(q), 160); return () => clearTimeout(t); }, [q]);
-  const search = useQuery({ queryKey: ["ents", deb, kind], queryFn: () => api.get(`/api/entities?q=${encodeURIComponent(deb)}&limit=40${kind ? `&kind=${kind}` : ""}`) });
+  const search = useQuery({ queryKey: ["ents", deb, kind], placeholderData: keepPreviousData, queryFn: () => api.get(`/api/entities?q=${encodeURIComponent(deb)}&limit=40${kind ? `&kind=${kind}` : ""}`) });
   const isGroup = node.startsWith("G");
   const id = node.slice(1);
   const rel = useQuery({ queryKey: ["rels", node, type], queryFn: () => api.get(`/api/relationships?${isGroup ? `group_id=${id}` : `entity_id=${id}`}${type ? `&type=${type}` : ""}&limit=600`), enabled: !!node });

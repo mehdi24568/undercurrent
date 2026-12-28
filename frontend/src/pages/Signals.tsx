@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useOpenCase } from "../lib/useOpenCase";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -25,6 +25,7 @@ export function Signals({ embedded = false }: { embedded?: boolean } = {}) {
   const q = useQuery({
     queryKey: ["queue", family, sector, minSev],
     queryFn: () => api.get(`/api/signals/queue?limit=500${family ? `&family=${family}` : ""}${sector ? `&sector=${sector}` : ""}${minSev ? `&min_severity=${minSev}` : ""}`),
+    placeholderData: keepPreviousData,
   });
   const rows = useMemo(() => {
     let r = (q.data?.rows || []) as any[];
