@@ -14,8 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import urllib.error
-import urllib.request
+from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
@@ -30,17 +29,18 @@ class Api:
         self.token = self("POST", "/api/auth/login", {"username": user})["token"]
 
     def __call__(self, method: str, path: str, body: dict | None = None, **params):
-        url = self.base + path + ("?" + urlencode(params) if params else "")
-        req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode())  # noqa: S310 - main() accepts loopback http only
-        req.add_header("Content-Type", "application/json")
-        if self.token:
-            req.add_header("Authorization", f"Bearer {self.token}")
+        headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {self.token}"} if self.token else {})
+        # The client closes the connection, after reading. Asking the server to close it can cut long replies short on some Windows machines.
+        conn = HTTPConnection(urlsplit(self.base).netloc, timeout=300)
         try:
-            with urllib.request.urlopen(req, timeout=300) as r:  # noqa: S310
-                raw = r.read().decode("utf-8")
-                return json.loads(raw) if "json" in r.headers.get("Content-Type", "") else raw
-        except urllib.error.HTTPError as e:
-            raise Refused(e.code, f"{method} {path}: HTTP {e.code}, {e.read().decode('utf-8')[:300]}") from e
+            conn.request(method, path + ("?" + urlencode(params) if params else ""), None if body is None else json.dumps(body), headers)
+            r = conn.getresponse()
+            raw = r.read().decode("utf-8")
+        finally:
+            conn.close()
+        if r.status >= 400:
+            raise Refused(r.status, f"{method} {path}: HTTP {r.status}, {raw[:300]}")
+        return json.loads(raw) if "json" in (r.getheader("Content-Type") or "") else raw
 
     def refused(self, method: str, path: str, body: dict) -> int:
         try:

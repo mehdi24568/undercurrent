@@ -257,13 +257,17 @@ class ScenarioIn(BaseModel):
 
 
 @router.get("/scenarios")
-def list_scenarios(user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep)):
+def list_scenarios(user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), state: AppState = Depends(state_dep)):
+    """Every scenario with the state of its last result. Copies made before duplicates were refused are marked, not hidden."""
     rows = s.execute(select(db.Scenario).order_by(db.Scenario.builtin.desc(), db.Scenario.id)).scalars().all()
-    out = []
+    now = scn.data_hash(state)
+    out, seen = [], {}
     for r in rows:
         last = scn.last_stress_run(s, r.id)
+        first = seen.setdefault(scn.settings_key(r.params), r)
         out.append(dict(key=r.key, name=r.name, description=r.description, params=r.params, builtin=r.builtin, created_by=r.created_by,
-                        last_run=last.run_at.isoformat() if last else None, has_stress_result=last is not None))
+                        last_run=last.run_at.isoformat() if last else None, last_run_id=last.id if last else None, has_stress_result=last is not None,
+                        state=scn.run_state(r, last, now), same_settings_as=dict(key=first.key, name=first.name) if first is not r else None))
     return dict(scenarios=out, sectors=SECTORS)
 
 
@@ -272,12 +276,21 @@ def create_scenario(body: ScenarioIn, user: CurrentUser = Depends(require("run_s
     unknown = [g for g in [*body.params.default_groups, *body.params.group_ebitda_shock] if g not in state.book.groups.index]
     if unknown:
         raise HTTPException(422, f"Unknown obligor group: {unknown[0]}")
-    key = re.sub(r"[^a-z0-9]+", "_", body.name.lower()).strip("_")[:40] or "custom"
+    name = " ".join(body.name.split())
+    if len(name) < 3:
+        raise HTTPException(422, "Give the scenario a name of at least 3 characters")
+    taken = next((x for x in s.execute(select(db.Scenario.name)).scalars() if x.casefold() == name.casefold()), None)
+    if taken:
+        raise HTTPException(409, f"There is already a scenario called “{taken}”. Choose another name.")
+    twin = scn.same_settings(s, body.params.model_dump())
+    if twin is not None:
+        raise HTTPException(409, f"These settings are the same as “{twin.name}”. Open that scenario, or change a setting.")
+    key = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "custom"
     base, i = key, 2
     while s.execute(select(db.Scenario).where(db.Scenario.key == key)).scalar_one_or_none():
         key = f"{base}_{i}"
         i += 1
-    sc = db.Scenario(key=key, name=body.name, description=body.description, params=body.params.model_dump(), builtin=False, created_by=user.username)
+    sc = db.Scenario(key=key, name=name, description=body.description, params=body.params.model_dump(), builtin=False, created_by=user.username)
     s.add(sc)
     s.flush()
     record(s, user.username, "scenario.create", "scenario", key, body.params.model_dump())
@@ -297,7 +310,8 @@ def run(key: str, user: CurrentUser = Depends(require("run_scenarios")), state: 
     s.flush()
     record(s, user.username, "scenario.run", "scenario", key, dict(run_id=run_row.id, el_stressed=res["stress"]["summary"]["el_stressed"], data_hash=run_row.data_hash[:16]))
     s.commit()
-    return dict(key=key, name=sc.name, description=sc.description, run_id=run_row.id, data_hash=run_row.data_hash, **res)
+    return dict(key=key, name=sc.name, description=sc.description, run_id=run_row.id, data_hash=run_row.data_hash, current=True, state="current", run_at=run_row.run_at.isoformat(),
+                run_by=run_row.run_by, **res)
 
 
 @router.get("/scenarios/compare")
@@ -340,13 +354,30 @@ def reproduce(run_id: int, user: CurrentUser = Depends(require("run_scenarios"))
     return dict(run_id=run_id, identical=same, same_data=now == r.data_hash, checks=checks)
 
 
+@router.post("/scenario-runs/{run_id}/drivers")
+def run_drivers(run_id: int, user: CurrentUser = Depends(require("run_scenarios")), s: Session = Depends(session_dep), state: AppState = Depends(state_dep)):
+    """What each shock of a stored run does on its own. Worked out once, then kept with the run."""
+    r = s.get(db.ScenarioRun, run_id)
+    if r is None or not r.config or "stress" not in r.results:
+        raise HTTPException(404, "No reproducible configuration is stored for this run")
+    if r.results.get("drivers"):
+        return dict(run_id=run_id, **r.results["drivers"])
+    if r.data_hash != scn.data_hash(state):
+        raise HTTPException(409, "The data has changed since this run. Run the scenario again first.")
+    from ..analytics.run import _clean
+    out = _clean(scn.drivers(state, r.config))
+    r.results = dict(r.results, drivers=out)
+    s.commit()
+    return dict(run_id=run_id, **out)
+
+
 @router.get("/scenarios/{key}/latest")
 def latest(key: str, user: CurrentUser = Depends(current_user), s: Session = Depends(session_dep), state: AppState = Depends(state_dep)):
     sc = s.execute(select(db.Scenario).where(db.Scenario.key == key)).scalar_one_or_none()
     if sc is None:
         raise HTTPException(404, "Unknown scenario")
-    last = scn.last_stress_run(s, sc.id)
+    last, now = scn.last_stress_run(s, sc.id), scn.data_hash(state)
     if last is None:
-        return dict(key=key, name=sc.name, description=sc.description, params=sc.params, result=None)
-    return dict(key=key, name=sc.name, description=sc.description, run_id=last.id, data_hash=last.data_hash, current=last.data_hash == scn.data_hash(state), run_at=last.run_at.isoformat(),
+        return dict(key=key, name=sc.name, description=sc.description, params=sc.params, result=None, state="never_run")
+    return dict(key=key, name=sc.name, description=sc.description, run_id=last.id, data_hash=last.data_hash, current=last.data_hash == now, state=scn.run_state(sc, last, now), run_at=last.run_at.isoformat(),
                 run_by=last.run_by, **last.results)

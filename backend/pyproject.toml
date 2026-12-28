@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "undercurrent"
-version = "0.3.0"
+version = "0.4.0"
 description = "Cross-market financial intelligence: connected exposure, credit risk and evidence-backed review (demonstration on synthetic data)."
 requires-python = ">=3.11"
 license = "Apache-2.0"

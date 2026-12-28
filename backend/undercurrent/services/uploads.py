@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import re
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -115,9 +116,13 @@ def commit(s: Session, up: db.Upload, user: str, override: bool = False) -> db.F
     existing = s.execute(select(db.FinancialStatement).where(db.FinancialStatement.group_id == up.group_id, db.FinancialStatement.period == up.period)).scalar_one_or_none()
     status = "flagged" if any(i["severity"] == "high" for i in up.issues) else ("review" if up.issues else "ok")
     if existing is not None:
+        # keep every earlier version with its own dates: a restatement adds to the history, it never replaces it
+        was = dict(existing.mapping or {})
+        earlier = list(was.pop("restatements", []))
         prior = dict(existing.values)
+        version = dict(values=prior, received_date=existing.received_date, quality_status=existing.quality_status, upload_id=existing.upload_id, mapping=was, replaced_at=datetime.now(UTC).isoformat(), replaced_by_upload=up.id)
         existing.values = vals
-        existing.mapping = dict(items=up.mapping, restated_from=prior)
+        existing.mapping = dict(items=up.mapping, restated_from=prior, restatements=[*earlier, version])
         existing.quality_status = status
         existing.upload_id = up.id
         fs = existing

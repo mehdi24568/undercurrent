@@ -135,12 +135,12 @@ def _scenario_rows(state) -> list[dict]:
     from sqlalchemy import select
 
     from .. import db
-    from ..services.scenarios import compare
+    from ..services.scenarios import CONFIDENCE, compare
     with db.session_scope() as s:
         keys = [k for (k,) in s.execute(select(db.Scenario.key).order_by(db.Scenario.id)).all()]
         rows = [r for r in compare(s, state, keys) if r["result"]]
     return [dict(name=r["name"], run_id=r["run_id"], run_at=r["run_at"][:10], current=r["current"], el_base=r["result"]["base"]["el"], el_stressed=r["result"]["stressed"]["el"],
-                 tail_base=r["result"]["base"]["es_99"], tail_stressed=r["result"]["stressed"]["es_99"], tail_se=r["result"]["stressed"]["es_99_se"], movers=[m["name"] for m in r["result"]["top_movers"][:3]]) for r in rows]
+                 tail_confidence=CONFIDENCE, tail_base=r["result"]["base"]["es_99"], tail_stressed=r["result"]["stressed"]["es_99"], tail_se=r["result"]["stressed"]["es_99_se"], movers=[m["name"] for m in r["result"]["top_movers"][:3]]) for r in rows]
 
 
 def _cross_market_facts(state) -> dict:

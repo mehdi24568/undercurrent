@@ -129,6 +129,11 @@ def run_analytics(settings: Settings, er_meta: dict | None = None) -> dict:
     recon_out = {f"{g}|{p}": v for (g, p), v in recon.items() if p in recent}
     (settings.artifact_dir / "reconciliation.json").write_text(json.dumps(_clean(recon_out)), encoding="utf-8")
     (settings.artifact_dir / "layout.json").write_text(json.dumps(pos), encoding="utf-8")
+    # PDs of the frozen evaluation model over the test window and after: what a model that had seen nothing later would have said
+    frozen = tm.eval_scores["pd_12m"]
+    frozen = frozen[frozen.index.get_level_values(1) >= TEST[0]]
+    (settings.artifact_dir / "eval_scores.json").write_text(json.dumps(dict(model_version=tm.production["version"], trained_to=ev["splits"]["train"][1], calibrated_on=list(ev["splits"]["validation"]), valid_from=TEST[0],
+                                                                            scores={f"{g}|{p}": round(float(v), 6) for (g, p), v in frozen.items()})), encoding="utf-8")
     if er_meta is None and (settings.artifact_dir / "evaluation.json").exists():
         er_meta = json.loads((settings.artifact_dir / "evaluation.json").read_text(encoding="utf-8")).get("entity_resolution") or None
     full_eval = dict(pd_model=ev, anomaly=dict(meta=an_meta, evaluation=an_eval), entity_resolution=er_meta or {},

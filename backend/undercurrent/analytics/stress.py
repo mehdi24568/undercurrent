@@ -35,6 +35,7 @@ DEFAULTS: dict = dict(
     ebitda_shock_all=0.0, ebitda_shock={}, group_ebitda_shock={}, rate_shock_bp=0.0, spread_shock_bp=0.0, gdp_shock=0.0, lgd_addon=0.0, corr_mult=1.0, kappa=0.6,
     drawdown=CCF, collateral_shock=0.0, fund_nav_shock=0.0, fx_shock=0.0, default_groups=[], copula="gaussian", df=5.0, n_sims=20000, seed=2026,
 )
+STRESS_VERSION = "2.1"  # 2.1: a scenario without shocks leaves every model input as it was
 BASE_RHO = 0.18
 
 
@@ -138,6 +139,7 @@ def bucket(p: np.ndarray) -> np.ndarray:
 
 
 def stressed_features(rows: pd.DataFrame, params: dict) -> pd.DataFrame:
+    """Model inputs restated under the shocks. Inputs that no shock reaches keep their value, missing ones included."""
     X = rows.copy()
     shock = _named_shock(X, params)
     dr = params.get("rate_shock_bp", 0) / 1e4
@@ -160,10 +162,15 @@ def stressed_features(rows: pd.DataFrame, params: dict) -> pd.DataFrame:
     X["lev_rep"] = np.where(has_st, np.clip(lev_r, -5, 25), X["lev_rep"])
     X["icr_rep"] = np.where(has_st, np.clip(icr_r, -5, 20), X["icr_rep"])
     X["margin"] = X["margin"] * (1 + shock)
-    X["ebitda_growth_yoy"] = np.clip((1 + X["ebitda_growth_yoy"].fillna(0)) * (1 + shock) - 1, -3, 3)
-    X["lev_change_4q"] = X["lev_change_4q"].fillna(0) + (X["lev_adj"] - rows["lev_adj"]).fillna(0)
-    q_int = np.where(interest > 0, interest / 4, np.nan)
-    X["cash_icr"] = np.where(has_st, np.clip(X["cash"].to_numpy(dtype=float) / q_int, 0, 40), X["cash_icr"])
+    moved = shock != 0
+    X["ebitda_growth_yoy"] = np.where(moved, np.clip((1 + X["ebitda_growth_yoy"].fillna(0)) * (1 + shock) - 1, -3, 3), X["ebitda_growth_yoy"])
+    X["lev_change_4q"] = np.where(moved, X["lev_change_4q"].fillna(0) + (X["lev_adj"] - rows["lev_adj"]).fillna(0), X["lev_change_4q"])
+    if dr:
+        # The model input divides cash by the interest of the latest quarter, so the shock enters as a relative change of interest.
+        paid = X["ltm_interest"].to_numpy(dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            runway = np.where(paid > 0, X["cash_icr"].to_numpy(dtype=float) * paid / interest, X["cash"].to_numpy(dtype=float) * 4 / interest)
+        X["cash_icr"] = np.where(has_st & (interest > 0), np.clip(runway, 0, 40), X["cash_icr"])
     max_lev = X["cov_max_lev"].to_numpy(dtype=float) if "cov_max_lev" in X else np.full(len(X), np.nan)
     min_icr = X["cov_min_icr"].to_numpy(dtype=float) if "cov_min_icr" in X else np.full(len(X), np.nan)
     with np.errstate(divide="ignore", invalid="ignore"):

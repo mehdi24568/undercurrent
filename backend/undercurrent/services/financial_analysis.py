@@ -115,18 +115,7 @@ def analysis(state, gid: int) -> dict:
     bs_debt = None
     if sp and len(st[st["period"] == sp]):
         bs_debt = _f(st[st["period"] == sp]["total_debt"].iloc[0])
-    checks = []
-    if sched_total is not None and bs_debt:
-        diff = sched_total - bs_debt
-        checks.append(dict(check="Debt schedule vs balance sheet", period=sp, schedule_total=sched_total, balance_sheet=bs_debt,
-                           difference=diff, status="consistent" if abs(diff) <= 0.02 * bs_debt else "inconsistent", kind="calculated",
-                           note="Large differences can mean omitted instruments, timing, or units."))
-    rd = state.recon.get((gid, basis["reported_period"])) if basis["reported_period"] else None
-    if rd:
-        amt = sum(x["amount"] for x in rd.get("unreported", []))
-        checks.append(dict(check="Claims seen elsewhere vs debt schedule", period=basis["reported_period"], unreported=amt,
-                           unexplained_parties=rd.get("parties", []), status="inconsistent" if (amt or rd.get("parties")) else "consistent",
-                           kind="calculated", note="Fund look-through positions and registry filings compared with the borrower's own schedule."))
+    reconciliation = reconcile(state, gid, sp, sched_total, bs_debt, basis["reported_period"])
 
     # ---------------------------------------------------------------- statements as received (observed)
     stmts = []
@@ -146,10 +135,85 @@ def analysis(state, gid: int) -> dict:
     return dict(group_id=gid, name=g["name"], sector=g["sector"], sector_name=state.sector_name(g["sector"]), basis=basis,
                 pd_12m=dict(value=pd12, kind="model", version=state.model_version), ratios=ratios, trends=trends, covenant=cov,
                 facilities=ours, maturity_ladder=[dict(year=k, drawn=v) for k, v in sorted(ladder.items())],
-                debt_schedule=dict(period=sp, lines=schedule, total=sched_total), consistency_checks=checks, statements=stmts, traces=traces,
+                debt_schedule=dict(period=sp, lines=schedule, total=sched_total), reconciliation=reconciliation, statements=stmts, traces=traces,
                 peer_group=dict(sector=g["sector"], obligors=int(len(peers)), note="Synthetic peers in the same sector at the as-of date."),
                 legend=dict(observed="figure as received in a package or loan record", calculated="arithmetic on observed figures (traceable)",
                             model="statistical estimate", assumption="a declared parameter"))
+
+
+INTERNAL_TOLERANCE = 0.02
+
+
+def reconcile(state, gid: int, schedule_period: str | None, schedule_total: float | None, balance_sheet_debt: float | None, reported_period: str | None) -> dict:
+    """Five separate questions that are easy to confuse.
+
+    1. ``internal``: do the borrower's own documents agree with each other?
+    2. ``external``: do records from other sources show claims its debt schedule does not list?
+    3. ``lookthrough``: how much of those claims is our own exposure, and is it counted once?
+    4. ``ledger``: do our own records on this company need attention?
+    5. ``duplication``: could two of the outside records describe the same financing?
+
+    A yes to the first says nothing about the second. A difference is an open question here, never an error and never a
+    confirmed liability."""
+    b = state.book
+    items = []
+    # ------------------------------------------------ 1. the borrower against itself
+    internal = dict(key="internal", title="The borrower's own documents", question="Does the debt schedule agree with the balance sheet?", kind="calculated", period=schedule_period, tolerance=INTERNAL_TOLERANCE)
+    if schedule_total is not None and balance_sheet_debt:
+        diff = schedule_total - balance_sheet_debt
+        agrees = abs(diff) <= INTERNAL_TOLERANCE * balance_sheet_debt
+        internal.update(status="agrees" if agrees else "differs", schedule_total=schedule_total, balance_sheet=balance_sheet_debt, difference=diff,
+                        meaning="Both documents come from the borrower. That they agree shows the accounts are consistent, not that they are complete." if agrees else
+                        "The two documents differ by more than 2%. Omitted instruments, different dates or different units can each cause it.")
+    else:
+        internal.update(status="not_tested", meaning="No debt schedule and balance sheet for the same quarter are on file, so this cannot be tested.")
+    items.append(internal)
+    # ------------------------------------------------ 2. other sources against the borrower's schedule
+    rd = state.recon.get((gid, reported_period)) if reported_period else None
+    positions, filings = (rd or {}).get("unreported", []), (rd or {}).get("unexplained", [])
+    amount = float(sum(x["amount"] for x in positions))
+    external = dict(key="external", title="Records from other sources", question="Do fund reports or registry filings show claims that the schedule does not list?", kind="calculated", period=reported_period,
+                    amount=amount, positions=positions, filings=filings, parties=(rd or {}).get("parties", []))
+    if schedule_total is None:
+        external.update(status="not_tested", meaning="Without a debt schedule there is nothing to compare the outside records with.")
+    elif positions or filings:
+        external.update(status="unexplained", meaning="These records are not explained by the schedule. Undisclosed debt, a different borrower name, timing, or a lender outside the reporting group can each cause this. "
+                                                      "It is an open question: not a confirmed liability and not a proven error.")
+    else:
+        external.update(status="explained", meaning="Every fund position and every registry filing on file matches a line of the schedule.")
+    items.append(external)
+    # ------------------------------------------------ 3. what part of it is ours
+    held = {f"H{x['holding_id']}" for x in positions}
+    ours = [x for x in state.ledger if x["line_id"] in held and x["counted"]]
+    if positions:
+        items.append(dict(key="lookthrough", title="Our share through funds", question="How much of that is our own exposure?", kind="calculated", period=state.as_of, status="counted_once", amount=float(sum(x["ead"] for x in ours)),
+                          full_amount=amount, lines=[dict(line_id=x["line_id"], fund=x["inputs"]["fund"], ead=x["ead"]) for x in ours],
+                          meaning="The fund holds the whole loan. We are exposed only through our facility to the fund, in proportion to the position. That share is already in the look-through total, once."))
+    # ------------------------------------------------ 4. our own ledger
+    mine = [x for x in state.ledger if x["group_id"] == gid and x["counted"]]
+    open_lines = [x for x in mine if x["status"] in ("break", "unresolved")]
+    items.append(dict(key="ledger", title="Our own ledger", question="Do our own records on this company need attention?", kind="calculated", period=state.as_of, status="attention" if open_lines else "clear",
+                      amount=float(sum(x["ead"] for x in open_lines)), records=len(mine),
+                      lines=[dict(line_id=x["line_id"], reference=x["reference"], ead=x["ead"], reasons=[k["label"] for k in x["breaks"]]) for x in open_lines],
+                      meaning="The amounts are counted. The open points concern protection, names or rates on our own side, not the borrower's debt schedule." if open_lines else "No open points on our own records."))
+    # ------------------------------------------------ 5. one financing seen twice
+    managers = {str(f["name"]): str(f["manager"]) for _, f in b.funds.iterrows()}
+    pairs = [dict(filing_no=f["filing_no"], secured_party=f["secured_party"], fund=p["fund"], instrument=p["instrument"], borrower=p["borrower"], amount=p["amount"],
+                  why=f"{f['secured_party']} manages {p['fund']}, and both records name {p['borrower']}")
+             for f in filings for p in positions if managers.get(p["fund"]) == f["secured_party"] and f["debtor"] == p["borrower"]]
+    if positions or filings:
+        items.append(dict(key="duplication", title="Possible duplicates", question="Could two of these records describe the same financing?", kind="inference", period=reported_period, status="possible" if pairs else "none_found", pairs=pairs,
+                          meaning="A filing carries no amount, so it adds nothing to the figures. Where the filing party manages the fund that holds the loan, the two records probably describe one financing." if pairs else
+                          "No filing and fund position name the same lender and borrower."))
+    state_ = external["status"]
+    if state_ == "unexplained":
+        parts = ([f"{amount:,.1f}m of fund-held debt"] if positions else []) + ([f"{len({f['secured_party'] for f in filings})} secured part{'ies' if len({f['secured_party'] for f in filings}) != 1 else 'y'}"] if filings else [])
+        summary = ("The borrower's own documents agree with each other. " if internal["status"] == "agrees" else "") + f"Outside records show {' and '.join(parts)} that its debt schedule does not list. Whether this is debt the borrower left out is not established."
+    elif state_ == "explained":
+        summary = "Outside records match the borrower's debt schedule." + ("" if internal["status"] != "differs" else " Its schedule and balance sheet differ.")
+    else:
+        summary = "There is no debt schedule to test: we have no borrower package for this company."
+    return dict(status=state_, summary=summary, items=items)
 
 
 def ebitda_sensitivity(state, gid: int, shocks=(0.0, -0.05, -0.10, -0.15, -0.20, -0.30)) -> list[dict]:

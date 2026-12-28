@@ -77,7 +77,8 @@ def tail_stats(x: np.ndarray, q: float) -> dict:
 def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000, rho: float = 0.18,
              sector_weight: float = 0.4, kappa: float = 0.6, lgd_addon: float = 0.0, seed: int = 2026,
              chunk: int = 5000, copula: str = "gaussian", df: float = 5.0, nav_shock: float = 0.0,
-             forced_defaults: list[int] | None = None) -> dict:
+             forced_defaults: list[int] | None = None, detail: bool = False) -> dict:
+    """``detail`` adds the simulated totals and every company's tail contribution under ``out["detail"]`` (numpy arrays, not for storage)."""
     if copula not in COPULAS:
         raise ValueError(f"Unknown copula {copula!r}")
     exp = exp[exp["status"] != "default"]
@@ -115,6 +116,7 @@ def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000
     defaults_count = {True: [], False: []}
     obligor_loss = {True: [], False: []}
     uncushioned_sim = []
+    defaulted = []
     for start in range(0, n_sims, chunk):
         m = min(chunk, n_sims - start)
         X = draw_latent(rng, chi_rng, m, sec_idx, len(sec_codes), rho, sector_weight, copula, df)
@@ -148,6 +150,8 @@ def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000
             totals[cont].append(per_obl.sum(axis=1))
             defaults_count[cont].append(D.sum(axis=1))
             obligor_loss[cont].append(per_obl.astype(np.float32))
+            if detail and cont:
+                defaulted.append(D)
     out: dict = {}
     contrib = {}
     for cont in (False, True):
@@ -187,4 +191,13 @@ def simulate(book: Book, exp: pd.DataFrame, pd12: pd.Series, n_sims: int = 20000
                          nav_shock=nav_shock, forced_defaults=[int(ids[i]) for i in forced], obligors=n, funds=len(funds), pd_assumption=pd_info, engine_version=ENGINE_VERSION,
                          scope="Performing obligors in our book (direct claims and look-through). Fund positions on names not yet linked are outside the simulated pool loss. "
                                "Fund equity cushions count performing loans at par and non-accrual loans at fair value.")
+    if detail:
+        tot = np.concatenate(totals[True])
+        per = np.concatenate(obligor_loss[True])
+        in_tail = tot >= w["var_99"]
+        freq = np.concatenate(defaulted)[in_tail].mean(axis=0) if n else np.zeros(0)
+        direct_tail = freq * uncushioned
+        out["detail"] = dict(ids=[int(i) for i in ids], totals=tot, totals_without_contagion=np.concatenate(totals[False]), tail_years=int(in_tail.sum()), pd=pp,
+                             es99_contribution=c.astype(float), es99_direct=direct_tail, es99_fund=np.clip(c - direct_tail, 0, None), tail_default_rate=freq,
+                             mean_loss=per.mean(axis=0, dtype=np.float64))
     return out

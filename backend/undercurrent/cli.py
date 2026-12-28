@@ -45,7 +45,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "analytics":
         from .analytics.run import run_analytics
-        print(json.dumps(run_analytics(settings), indent=2, default=str))
+        rep = run_analytics(settings)
+        from .services.scenarios import reference_run
+        rep["reference_stress_run"] = reference_run(settings)
+        print(json.dumps(rep, indent=2, default=str))
         return 0
     if args.cmd == "serve":
         import uvicorn

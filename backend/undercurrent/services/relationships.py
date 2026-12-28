@@ -54,6 +54,8 @@ _CLASS_BY_VERIFICATION = {"registry": "verified_legal", "system_of_record": "ver
 
 
 def _node(kind: str, id_, label: str, group_id=None) -> dict:
+    if isinstance(id_, float):  # a pandas column with gaps holds ids as floats; "1.0" must not become a second party
+        id_ = int(id_)
     return dict(kind=kind, id=str(id_), label=str(label), group_id=int(group_id) if group_id is not None and not pd.isna(group_id) else None)
 
 
@@ -61,12 +63,16 @@ def build_registry(book: Book, aliases: dict[int, dict], cgroups: list[dict], st
     ents = book.entities
     rel: list[dict] = []
 
+    known: dict[int, dict] = {}
+
     def ent_node(eid):
         if eid is None or pd.isna(eid):
             return None
         eid = int(eid)
-        e = ents.loc[eid]
-        return _node(str(e["kind"]), eid, e["name"], e["group_id"])
+        if eid not in known:
+            e = ents.loc[eid]
+            known[eid] = _node(str(e["kind"]), eid, e["name"], e["group_id"])
+        return dict(known[eid])
 
     def alias_verification(aid) -> tuple[str, float | None]:
         a = aliases.get(int(aid)) if aid is not None and not pd.isna(aid) else None

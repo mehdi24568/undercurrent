@@ -26,10 +26,10 @@ PERIOD = r"^\d{4}Q[1-4]$"
 def ledger(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep), s: Session = Depends(session_dep), period: str | None = Query(None, pattern=PERIOD),
            group_id: int | None = None, system: str | None = Query(None, max_length=24), pathway: str | None = Query(None, max_length=24), status: str | None = Query(None, max_length=16),
            currency: str | None = Query(None, max_length=3), break_type: str | None = Query(None, max_length=32), q: str = Query("", max_length=100), sort: str = "ead", descending: bool = True,
-           limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0), fmt: str = Query("json", pattern="^(json|csv)$")):
+           fund_id: int | None = None, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0), fmt: str = Query("json", pattern="^(json|csv)$")):
     """Every record behind the exposure figures. ``source amount + adjustments = EAD`` holds on each line and in total."""
     try:
-        out = ledger_view.query(state, period, group_id, system, pathway, status, currency, break_type, q, sort, descending)
+        out = ledger_view.query(state, period, group_id, system, pathway, status, currency, break_type, q, sort, descending, fund_id)
     except ledger_view.LedgerError as e:
         raise HTTPException(422, str(e)) from e
     if fmt == "csv":

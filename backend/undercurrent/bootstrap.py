@@ -83,6 +83,8 @@ def bootstrap(settings: Settings, regenerate: bool = True) -> dict:
     report["entity_resolution_hard_benchmark"] = {k: bench[k] for k in ("n", "auto_precision", "auto_recall", "false_merges", "false_splits", "review_rate")}
     report["analytics"] = run_analytics(settings, er_meta=dict(params=er_params, evaluation=er_eval, hard_benchmark=bench, duplicates=_duplicates(settings)))
     seed_users(settings)
+    from .services.scenarios import reference_run
+    report["reference_stress_run"] = reference_run(settings)
     from .services.audit import record
     with db.session_scope() as s:
         record(s, "system", "bootstrap", "dataset", manifest["as_of"], dict(seed=settings.seed, seconds=round(time.time() - t0, 1)))

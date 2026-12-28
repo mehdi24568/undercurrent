@@ -174,6 +174,8 @@ def reanalyze(user: CurrentUser = Depends(require("admin")), state: AppState = D
             with db.session_scope() as ss:
                 ss.merge(db.SchemaInfo(key="analytics_stale", value="false"))
             state.invalidate()
+            from ..services.scenarios import reference_run
+            rep["reference_stress_run"] = reference_run(settings)
             state.analytics_job = dict(status="done", report=rep)
         except Exception as exc:  # noqa: BLE001 - the job must report failure; details go to the log, not to the client
             log.exception("Analytics run failed")

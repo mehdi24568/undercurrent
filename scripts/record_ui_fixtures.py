@@ -1,6 +1,6 @@
 """Record API responses for the interface tests.
 
-Start the application on the demo data, run the "Severe global downturn" scenario once, then:
+Start the application on the demo data (setup stores a run of the "Severe global downturn" scenario), then:
 
     python scripts/record_ui_fixtures.py http://127.0.0.1:8000
 
@@ -40,7 +40,16 @@ def main(base: str) -> None:
     for path in ("/api/feed", "/api/portfolio/summary", "/api/investigations", "/api/exposure/reconciliation", "/api/models", "/api/definitions", "/api/scenarios",
                  "/api/scenarios/severe_global/latest", "/api/network/structure", "/api/cross-market", f"/api/groups/{gid}/identity"):
         out[path] = cut(get(path))
-    out["/api/scenarios/severe_global/latest"]["stress"]["assumptions"] = get("/api/scenarios/severe_global/latest")["stress"]["assumptions"]
+    whole, short = get("/api/scenarios/severe_global/latest"), out["/api/scenarios/severe_global/latest"]
+    short["stress"]["assumptions"] = whole["stress"]["assumptions"]
+    short["distribution"] = cut(whole["distribution"], 500)  # a curve is checked as a whole
+    short["contributors"] = cut(whole["contributors"], 500)
+    # The four connected views. Addresses with a query are recorded as they are asked for, and totals need every row.
+    for path in ("/api/exposure/waterfall", f"/api/exposure/waterfall?group_id={gid}", f"/api/graph?node=G{gid}&limit=5", f"/api/graph/detail?node=G{gid}", f"/api/groups/{gid}/timeline?quarters=12",
+                 f"/api/groups/{gid}/context", f"/api/groups/{gid}/analysis", "/api/investigations/suggestions"):
+        out[path] = cut(get(path), 500)
+    other = next(link["node"]["id"] for b in out[f"/api/graph?node=G{gid}&limit=5"]["branches"] if b["key"] == "suppliers" for link in b["links"])
+    out[f"/api/graph?node={other}&limit=5"] = cut(get(f"/api/graph?node={other}&limit=5"), 500)
     ledger = get("/api/ledger?sort=ead&descending=true&limit=8")
     out["/api/ledger"] = ledger
     out["/api/ledger/line"] = get(f"/api/ledger/{ledger['rows'][0]['line_id']}")

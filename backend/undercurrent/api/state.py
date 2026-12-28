@@ -87,6 +87,13 @@ class AppState:
         self.recon = {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in recon.items()}
         self.layout = json.loads((s.artifact_dir / "layout.json").read_text(encoding="utf-8"))
         self.evaluation = json.loads((s.artifact_dir / "evaluation.json").read_text(encoding="utf-8"))
+        self.frozen: dict | None = None  # PDs of the evaluation model, trained only on earlier data; absent in data sets built before v0.4
+        frozen_path = s.artifact_dir / "eval_scores.json"
+        if frozen_path.exists():
+            f = json.loads(frozen_path.read_text(encoding="utf-8"))
+            if f.get("model_version") == self.model_version:
+                f["scores"] = {(int(k.split("|")[0]), k.split("|")[1]): v for k, v in f["scores"].items()}
+                self.frozen = f
         self.signals_df = sig
         self.mframe = model_frame(self.panel)
         self._derive()
@@ -411,17 +418,17 @@ class AppState:
         return self.mframe[self.mframe.index.get_level_values(1) == self.as_of]
 
     def search(self, q: str, limit: int = 12) -> list[dict]:
-        from rapidfuzz import fuzz, process
+        from rapidfuzz import fuzz, process, utils
         names = {gid: str(n) for gid, n in self.book.groups["name"].items()}
         ent_names = {int(i): (str(e["name"]), int(e["group_id"])) for i, e in self.book.entities.iterrows() if pd.notna(e["group_id"])}
-        res = process.extract(q, names, scorer=fuzz.WRatio, limit=limit)
+        res = process.extract(q, names, scorer=fuzz.WRatio, processor=utils.default_process, limit=limit)
         out, seen = [], set()
         for name, score, gid in res:
             if score < 55:
                 continue
             seen.add(gid)
             out.append(dict(self.group_card(int(gid)), score=round(score), match=name, kind="group"))
-        res2 = process.extract(q, {k: v[0] for k, v in ent_names.items()}, scorer=fuzz.WRatio, limit=limit)
+        res2 = process.extract(q, {k: v[0] for k, v in ent_names.items()}, scorer=fuzz.WRatio, processor=utils.default_process, limit=limit)
         for name, score, eid in res2:
             gid = ent_names[eid][1]
             if score >= 70 and gid not in seen:

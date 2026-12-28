@@ -123,12 +123,12 @@ def relationship_paths(a: str, b: str, user: CurrentUser = Depends(current_user)
 @router.get("/entities")
 def entities(q: str = Query("", max_length=100), kind: str | None = None, user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep),
              limit: int = Query(50, le=200)):
-    from rapidfuzz import fuzz, process
+    from rapidfuzz import fuzz, process, utils
     e = state.book.entities
     if kind:
         e = e[e["kind"] == kind]
     if q.strip():
-        hits = process.extract(q, {int(i): str(n) for i, n in e["name"].items()}, scorer=fuzz.WRatio, limit=limit)
+        hits = process.extract(q, {int(i): str(n) for i, n in e["name"].items()}, scorer=fuzz.WRatio, processor=utils.default_process, limit=limit)
         ids = [int(i) for _, score, i in hits if score >= 60]
     else:
         ids = [int(i) for i in e.index[:limit]]
@@ -328,6 +328,12 @@ def list_investigations(user: CurrentUser = Depends(current_user), s: Session = 
                         review_status=i.review_status, risk_rating=i.risk_rating, submitted_by=i.submitted_by, reviewer=i.reviewer,
                         findings=sum(1 for f in fs if f.kind == "finding"), open_questions=sum(1 for f in fs if f.kind == "question" and f.status == "open")))
     return dict(investigations=out, purposes=inv_svc.PURPOSES)
+
+
+@router.get("/investigations/suggestions")
+def investigation_suggestions(n: int = Query(6, ge=1, le=12), user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep), s: Session = Depends(session_dep)):
+    """Questions today's signals raise that no active investigation covers. Read only: nothing is opened."""
+    return inv_svc.suggestions(s, state, n)
 
 
 @router.post("/investigations")

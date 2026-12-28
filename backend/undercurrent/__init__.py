@@ -4,4 +4,4 @@ Demonstration build. All entities, financials and exposures in the bundled
 dataset are synthetic and fictional.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

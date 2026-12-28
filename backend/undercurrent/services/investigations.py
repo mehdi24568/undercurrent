@@ -69,6 +69,54 @@ def reviews_index(s: Session) -> dict[tuple[int, str, str], dict]:
             for r in s.execute(select(db.SignalReview)).scalars()}
 
 
+# ------------------------------------------------------------------ where to start
+THEMES = (
+    ("debt_gap", ("UNREPORTED_CLAIMS", "UNEXPLAINED_SECURED_PARTY"), "Is there debt the borrower's schedule does not list?", "Undisclosed financing"),
+    ("connected_limit", ("LARGE_EXPOSURE",), "Is the whole connected group inside our limit?", "Connected exposure"),
+    ("covenant", ("COVENANT_BREACH", "COVENANT_HEADROOM", "REPEATED_WAIVERS", "ADDBACK_DEPENDENCE"), "Can the borrower still meet its covenants?", "Covenant pressure"),
+    ("protection", ("PROTECTION_GAP",), "Would our protection hold in a default?", "Credit protection"),
+    ("valuation", ("MARK_DISPERSION", "LOW_MARK"), "Why do funds value this loan below par?", "Valuation"),
+    ("liquidity", ("REVOLVER_FULL_DRAW", "CASH_RUNWAY", "REVOLVER_UTILISATION", "CASH_CONVERSION"), "How long does the borrower's cash last?", "Liquidity"),
+)
+
+
+def suggestions(s: Session, state, n: int = 6) -> dict:
+    """Questions worth an investigation, chosen by rule from today's signals. Nothing is opened and nobody is named.
+
+    For each theme: companies with a critical or high signal of that theme and no active investigation, most severe
+    first, then largest exposure. One per theme, then a second round, so the list is not six versions of one problem."""
+    busy = {int(i) for i in s.execute(select(db.Investigation.subject_id).where(db.Investigation.subject_type == "group", db.Investigation.status != "closed")).scalars() if str(i).isdigit()}
+    rank = {"critical": 0, "high": 1}
+    by_group: dict[int, list[dict]] = {}
+    for x in state.signals_asof:
+        by_group.setdefault(x["group_id"], []).append(x)
+    ead = state.exposures["total_ead"].to_dict()
+    pools = []
+    for key, codes, question, label in THEMES:
+        rows = []
+        for gid, sig in by_group.items():
+            hit = sorted((x for x in sig if x["code"] in codes and x["severity"] in rank), key=lambda x: (rank[x["severity"]], codes.index(x["code"])))
+            if hit and gid not in busy and ead.get(gid, 0) > 0:
+                rows.append((min(rank[x["severity"]] for x in hit), -len(hit), -ead[gid], gid, hit))
+        rows.sort(key=lambda r: r[:4])
+        pools.append((key, question, label, rows))
+    out, taken = [], set()
+    for depth in range(max((len(p[3]) for p in pools), default=0)):
+        for key, question, label, rows in pools:
+            free = [r for r in rows if r[3] not in taken]
+            if len(out) >= n or not free or sum(o["theme"] == key for o in out) > depth:
+                continue
+            _, _, _, gid, hit = free[0]
+            taken.add(gid)
+            out.append(dict(theme=key, theme_label=label, question=question, group_id=gid, name=state.book.group_name(gid), exposure=float(ead[gid]), severity=hit[0]["severity"],
+                            facts=[dict(title=x["title"], detail=x["detail"], code=x["code"], basis=describe(x["code"])["basis"], observed_at=x["observed_at"], evidence=len(x.get("evidence") or [])) for x in hit[:3]],
+                            signal_codes=[x["code"] for x in hit], next_step=describe(hit[0]["code"])["next"], title=f"{label}: {state.book.group_name(gid)}"[:200]))
+        if len(out) >= n:
+            break
+    return dict(suggestions=out, candidates=len({r[3] for p in pools for r in p[3]}), active=len(busy), as_of=state.as_of,
+                note="Chosen by rule from current critical and high signals. Nobody has opened or reviewed these. An investigation exists only once an analyst opens it.")
+
+
 # ------------------------------------------------------------------ investigations
 def open_investigation(s: Session, state, user: str, subject_type: str, subject_id: str, title: str | None = None,
                        purpose: str = "monitoring", signal_codes: list[str] | None = None) -> db.Investigation:

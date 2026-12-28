@@ -19,6 +19,7 @@ from .routes_intel import router as intel_router
 from .routes_ledger import router as ledger_router
 from .routes_market import router as market_router
 from .routes_platform import router as platform_router
+from .routes_visual import router as visual_router
 from .routes_work import router as work_router
 
 log = logging.getLogger("undercurrent.api")
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(platform_router)
     app.include_router(ledger_router)
     app.include_router(market_router)
+    app.include_router(visual_router)
 
     dist = settings.frontend_dist
     if dist.exists() and (dist / "index.html").exists():

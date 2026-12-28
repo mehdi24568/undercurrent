@@ -52,11 +52,11 @@ def _view(state, x: dict) -> dict:
 
 
 def query(state, period: str | None = None, group_id: int | None = None, system: str | None = None, pathway: str | None = None, status: str | None = None, currency: str | None = None,
-          break_type: str | None = None, q: str = "", sort: str = "ead", descending: bool = True) -> dict:
+          break_type: str | None = None, q: str = "", sort: str = "ead", descending: bool = True, fund_id: int | None = None) -> dict:
     lines = ledger_for(state, period)
     base = [x for x in lines if group_id is None or x["group_id"] == group_id]
     rows = [x for x in base if (not system or x["system"] == system) and (not pathway or x["pathway"] == pathway) and (not status or x["status"] == status)
-            and (not currency or x["currency"] == currency) and (not break_type or any(b["type"] == break_type for b in x["breaks"]))]
+            and (not currency or x["currency"] == currency) and (fund_id is None or x.get("fund_entity_id") == fund_id) and (not break_type or any(b["type"] == break_type for b in x["breaks"]))]
     views = [_view(state, x) for x in rows]
     needle = q.strip().lower()
     if needle:
@@ -72,11 +72,12 @@ def query(state, period: str | None = None, group_id: int | None = None, system:
             adj[a["type"]] += a["amount"]
     src, ead = sum(v["source_usd"] for v in views), sum(v["ead"] for v in views)
     totals = dict(records=len(views), source_usd=src, adjustments=[dict(type=k, label=ADJUSTMENT_LABELS[k], amount=v) for k, v in adj.items()], ead=ead,
-                  difference=round(src + sum(adj.values()) - ead, 6), secured=sum(v["secured"] for v in views), guaranteed=sum(v["guaranteed"] for v in views), net=sum(v["net"] for v in views))
+                  difference=round(src + sum(adj.values()) - ead, 6), secured=sum(v["secured"] for v in views), guaranteed=sum(v["guaranteed"] for v in views), net=sum(v["net"] for v in views),
+                  needs_check=sum(v["status"] in ("break", "unresolved") for v in views))
     facets = dict(system=Counter(x["system"] for x in base), pathway=Counter(x["pathway"] for x in base), status=Counter(x["status"] for x in base), currency=Counter(x["currency"] for x in base),
                   break_type=Counter(b["type"] for x in base for b in x["breaks"]))
     labels = dict(system=SYSTEM_LABELS, pathway=PATHWAY_LABELS, status=STATUS_LABELS, break_type=BREAK_LABELS)
-    return dict(period=period or state.as_of, rows=views, totals=totals, facets={k: [dict(value=v, n=n, label=labels.get(k, {}).get(v, v)) for v, n in c.most_common()] for k, c in facets.items()})
+    return dict(period=period or state.as_of, fund=state.entity_name(fund_id) if fund_id is not None else None, rows=views, totals=totals, facets={k: [dict(value=v, n=n, label=labels.get(k, {}).get(v, v)) for v, n in c.most_common()] for k, c in facets.items()})
 
 
 # ------------------------------------------------------------------ one line, end to end

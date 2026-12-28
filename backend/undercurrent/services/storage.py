@@ -110,10 +110,21 @@ def apply_pending_restore(settings: Settings) -> str | None:
 def reset_workflow(s: Session, user: str) -> dict:
     """Return the demo to its initial workflow state without rebuilding data or models."""
     counts = {}
-    uploaded = s.execute(select(db.FinancialStatement.id).where(db.FinancialStatement.upload_id.is_not(None))).scalars().all()
-    if uploaded:
-        s.execute(delete(db.FinancialStatement).where(db.FinancialStatement.id.in_(uploaded)))
-    counts["uploaded_statements"] = len(uploaded)
+    added, restored = [], 0
+    for fs in s.execute(select(db.FinancialStatement).where(db.FinancialStatement.upload_id.is_not(None))).scalars():
+        mapping = fs.mapping or {}
+        original = next((v for v in mapping.get("restatements", []) if v.get("upload_id") is None), None)
+        if original is None and mapping.get("restated_from"):  # restated before versions were kept with their dates
+            original = dict(values=mapping["restated_from"], received_date=fs.received_date, quality_status="ok", mapping={})
+        if original is None:
+            added.append(fs.id)
+            continue
+        fs.values, fs.received_date, fs.quality_status, fs.mapping, fs.upload_id = original["values"], original["received_date"], original["quality_status"], original.get("mapping") or {}, None
+        restored += 1
+    s.flush()
+    if added:
+        s.execute(delete(db.FinancialStatement).where(db.FinancialStatement.id.in_(added)))
+    counts["uploaded_statements"], counts["restated_statements_restored"] = len(added), restored
     imported_docs = s.execute(select(db.SourceDocument.id).where(db.SourceDocument.source_type.like("import:%"))).scalars().all()
     if imported_docs:
         s.execute(delete(db.TradeLink).where(db.TradeLink.source_document_id.in_(imported_docs)))
