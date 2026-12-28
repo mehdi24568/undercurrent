@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
+import json
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -82,6 +84,12 @@ def save_memo(s: Session, case: db.Case, user: str, content: dict) -> db.Memo:
     return memo
 
 
+def content_hash(case: db.Case, memo: db.Memo) -> str:
+    """Fingerprint of what the approver reads: the memo, its verification and the evidence it cites."""
+    raw = json.dumps(dict(version=memo.version, content=memo.content, verification=memo.verification, evidence=case.evidence_snapshot), sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def submit(s: Session, case: db.Case, user: str, override_comment: str | None = None) -> None:
     memo = latest_memo(s, case.id)
     if memo is None or case.status not in ("drafted", "returned"):
@@ -93,7 +101,7 @@ def submit(s: Session, case: db.Case, user: str, override_comment: str | None = 
     case.updated_at = _now()
     case.submitted_at = case.updated_at
     record(s, user, "case.submit", "case", case.id, dict(memo_version=memo.version, recommendation=case.recommendation,
-                                                         override=override_comment or None))
+                                                         override=override_comment or None, content_sha256=content_hash(case, memo)))
 
 
 def _authors(s: Session, case_id: int) -> set[str]:
@@ -109,14 +117,19 @@ def decide(s: Session, case: db.Case, user: str, decision: str, comment: str, ac
         raise WorkflowError("Four-eyes rule: the approver must not have drafted, edited or submitted this memo")
     if decision not in ("approve", "return"):
         raise WorkflowError("decision must be 'approve' or 'return'")
+    sha = content_hash(case, latest_memo(s, case.id))
     if decision == "return":
         if not comment or len(comment.strip()) < 5:
             raise WorkflowError("A comment is required when returning a case")
         case.status = "returned"
         case.decision_comment = comment
         case.reviewer = user
-        record(s, user, "case.return", "case", case.id, dict(comment=comment))
+        record(s, user, "case.return", "case", case.id, dict(comment=comment, content_sha256=sha))
     else:
+        sent = s.execute(select(db.AuditLog.details).where(db.AuditLog.object_type == "case", db.AuditLog.object_id == str(case.id), db.AuditLog.action == "case.submit")
+                         .order_by(db.AuditLog.id.desc())).scalars().first()
+        if (sent or {}).get("content_sha256", sha) != sha:  # cases submitted before v0.3 carry no fingerprint
+            raise WorkflowError("The memo or its evidence changed after submission. Return it to the analyst.")
         final = action or case.recommendation
         if final not in ACTIONS:
             raise WorkflowError("Unknown action")
@@ -124,7 +137,7 @@ def decide(s: Session, case: db.Case, user: str, decision: str, comment: str, ac
         case.decision = final
         case.decision_comment = comment
         case.reviewer = user
-        record(s, user, "case.approve", "case", case.id, dict(action=final, recommended=case.recommendation, comment=comment))
+        record(s, user, "case.approve", "case", case.id, dict(action=final, recommended=case.recommendation, comment=comment, content_sha256=sha))
         if final != "monitor":
             # an approved watchlist or workout decision becomes a monitoring item with a review date
             from datetime import timedelta

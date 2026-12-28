@@ -101,7 +101,7 @@ function SystemStatus({ admin }: { admin: boolean }) {
           <div className="statusline"><span className="k">Analytics</span><Lamp ok={!d.analytics_stale} warn />{d.model_version} · run {String(d.analytics_at || "").slice(0, 16).replace("T", " ")}{d.analytics_stale ? " · refresh pending" : ""}</div>
           <div className="statusline"><span className="k">Data</span><Lamp ok />reporting period {d.as_of} · received to {d.knowledge_date} · generator {d.generator_version}</div>
           {d.last_migration && <div className="statusline"><span className="k">Last migration</span><Lamp ok />{d.last_migration.slice(0, 120)}</div>}
-          <div className="statusline"><span className="k">Data folder</span><Lamp ok /><span style={{ overflowWrap: "anywhere" }}>{desk?.dataDir || d.data_dir}</span></div>
+          <div className="statusline"><span className="k">Data folder</span><Lamp ok /><span style={{ overflowWrap: "anywhere" }}>{desk?.dataDir || d.data_dir || "shown to administrators"}</span></div>
           <div className="statusline"><span className="k">Connections</span><Lamp ok /><Link className="ext" to="/data?tab=registry">Sources and connectors</Link></div>
           {desk && <div className="row" style={{ margin: "10px 0" }}><button className="btn sm" onClick={() => window.undercurrentDesktop?.openLogs()}>Open logs</button><button className="btn sm" onClick={() => window.undercurrentDesktop?.openDataFolder()}>Open data folder</button></div>}
         </>

@@ -18,6 +18,7 @@ from .. import __version__, db
 from ..ai import ollama as ol
 from ..ai import runtime
 from ..config import Settings
+from ..security import allowed
 from ..services import importer as imp
 from ..services import sources as src_svc
 from ..services import storage
@@ -223,14 +224,16 @@ def diagnostics(user: CurrentUser = Depends(current_user), state: AppState = Dep
     url = settings.resolved_database_url
     dbp = storage._sqlite_path(settings)
     _p, ai = runtime.resolve(settings)
+    # File locations name the operating-system user, so only an administrator sees them.
+    where = dict(database_file=str(dbp) if dbp else None, data_dir=str(settings.data_dir), artifact_dir=str(settings.artifact_dir),
+                 log_file=os.environ.get("UC_LOG_FILE")) if allowed(user.role, "admin") else {}
     return dict(version=__version__, python=sys.version.split()[0], platform=platform.platform(), frozen=bool(getattr(sys, "frozen", False)),
                 desktop=bool(settings.desktop_token), database="sqlite" if url.startswith("sqlite") else "postgresql",
-                database_file=str(dbp) if dbp else None, database_bytes=dbp.stat().st_size if dbp and dbp.exists() else None,
-                data_dir=str(settings.data_dir), artifact_dir=str(settings.artifact_dir), log_file=os.environ.get("UC_LOG_FILE"),
+                database_bytes=dbp.stat().st_size if dbp and dbp.exists() else None,
                 schema_version=info.get("schema_version"), last_migration=info.get("last_migration"), knowledge_date=state.book.knowledge_date,
                 as_of=state.as_of, analytics_at=info.get("analytics_at"), analytics_stale=info.get("analytics_stale") == "true",
                 model_version=state.model_version, generator_version=info.get("generator_version"), seed=info.get("seed"), ai=ai,
-                job=state.analytics_job)
+                job=state.analytics_job, **where)
 
 
 @router.get("/admin/logs")

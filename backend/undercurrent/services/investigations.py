@@ -264,7 +264,7 @@ def decide(s: Session, inv: db.Investigation, user: str, decision: str, comment:
     sha = content_hash(s, inv)
     sent = s.execute(select(db.AuditLog.details).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id), db.AuditLog.action == "investigation.submit")
                      .order_by(db.AuditLog.id.desc()).limit(1)).scalar_one_or_none()
-    if sent and sent.get("content_sha256") != sha:
+    if decision == "approve" and sent and sent.get("content_sha256") != sha:
         raise InvestigationError("The content differs from what was submitted. Return it and have it submitted again.")
     inv.reviewer, inv.reviewed_at, inv.review_comment = user, _now(), comment
     inv.updated_at = inv.reviewed_at

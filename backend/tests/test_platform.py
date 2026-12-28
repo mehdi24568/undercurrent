@@ -257,3 +257,49 @@ def test_workflow_demo_reset_clears_user_work(client, admin, analyst):
     assert r.json()["cleared"]["investigation"] >= 1
     assert client.get("/api/investigations", headers=analyst).json()["investigations"] == []
     assert client.get("/api/watchlist", headers=analyst).json()["items"] == []
+
+
+def test_file_locations_are_shown_to_administrators_only(client, viewer, analyst, admin):
+    keys = {"database_file", "data_dir", "artifact_dir", "log_file"}
+    for who in (viewer, analyst):
+        d = client.get("/api/admin/diagnostics", headers=who).json()
+        assert d["schema_version"] and not keys & set(d)
+    assert keys <= set(client.get("/api/admin/diagnostics", headers=admin).json())
+
+
+def test_approval_is_refused_when_the_content_changed_after_submission(client, analyst, officer, state, showcase_gid):
+    """Someone with database access edits a memo or an investigation while it waits for review."""
+    from undercurrent import db
+
+    gid = _other_group(state, showcase_gid)
+    case = client.post("/api/cases", headers=analyst, json=dict(group_id=gid)).json()["id"]
+    client.post(f"/api/cases/{case}/draft", headers=analyst, json=dict(mode="deterministic"))
+    assert client.post(f"/api/cases/{case}/submit", headers=analyst, json=dict(override_comment="Checked by hand against the package.")).status_code == 200
+    inv = client.post("/api/investigations", headers=analyst, json=dict(subject_type="group", subject_id=str(gid), purpose="monitoring")).json()
+    for q in inv["findings"]:
+        if q["kind"] == "question":
+            client.patch(f"/api/investigations/{inv['id']}/findings/{q['id']}", headers=analyst, json=dict(status="answered", answer="Not relevant here."))
+    client.patch(f"/api/investigations/{inv['id']}", headers=analyst, json=dict(conclusion="No change to the rating; keep on the regular cycle. Questions pending are minor.", risk_rating="low",
+                                                                              risk_rationale="Leverage and headroom are stable."))
+    sent = client.post(f"/api/investigations/{inv['id']}/submit", headers=analyst)
+    assert sent.status_code == 200, sent.text
+
+    def alter(suffix: str | None) -> None:
+        with db.session_scope() as s:
+            memo = s.query(db.Memo).filter_by(case_id=case).order_by(db.Memo.version.desc()).first()
+            row = s.get(db.Investigation, inv["id"])
+            base = memo.content["headline"].split(" [altered]")[0]
+            memo.content = dict(memo.content, headline=base + (suffix or ""))
+            row.conclusion = row.conclusion.split(" [altered]")[0] + (suffix or "")
+
+    alter(" [altered]")
+    r = client.post(f"/api/cases/{case}/decision", headers=officer, json=dict(decision="approve", comment="Agreed."))
+    assert r.status_code == 409 and "changed after submission" in r.json()["detail"]
+    r = client.post(f"/api/investigations/{inv['id']}/review", headers=officer, json=dict(decision="approve", comment="Agreed."))
+    assert r.status_code == 409 and "differs from what was submitted" in r.json()["detail"]
+    # returning it stays possible, otherwise the work could never leave review
+    r = client.post(f"/api/investigations/{inv['id']}/review", headers=officer, json=dict(decision="return", comment="The text is not what you sent."))
+    assert r.status_code == 200 and r.json()["review_status"] == "returned"
+    alter(None)
+    r = client.post(f"/api/cases/{case}/decision", headers=officer, json=dict(decision="approve", comment="Agreed."))
+    assert r.status_code == 200 and r.json()["status"] == "approved"
