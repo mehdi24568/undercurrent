@@ -40,7 +40,7 @@ It does not click through the product, and it does not see what a person sees af
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| `ci.yml` | pushes to `main`, pull requests | Lint, document check and tests on Ubuntu and Windows, dependency audit (advisory), frontend checks and build, desktop syntax check, Docker image build |
+| `ci.yml` | pushes to `main` and `feat/` branches, pull requests | Lint, document check and tests on Ubuntu and Windows, dependency audit (advisory), frontend checks and build, desktop syntax check, Docker image build |
 | `release.yml` | tags `v*` | Builds each platform's package, runs the start-up test, writes `SHA256SUMS.txt` and creates a **draft** release |
 
 A person reviews and publishes the draft. A platform whose build or start-up test fails is left out, and without Windows there is no draft. A tag with `-rc` builds and tests everything without creating a draft.
