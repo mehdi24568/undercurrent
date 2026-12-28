@@ -13,8 +13,15 @@ cd desktop
 npm ci --no-audit --no-fund
 [ -e node_modules/electron/dist ] || node node_modules/electron/install.js
 node scripts/icons.mjs
+# An unset CI secret arrives as an empty string, which electron-builder would take for the path of a certificate.
+for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+  [ -n "${!v:-}" ] || unset "$v"
+done
 case "$(uname -s)" in
-  Darwin) npx electron-builder --mac dmg --publish never ;;
+  Darwin)
+    if [ -n "${CSC_LINK:-}" ]; then npx electron-builder --mac dmg --publish never
+    else npx electron-builder --mac dmg --publish never --config.mac.identity=-   # ad-hoc signature, no certificate
+    fi ;;
   *) npx electron-builder --linux AppImage --x64 --publish never ;;
 esac
 ls -lh release

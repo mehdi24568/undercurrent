@@ -49,9 +49,11 @@ mac:
   category: public.app-category.finance
   icon: build/icon.png
   hardenedRuntime: true
+  artifactName: Undercurrent-${version}-mac-${arch}.${ext}
+  # Without a certificate, scripts/build_desktop.sh asks for an ad-hoc signature: Apple silicon does not start code that has none.
   # Signing and notarisation need an Apple Developer ID certificate (CSC_LINK) and APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID.
 linux:
   target: AppImage
   category: Finance
   icon: build/icons
-  artifactName: Undercurrent-${version}-x86_64.${ext}
+  artifactName: Undercurrent-${version}-linux-x86_64.${ext}

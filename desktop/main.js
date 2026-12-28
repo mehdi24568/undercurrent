@@ -173,6 +173,7 @@ async function openMain() {
     mainWin.once("ready-to-show", () => { mainWin.show(); if (splash && !splash.isDestroyed()) splash.close(); splash = null; });
   }
   await mainWin.loadURL(url);
+  log("interface loaded");
 }
 
 async function boot() {

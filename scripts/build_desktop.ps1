@@ -32,6 +32,9 @@ if (-not (Test-Path node_modules\electron\dist\electron.exe)) { node node_module
 node scripts\icons.mjs
 
 Write-Host "==> 5/5 Installer (electron-builder, NSIS)"
+# An unset CI secret arrives as an empty string; remove it so that it is not taken for a certificate.
+foreach ($v in "CSC_LINK", "CSC_KEY_PASSWORD") { if ((Test-Path "Env:$v") -and -not (Get-Item "Env:$v").Value) { Remove-Item "Env:$v" } }
 npx electron-builder --win nsis --x64 --publish never
+if ($LASTEXITCODE) { throw "electron-builder failed" }
 Pop-Location
 Get-ChildItem desktop\release\*.exe | Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } }
