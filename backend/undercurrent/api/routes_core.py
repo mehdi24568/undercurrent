@@ -71,7 +71,7 @@ def meta(user: CurrentUser = Depends(current_user), state: AppState = Depends(st
     return dict(version=__version__, as_of=state.as_of, our_lender=info.get("our_lender"), synthetic=info.get("synthetic") == "true",
                 showcase_group_id=showcase,
                 tier1_capital=state.book.tier1_capital, model_version=state.model_version, analytics_at=info.get("analytics_at"),
-                analytics_stale=info.get("analytics_stale") == "true", seed=info.get("seed"), ai=resolve_ai(settings)[1],
+                analytics_stale=state.analytics_stale, seed=info.get("seed"), ai=resolve_ai(settings)[1],
                 knowledge_date=state.book.knowledge_date,
                 auth_mode=settings.auth_mode, sectors=SECTORS, counts=dict(groups=len(state.book.groups), in_book=len(state.exposures),
                                                                             signals=len(state.signals_asof)),

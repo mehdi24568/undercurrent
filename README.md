@@ -171,7 +171,7 @@ cd backend; ..\.venv\Scripts\python -m ruff check .; ..\.venv\Scripts\python -m 
 cd frontend; npm run lint; npm run typecheck; npm test; npm run build
 ```
 
-214 backend tests build a separate 300-company world. They cover exposure arithmetic, entity decisions, recorded time, calibration, small-network contagion, copula sampling, reproducibility, ledger parsing, claim verification, permissions, migrations and the full investigation workflow. 27 frontend tests cover navigation, rendering, filters and error states on recorded responses. CI runs them on Ubuntu and Windows. The release workflow installs and starts the app on Windows, macOS and Linux before drafting a release.
+215 backend tests build a separate 300-company world. They cover exposure arithmetic, entity decisions, recorded time, calibration, small-network contagion, copula sampling, reproducibility, ledger parsing, claim verification, permissions, migrations and the full investigation workflow. 30 frontend tests cover navigation, rendering, filters and error states on recorded responses. CI runs them on Ubuntu and Windows. The release workflow installs and starts the app on Windows, macOS and Linux before drafting a release.
 
 ## Limitations
 

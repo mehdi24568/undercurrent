@@ -75,4 +75,4 @@ Instrument Sans (UI), Newsreader (page titles, the wordmark, memos), IBM Plex Mo
 
 ## Verification of rendered screens
 
-The ten documented screens are captured from the running application by `scripts/capture_screenshots.mjs` at 1440 × 900 in the light theme, and were inspected one by one. That pass fixed overlapping map labels, raw codes shown as names, and a comparison that did not say what it compared. Phone width and the dark theme were checked by opening the pages, not by automated comparison.
+The ten documented screens are captured from the running application by `scripts/capture_screenshots.mjs` at 1440 × 900 in the light theme, and were inspected one by one. That pass fixed overlapping map labels, raw codes shown as names, and a comparison that did not say what it compared. All 15 pages were also opened at phone width (390 px) and in the dark theme, and checked by script for sideways overflow and broken text. A sample was inspected by eye.

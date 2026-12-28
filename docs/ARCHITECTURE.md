@@ -127,10 +127,25 @@ Desktop package, local server, development servers (`python -m undercurrent serv
 
 ## 8. Speed
 
-Measured on the development laptop (Windows 11), with the default sample.
+Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical processors, 16 GB), with the default sample, one user and no network layer. "First" is the first call after start-up, "then" the median of seven more.
 
-| Task | Time |
+| Task | First | Then |
+|---|---|---|
+| Overview figures | 4.1 s, because losses are simulated again after a change to the book | 100 ms |
+| Intelligence feed | 172 ms | 137 ms |
+| Exposure ledger, 100 lines | 78 ms | 77 ms |
+| Company dossier | 60 ms | 52 ms |
+| Network map of the book | 126 ms | 101 ms |
+| Relationships of one party | 2.6 s, while the registry is built | 53 ms |
+| Name review list | 485 ms | 561 ms |
+| Models, cross-market, search | 32–79 ms | 24–70 ms |
+| Copilot answer by fixed rules | 139 ms | — |
+| Scenario run with 20,000 simulations | 2.4 s | 2.5 s |
+
+| Longer jobs | Time |
 |---|---|
+| Load book and results at start-up | 2.9 s |
 | Build everything: generate, load, match, train, evaluate, simulate | 115 s |
-| First start of the packaged app, on GitHub's build machines | see the *Install the package and start it* step of the release workflow |
-| Overview after a change to the book | 3.5–7 s, because losses are simulated again |
+| Install from a clean clone, including downloads, on a busy machine | 350 s |
+
+There has been no test with many users or a much larger book.

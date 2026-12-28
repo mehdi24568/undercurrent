@@ -23,7 +23,7 @@ from ..analytics import exposure as expo
 from ..analytics.book import Book, load_book, shift_period
 from ..analytics.models import FEATURE_LABELS, model_frame
 from ..analytics.network import build_graph, centrality, debtrank, ego, network_analytics
-from ..analytics.portfolio import simulate
+from ..analytics.portfolio import ENGINE_VERSION, simulate
 from ..analytics.signal_catalog import describe
 from ..analytics.signals import priority_queue
 from ..config import Settings
@@ -170,6 +170,16 @@ class AppState:
             self._net = network_analytics(self.book, self.G, self.exposures, self.pd_asof)
         return self._net
 
+    @property
+    def engine_outdated(self) -> bool:
+        """True if the stored results come from an earlier version of the calculations, for example after an upgrade from v0.2."""
+        return ((self.evaluation.get("portfolio_baseline") or {}).get("params") or {}).get("engine_version") != ENGINE_VERSION
+
+    @property
+    def analytics_stale(self) -> bool:
+        """True if the stored PDs, alerts and losses describe an earlier book or come from an earlier version of the calculations."""
+        return self.info.get("analytics_stale") == "true" or self.engine_outdated
+
     def loss_baseline(self) -> dict:
         """Simulated losses of the book as it stands now.
 
@@ -178,8 +188,7 @@ class AppState:
         """
         with self.lock:
             if self._loss is None:
-                saved = self.evaluation.get("portfolio_baseline")
-                self._loss = saved if saved and self.info.get("analytics_stale") != "true" else simulate(self.book, self.exposures, self.pd_asof)
+                self._loss = simulate(self.book, self.exposures, self.pd_asof) if self.analytics_stale else self.evaluation["portfolio_baseline"]
             return self._loss
 
     def invalidate(self) -> None:

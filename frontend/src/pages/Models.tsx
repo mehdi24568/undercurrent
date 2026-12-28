@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { BarList, CalibrationChart, LineChart } from "../components/charts";
-import { ErrorBox, Fig, Loading, PanelHead } from "../components/ui";
+import { Empty, ErrorBox, Fig, Loading, PanelHead } from "../components/ui";
 import { num, pct, periodLabel, titleCase } from "../lib/format";
 
 const NAMES: Record<string, string> = {
@@ -16,6 +16,12 @@ const ORDER = ["hazard_gbm_full", "gbm_full", "gbm_financial", "lr_full", "rando
 export function Models() {
   const q = useQuery({ queryKey: ["models"], queryFn: () => api.get("/api/models") });
   if (q.isError) return <div className="page"><ErrorBox error={q.error} /></div>;
+  if (q.data?.outdated) return (
+    <div className="page">
+      <div className="page-head"><div><div className="eyebrow"><span className="dot" />Models and evidence</div><h1 className="page-title">The evaluation <em>needs to run again</em></h1></div></div>
+      <Empty title="These results come from an earlier version">They were measured differently, so they are not shown as current. An administrator can press <Link to="/settings">Settings → Re-run analytics</Link>. It takes a minute or two.</Empty>
+    </div>
+  );
   const ev = q.data?.evaluation;
   const an = q.data?.anomaly?.evaluation;
   const champ = ev?.models?.hazard_gbm_full;

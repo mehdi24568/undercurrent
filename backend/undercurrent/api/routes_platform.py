@@ -231,7 +231,7 @@ def diagnostics(user: CurrentUser = Depends(current_user), state: AppState = Dep
                 desktop=bool(settings.desktop_token), database="sqlite" if url.startswith("sqlite") else "postgresql",
                 database_bytes=dbp.stat().st_size if dbp and dbp.exists() else None,
                 schema_version=info.get("schema_version"), last_migration=info.get("last_migration"), knowledge_date=state.book.knowledge_date,
-                as_of=state.as_of, analytics_at=info.get("analytics_at"), analytics_stale=info.get("analytics_stale") == "true",
+                as_of=state.as_of, analytics_at=info.get("analytics_at"), analytics_stale=state.analytics_stale,
                 model_version=state.model_version, generator_version=info.get("generator_version"), seed=info.get("seed"), ai=ai,
                 job=state.analytics_job, **where)
 

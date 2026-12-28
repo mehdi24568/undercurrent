@@ -303,3 +303,20 @@ def test_approval_is_refused_when_the_content_changed_after_submission(client, a
     alter(None)
     r = client.post(f"/api/cases/{case}/decision", headers=officer, json=dict(decision="approve", comment="Agreed."))
     assert r.status_code == 200 and r.json()["status"] == "approved"
+
+
+def test_results_of_an_older_engine_are_recognised_and_not_shown_as_current(client, analyst, state):
+    """A database upgraded from v0.2 brings stored losses in the old format."""
+    kept, loss = state.evaluation, state._loss
+    old = {k: v for k, v in kept["portfolio_baseline"].items() if k != "params"}
+    old["with_contagion"] = {k: v for k, v in old["with_contagion"].items() if k != "el_se"}
+    try:
+        state.evaluation, state._loss = dict(kept, portfolio_baseline=old), None
+        assert client.get("/api/meta", headers=analyst).json()["analytics_stale"] is True
+        assert client.get("/api/models", headers=analyst).json()["outdated"] is True
+        r = client.get("/api/portfolio/summary", headers=analyst)
+        assert r.status_code == 200, r.text
+        assert state.loss_baseline()["with_contagion"]["el_se"] > 0
+    finally:
+        state.evaluation, state._loss = kept, loss
+    assert client.get("/api/models", headers=analyst).json()["outdated"] is False

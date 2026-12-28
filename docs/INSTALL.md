@@ -79,8 +79,8 @@ Commands: `python -m undercurrent bootstrap | analytics | serve | info | verify-
 
 ## 5. Upgrade, back up, reset
 
-* **Upgrade:** install the new version over the old one, or pull and run the install script again. Missing tables and columns are added at start-up. After a change of analytics version, use *Settings → Re-run analytics*.
-* **v0.2 to v0.3:** a v0.2 database opens, but the new sources (bonds, guarantees, collateral, derivatives, digital assets) are only there after *Settings → Rebuild dataset*. That replaces the sample data and all workflow records. Make a backup first if you want to keep them.
+* **Upgrade:** install the new version over the old one, or pull and run the install script again. Missing tables and columns are added at start-up. If *Settings* says that a refresh is pending, an administrator presses *Re-run analytics*.
+* **v0.2 to v0.3:** a v0.2 database opens and keeps your records. Press *Re-run analytics* once. The new sources (bonds, guarantees, collateral, derivatives, digital assets) are only there after *Settings → Rebuild dataset*. That replaces the sample data and all workflow records. Make a backup first if you want to keep them.
 * **Back up and restore:** *Settings → Backups*. A restore is applied at the next start.
 * **Reset:** *Settings → Reset demo workflow* clears cases, investigations and reviews, and keeps data and models.
 

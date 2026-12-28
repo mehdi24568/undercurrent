@@ -68,7 +68,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 * The start-up test on each platform installs the app, waits for the interface, checks that other programs are refused, and checks that closing the app stops the service. It does not click through the product.
 * When the desktop app closes, it ends the service. Saved data is safe, but a request in progress is lost.
 * Elapsed times on the Value page are not effort.
-* The interface was checked in Edge and Chromium on desktop and phone widths. No assistive-technology test was done.
+* The interface was checked in Chromium-based browsers only, at desktop and phone width. Firefox, Safari and assistive technology were not tested.
 
 ## E. Before use with real institutional data
 

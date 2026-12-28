@@ -145,7 +145,7 @@ def models(user: CurrentUser = Depends(current_user), state: AppState = Depends(
     return dict(runs=[dict(name=r.name, version=r.version, role=r.role, created_at=r.created_at.isoformat(), metrics=r.metrics, data_hash=r.data_hash[:16])
                       for r in runs], evaluation=ev.get("pd_model"), anomaly=ev.get("anomaly"), entity_resolution=ev.get("entity_resolution"), alert_backtest=ev.get("alert_backtest"),
                 portfolio=dict(params=ev.get("portfolio_baseline", {}).get("params"), contagion_addon=ev.get("portfolio_baseline", {}).get("contagion_addon")),
-                generated_at=ev.get("generated_at"))
+                generated_at=ev.get("generated_at"), outdated=state.engine_outdated)
 
 
 # ------------------------------------------------------------------ audit & admin
@@ -164,9 +164,11 @@ def reanalyze(user: CurrentUser = Depends(require("admin")), state: AppState = D
     record(s, user.username, "analytics.run", "dataset", state.as_of, {})
     s.commit()
 
+    by = user.username
+    state.analytics_job = dict(status="running", by=by)  # before the thread starts, so a second request or a status check sees it
+
     def job():
         from ..analytics.run import run_analytics
-        state.analytics_job = dict(status="running", by=user.username)
         try:
             rep = run_analytics(settings)
             with db.session_scope() as ss:

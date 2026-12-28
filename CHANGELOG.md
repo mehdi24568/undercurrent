@@ -29,6 +29,7 @@ Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives,
 - **Scenario studio:** shocks to companies, sectors, collateral, fund values, drawdowns and currencies, Student-t copula, standard errors, comparison and *Reproduce*.
 - **Network explorer:** search, relationship filters, explained paths, communities, dependence and vulnerability.
 - **Investigations:** risk rating, recommendations, submission and review by a second person.
+- **Settings:** a button to re-run analytics, with progress.
 - **Decision cases:** approval stores a fingerprint of the memo and its evidence, and is refused if they changed after submission.
 - **Copilot:** more topics, several in one answer, book-level questions.
 - **Value:** comparisons with simpler methods on the same records, and seven labelled kinds of figure.
@@ -38,7 +39,7 @@ Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives,
 ### Changed
 - Server file locations are shown to administrators only.
 - An investigation can no longer be closed by its author.
-- A v0.2 database opens and is upgraded in place. The new sources appear after *Settings → Rebuild dataset*, which replaces the sample data and workflow records.
+- A v0.2 database opens and is upgraded in place. Results calculated by v0.2 are marked as out of date until an administrator presses *Settings → Re-run analytics*. The new sources appear only after *Rebuild dataset*, which replaces the sample data and workflow records.
 
 ### Known limits
 - Local AI was tested with a stand-in server, not run again with a real model.

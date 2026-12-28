@@ -198,6 +198,13 @@ describe("models", () => {
     expect(screen.getAllByText(m.hazard_gbm_full.auc.toFixed(3)).length).toBeGreaterThan(0);
   });
 
+  it("does not present results of an earlier version as current", async () => {
+    serve("viewer", (u) => (u.pathname === "/api/models" ? { body: { ...fixture("/api/models"), outdated: true, evaluation: { version: "old" } } } : undefined));
+    open("/models");
+    await heading(/needs to run again/);
+    expect(screen.queryByText("Test AUC (champion)")).toBeNull();
+  });
+
   it("recomputes nothing: the confusion matrix is the recorded one", async () => {
     serve("viewer");
     open("/models");
@@ -206,5 +213,40 @@ describe("models", () => {
     expect(within(table).getByText("caught").parentElement).toHaveTextContent(String(c.pd_ge_5pct.tp));
     fireEvent.click(screen.getByRole("button", { name: "PD ≥ 20%" }));
     expect(within(table).getByText("caught").parentElement).toHaveTextContent(String(c.pd_ge_20pct.tp));
+  });
+});
+
+describe("settings", () => {
+  const diagnostics = { version: "0.3.0", python: "3.12", database: "sqlite", schema_version: 3, model_version: "m1", analytics_at: "2026-11-20T10:00:00", analytics_stale: true, as_of: "2026Q3", knowledge_date: "2026-11-20", generator_version: "2.0.0" };
+  const ai = { config: { provider: "none" }, ollama: { running: false, models: [], setup: [] }, status: { mode: "deterministic", note: "" }, principles: [] };
+
+  it("lets an administrator run outdated analytics again and reports when it is done", async () => {
+    let status = "idle";
+    serve("admin", (u, init) => {
+      if (u.pathname === "/api/admin/diagnostics") return { body: { ...diagnostics, analytics_stale: status !== "done" } };
+      if (u.pathname === "/api/settings/ai") return { body: ai };
+      if (u.pathname === "/api/admin/backups") return { body: { backups: [], directory: "data" } };
+      if (u.pathname === "/api/admin/reanalyze") {
+        if (init?.method === "POST") { status = "running"; return { body: { status: "started" } }; }
+        const body = { status };
+        if (status === "running") status = "done";
+        return { body };
+      }
+      return undefined;
+    });
+    open("/settings");
+    await screen.findByText(/Exposure is current/);
+    fireEvent.click(screen.getByRole("button", { name: "Re-run analytics" }));
+    await screen.findByText(/calculated again/);
+    await screen.findByText(/All pages show the new results/, {}, { timeout: 8000 });
+    await waitFor(() => expect(screen.queryByText(/Exposure is current/)).toBeNull());
+  }, 15000);
+
+  it("shows neither the button nor file locations to other users", async () => {
+    serve("viewer", (u) => (u.pathname === "/api/admin/diagnostics" ? { body: diagnostics } : u.pathname === "/api/settings/ai" ? { body: ai } : u.pathname === "/api/admin/reanalyze" ? { body: { status: "idle" } } : undefined));
+    open("/settings");
+    await screen.findByText(/until an administrator runs the analytics again/);
+    expect(screen.queryByRole("button", { name: "Re-run analytics" })).toBeNull();
+    expect(screen.getByText("shown to administrators")).toBeInTheDocument();
   });
 });
