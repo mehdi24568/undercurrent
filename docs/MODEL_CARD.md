@@ -1,6 +1,6 @@
 # Model card
 
-**Version 0.3.0.** Model in use: `hazard-gbm-9fda960c43`, trained on the bundled synthetic data (seed `20261122`, 600 generated groups, 2018Q1–2026Q3, information received to 20 November 2026).
+**Version 0.4.0**, model unchanged since 0.3.0. Model in use: `hazard-gbm-9fda960c43`, trained on the bundled synthetic data (seed `20261122`, 600 generated groups, 2018Q1–2026Q3, information received to 20 November 2026).
 
 All tables are in [RESULTS.md](RESULTS.md), which `scripts/report_results.py` generates from the evaluation file. This document explains how to read them.
 

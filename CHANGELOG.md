@@ -2,6 +2,31 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — not released yet
+
+Four connected views, a new visual language and a navigation by question. No new data and no change to the credit model.
+
+### Added
+- **Connected exposure:** direct claims, fund look-through, connected companies and the limit as one running total, for the book or one company. Every step opens down to its records, and a check proves that no record is counted twice.
+- **Relationship graph:** one party in the middle and its relationships in named branches, opened one at a time, with filters by kind, amount, evidence, confidence and risk, a detail panel and a table.
+- **Credit timeline:** observed records, calculated rules and model estimates in separate lanes, with the day something happened, was reported and could be known.
+- **Scenario studio:** loss distributions before and under stress, the companies behind the worst 1% of years, the effect of each shock, and up to six scenarios compared on one scale.
+- **Fund page:** facility, pool, cushion and our share of every position.
+- **Company bar:** the chosen company stays in view from page to page, with links to all its views.
+- **Investigations:** questions raised by current alerts, so that the first visit has a starting point. Nothing is opened until someone does it.
+- Bundled Inter and JetBrains Mono. A new dark theme is the default; the light theme was redrawn.
+
+### Changed
+- Navigation in seven areas: portfolio, intelligence, entities and relationships, financial analysis, scenarios and stress, investigations and decisions, data quality and evidence.
+- **Reconciliation** answers five separate questions. A difference between outside records and the borrower's debt schedule is an open question, not an error and not a confirmed liability.
+- **Models page:** says plainly that relationships do not measurably improve the default model, and what they are used for instead.
+- A scenario with the same settings as an existing one is refused instead of stored twice, and each result says whether its settings, data or method have changed since.
+
+### Corrected
+- **Stress test:** a scenario without shocks now leaves every default probability as it was. A missing growth rate was filled with zero, and cash cover was rebuilt with a different definition of interest, which moved 3 of 350 companies. Losses in the severe scenario change by less than 0.2%. Earlier runs are kept and marked.
+- **Exposure ledger:** the count of records that need attention follows the filter.
+- **Demo workflow script:** no longer fails on long replies on some Windows machines.
+
 ## [0.3.0] — 2026-12-28
 
 Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives, currencies and tokenised instruments join loans and funds in one exposure model, and every figure can be opened down to its source record. This is the first published release: v0.2.0 was tagged, but its macOS build failed and it was never published.

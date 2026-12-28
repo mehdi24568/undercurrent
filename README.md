@@ -1,4 +1,4 @@
-<p align="center"><img src="brand/wordmark.svg" alt="Undercurrent" width="330"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="brand/wordmark-reverse.svg"><img src="brand/wordmark.svg" alt="Undercurrent" width="330"></picture></p>
 
 <p align="center"><b>Cross-Market Financial Intelligence</b><br>See what connects. Understand what changes. Act with evidence.</p>
 
@@ -21,34 +21,45 @@ Undercurrent turns fragmented financial information into connected exposure inte
 
 > **Demonstration build on synthetic data.** Every company, person, loan and filing in the bundled data is fictional and machine-generated (demo lender: *Halvane Bank N.A.*). The only real data is a small set of public Ethereum contracts, kept apart from the bank's figures. Model results show how well a known, generated process is recovered. They are not evidence about real portfolios. Undercurrent recommends; people decide.
 
-![Intelligence overview: what changed, what deserves review, and the book at a glance](docs/screenshots/overview.webp)
+![Connected exposure of one borrower: 194.7m of direct claims, 184.7m through funds and 65.1m at a dependent supplier add up to 444.5m, above the 10% threshold](docs/screenshots/connected.webp)
 
 ## The problem
 
 A bank lends to a company. It also finances funds that lend to the same company, holds that company's bonds, and has issued letters of credit for it. Each position sits in its own system, under its own spelling of the name. So nobody can answer a simple question: **if this company fails, what do we lose, through which paths, and how sure are we?**
 
-In the bundled case, the loan and trade systems show **194.7m** lent to Varrow Motion Systems. Another **184.7m** reaches the same borrower through three financed funds. With a customer-dependent supplier, the connected exposure is **444.5m, or 14.8% of the bank's Tier 1 capital**. On direct lending alone it looks like 8.7%, below the 10% line. A fund report also shows a 269.6m loan that Varrow's own debt schedule leaves out.
+In the bundled case, the loan and trade systems show **194.7m** lent to Varrow Motion Systems. Another **184.7m** reaches the same borrower through three financed funds. With a customer-dependent supplier, the connected exposure is **444.5m, or 14.8% of the bank's Tier 1 capital**. On direct lending alone it looks like 8.7%, below the 10% line. A fund report also shows a 269.6m loan that Varrow's own debt schedule does not list.
 
 ## Who it is for
 
 | User | Question they bring | Where they work |
 |---|---|---|
-| Credit risk analyst | Which borrowers need attention this quarter, and why? | Overview, Intelligence feed |
-| Portfolio risk manager | How much is at stake with one connected group? | Portfolio, Exposure ledger |
+| Credit risk analyst | Which borrowers need attention this quarter, and why? | Overview, Intelligence feed, Credit timeline |
+| Portfolio risk manager | How much is at stake with one connected group? | Connected exposure, Exposure ledger |
 | Counterparty risk specialist | Does the protection on this position hold? | Exposure ledger |
-| Financial institution analyst | How much loss can a financed fund absorb before our facility is hit? | Network, Scenario studio |
+| Financial institution analyst | How much loss can a financed fund absorb before our facility is hit? | Relationship graph, Scenario studio |
 | Due-diligence analyst | What does this tokenised product give a claim on? | Cross-market |
-| Financial intelligence analyst | Are these two records the same company? | Entities & links |
+| Financial intelligence analyst | Are these two records the same company? | Entity registry |
 
 Problem, data, process, output, human decision, evidence and expected benefit for each are in [PRODUCT_THESIS.md](docs/PRODUCT_THESIS.md#5-decision-workflows-by-user).
 
 ## What it does
 
+### Four connected views
+
+They answer one question each, about the same company, and lead to each other. Every amount opens down to its source record.
+
+| | |
+|---|---|
+| ![Connected exposure](docs/screenshots/connected.webp) **What are we really exposed to?** Direct claims, fund look-through, connected companies and the limit as one running total. Every step is a set of ledger lines, and the page proves that none is counted twice. | ![Relationship graph](docs/screenshots/relationships.webp) **How are they connected?** One party in the middle, its relationships in named branches, opened one at a time. Line style shows whether a link is a record, a claim or an inference. |
+| ![Credit timeline](docs/screenshots/timeline.webp) **When did it change, and when could we know?** Observed records, calculated rules and model estimates in separate lanes. What happened, what was reported and what we knew have separate dates. | ![Scenario studio](docs/screenshots/scenarios.webp) **What would a bad year cost, and who causes it?** Loss distributions before and under stress, the average of the worst 1% of years, the companies behind it, and the effect of each shock. |
+
+### The platform behind them
+
 | | |
 |---|---|
 | ![Exposure ledger](docs/screenshots/exposure.webp) **Exposure reconciliation.** Every reported figure is a sum of source records. Each line shows the name as booked, the linked entity, the pathway, every adjustment and what is missing. | ![Entity identity](docs/screenshots/entity.webp) **Entity intelligence.** Identifiers, hierarchy, aliases and match evidence. Uncertain names go to a person and link nothing until confirmed. Decisions and merges can be undone. |
-| ![Network explorer](docs/screenshots/network.webp) **Network exploration.** Typed, dated relationships with evidence, explained paths, concentrations and DebtRank contagion. | ![Credit models](docs/screenshots/credit-risk.webp) **Credit and early warning.** PD models tested on later quarters against simpler rivals, 30 alert rules, and a backtest of the alerts themselves. |
-| ![Scenario studio](docs/screenshots/scenarios.webp) **Scenario studio.** Nine built-in scenarios and your own shocks. Runs are stored with their settings and can be reproduced. | ![Cross-market view](docs/screenshots/cross-market.webp) **Cross-market.** Tokenised holdings in the same ledger as loans and bonds, plus read-only observation of real public contracts. |
+| ![Reconciliation](docs/screenshots/reconciliation.webp) **Do the records agree?** The borrower's own documents, outside records and our ledger, compared in five separate questions. A difference stays an open question: not an error, and not a confirmed liability. | ![Credit models](docs/screenshots/credit-risk.webp) **Credit and early warning.** PD models tested on later quarters against simpler rivals, 30 alert rules, and a backtest of the alerts themselves. |
+| ![Contagion map](docs/screenshots/network.webp) **Contagion map.** The whole book as a network, with explained paths, concentrations and DebtRank contagion from any company. | ![Cross-market view](docs/screenshots/cross-market.webp) **Cross-market.** Tokenised holdings in the same ledger as loans and bonds, plus read-only observation of real public contracts. |
 | ![Investigation](docs/screenshots/investigation.webp) **Investigations.** Findings with source records, open questions, a risk assessment, tasks and review by a second person. | ![Verified memo](docs/screenshots/memo.webp) **Verified memo.** Every figure, date and name is checked against the evidence it cites. Failures block submission. |
 | ![Audit log](docs/screenshots/audit.webp) **Governance.** A hash-chained audit log, role permissions and four-eyes approval enforced on the server. | **Value.** What the platform observably did, and accuracy compared with simpler methods on the same records. Assumption-based estimates are labelled *hypothetical*, and losses avoided are never claimed. |
 
@@ -63,6 +74,8 @@ All screenshots come from the running application with the bundled sample data. 
 | Windows 10/11, 64-bit | `Undercurrent-Setup-<version>-x64.exe` | *More info → Run anyway* |
 | macOS, Apple silicon | `Undercurrent-<version>-mac-arm64.dmg` | *System Settings → Privacy & Security → Open Anyway* |
 | Linux, 64-bit | `Undercurrent-<version>-linux-x86_64.AppImage` | Make the file executable, then run it |
+
+The newest package is version 0.3.0. **The four connected views are new in 0.4**, which has no package yet: install from source to use them.
 
 The packages are **not signed with a paid certificate**, so Windows and macOS warn on first start. `SHA256SUMS.txt` in the release lets you check your download.
 
@@ -82,12 +95,12 @@ On macOS or Linux: `./install.sh && ./run.sh`. Then open http://127.0.0.1:8000 a
 Follow **Guided demo** in the sidebar, or do it yourself. Sign in as *Rowan Ellery* (analyst).
 
 1. **Overview.** See what changed and which companies come first.
-2. **Search** (Ctrl K) for *Varrow* and open its **identity**: registration number, LEI, hierarchy and every name it is booked under.
+2. **Connected exposure.** Search (Ctrl K) for *Varrow*. 194.7m direct, 184.7m through three funds and 65.1m at a supplier make 444.5m: above the 10% threshold, which the direct view would not show.
 3. **Data & audit → Identity resolution.** Confirm that *Selvan Media Corp.* is Selvane Media Corp. 94.1m moves from "not yet linked" to a company, and the book total does not change.
-4. **Exposure ledger.** Varrow: 194.7m direct + 184.7m through funds = 379.4m. Open any line to see its source record.
-5. **Network.** Follow the paths from Varrow to its funds, sponsor, customers and guarantors.
-6. **Alerts.** Read what changed, when, why it matters, how reliable the rule is and what to check next.
-7. **Scenario studio.** Run *Severe global downturn*, compare it with the baseline, then press *Reproduce*.
+4. **Exposure ledger.** Open any line behind the 379.4m to see its source record, its adjustments and what is missing.
+5. **Relationship graph.** Open Brightline Senior Credit Fund II next to Varrow, and see which other companies the same fund ties us to.
+6. **Credit timeline.** See the first filings nobody had explained, when the marks fell, and when a model that never saw this period passed 10%.
+7. **Scenario studio.** Compare today's book with *Severe global downturn*, open a company in the worst 1% of years, then press *Reproduce*.
 8. **Investigate.** Record findings, answer the open questions, rate the risk and submit.
 9. **Case memo.** Draft it, look at the verification and submit it. Your own approval is refused.
 10. **Sign in as *Jun Okafor*** (credit officer), approve, then inspect the audit log and export the report.
@@ -125,7 +138,7 @@ flowchart LR
 
 **Network and contagion.** A typed, weighted multigraph with communities, paths and DebtRank, tested on small networks with known answers. Centrality is never presented as default risk. → [METHODOLOGY.md](docs/METHODOLOGY.md#3-network-and-contagion)
 
-**Stress and simulation.** Shocks re-score PDs, restate exposure and feed a Gaussian or Student-t copula simulation with standard errors. Every run can be repeated from its stored settings. → [METHODOLOGY.md](docs/METHODOLOGY.md#4-stress-testing-and-loss-simulation)
+**Stress and simulation.** Shocks re-score PDs, restate exposure and feed a Gaussian or Student-t copula simulation with standard errors. Each company's part of the worst 1% of years is measured, and the parts add up to the total. Every run can be repeated from its stored settings. → [METHODOLOGY.md](docs/METHODOLOGY.md#4-stress-testing-and-loss-simulation)
 
 **Cross-market.** Five public token contracts can be read at one finalised block. The client allows four read methods and nothing else: no keys, no signing, no trading. A token is not its underlying asset, and an address is not a company. → [CROSS_MARKET.md](docs/CROSS_MARKET.md)
 
@@ -171,13 +184,14 @@ cd backend; ..\.venv\Scripts\python -m ruff check .; ..\.venv\Scripts\python -m 
 cd frontend; npm run lint; npm run typecheck; npm test; npm run build
 ```
 
-219 backend tests build a separate 300-company world. They cover exposure arithmetic, entity decisions, recorded time, calibration, small-network contagion, copula sampling, reproducibility, ledger parsing, claim verification, permissions, migrations and the full investigation workflow. 30 frontend tests cover navigation, rendering, filters and error states on recorded responses. CI runs them on Ubuntu and Windows. The release workflow installs and starts the app on Windows, macOS and Linux before drafting a release.
+264 backend tests build a separate 300-company world. They cover exposure arithmetic, the connected views, entity decisions, recorded time, calibration, small-network contagion, copula sampling, reproducibility, ledger parsing, claim verification, permissions, migrations and the full investigation workflow. 57 frontend tests cover navigation, rendering, filters, the four connected views and error states on recorded responses. CI runs them on Ubuntu and Windows. The release workflow installs and starts the app on Windows, macOS and Linux before drafting a release.
 
 ## Limitations
 
 * **Synthetic bank data.** Nothing here shows how the models would perform on a real portfolio.
 * **Few defaults.** 29 companies default in the test window, so the intervals are wide.
 * **Assumptions, not estimates:** loss given default, correlation, contagion strength and conversion factors. Scenario studio shows how much they matter.
+* **Relationships do not measurably improve the default model** (+0.010 AUC, 95% interval from −0.002 to +0.023). They are used to add up exposure, to find debt that a schedule does not list, and to simulate contagion.
 * **Not a regulatory tool.** No capital, large-exposure reporting, AML or sanctions function is claimed.
 * **Public ledger coverage is narrow:** five contracts on one network, no holder identification, no price for two of the four fund tokens.
 * **Not production-ready.** Demo sign-in has no passwords. There is no single sign-on, encryption at rest, penetration test or independent model validation. [SECURITY.md](SECURITY.md) lists what an institution would still need.

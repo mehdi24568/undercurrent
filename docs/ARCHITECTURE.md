@@ -79,11 +79,17 @@ React, TypeScript and TanStack Query.
 
 | Group | Pages |
 |---|---|
-| Monitor | Overview, Intelligence feed |
-| Exposure | Portfolio, Exposure ledger, Entities & links, Network, Cross-market |
-| Risk | Financial analysis, Scenario studio, Models & evidence |
-| Decide | Investigations, Decision cases |
-| Govern | Data & audit, Value. Settings sits below the menu |
+| Portfolio | Overview, Connected exposure, Positions, Exposure ledger, Cross-market |
+| Intelligence | Intelligence feed |
+| Entities & relationships | Relationship graph, Entity registry, Contagion map |
+| Financial analysis | Financials, Credit timeline |
+| Scenarios & stress | Scenario studio |
+| Investigations & decisions | Investigations, Decision cases |
+| Data quality & evidence | Data & audit, Models & evidence, Value. Settings sits below the menu |
+
+The company dossier and the fund page open from any of them. The chosen company is kept in one place (`lib/entity.tsx`), so its bar and its links are the same on every page.
+
+The charts are drawn with SVG, using D3 for scales, shapes and the force layout only. They receive finished figures. The interface never adds up exposures or losses itself: `services/connected.py`, `graph.py` and `timeline.py` prepare them, and tests compare what is drawn with what was sent.
 
 Filters live in the address, so a view can be linked, saved and reopened. A failing page shows an error and leaves the rest usable.
 
@@ -127,7 +133,7 @@ Desktop package, local server, development servers (`python -m undercurrent serv
 
 ## 8. Speed
 
-Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical processors, 16 GB), with the default sample, one user and no network layer. "First" is the first call after start-up, "then" the median of seven more.
+Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical processors, 16 GB), with the default sample, one user and no network layer. "First" is the first call after start-up, "then" the median of seven more. The connected views were measured the same way for version 0.4, with a second copy of the app running.
 
 | Task | First | Then |
 |---|---|---|
@@ -137,6 +143,13 @@ Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical pr
 | Company dossier | 60 ms | 52 ms |
 | Network map of the book | 126 ms | 101 ms |
 | Relationships of one party | 2.6 s, while the registry is built | 53 ms |
+| Connected exposure, one company | 57 ms | 58 ms |
+| Connected exposure, whole book | 6.7 s, while the ledger is loaded | 209 ms |
+| Relationship graph, a company | 6.8 s, while the registry is loaded | 98 ms |
+| Relationship graph, the bank | 459 ms | 502 ms |
+| Credit timeline, three years | 275 ms | 345 ms |
+| Fund page | 124 ms | 155 ms |
+| Latest stress run | 384 ms | 306 ms |
 | Name review list | 485 ms | 561 ms |
 | Models, cross-market, search | 32–79 ms | 24–70 ms |
 | Copilot answer by fixed rules | 139 ms | — |

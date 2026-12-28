@@ -82,7 +82,38 @@ Companies under common control (ownership above 50%) form one borrower group. Gr
 
 Splitting a fund facility in proportion to par is an *economic* allocation. The product also shows a more conservative figure modelled on the Basel look-through for tranched structures ([Basel Committee, 2014](https://www.bis.org/publications/201404-standards-supervisory-framework-measuring-and-controlling-large-exposures.pdf)): our share of the senior tranche × min(tranche value, position nominal). It is shown per name, never summed across names and never added to the book. For the sample's main borrower it is 507.9 against 379.4 under pro-rata allocation.
 
-### 1.8 Currency
+### 1.8 The connected exposure view
+
+Code: `services/connected.py`. Tests: `test_connected_view.py`.
+
+The view calculates nothing new. Each step is a set of ledger lines, and a line belongs to one step only:
+
+| Whole book | USD m | One company (Varrow) | USD m |
+|---|---|---|---|
+| Direct claims on companies | 10,796.4 | Direct claims | 194.7 |
+| Direct claims on other parties | 195.7 | Through funds | 184.7 |
+| *Direct view* | *10,992.1* | *Company total* | *379.4* |
+| Through funds, linked | 9,118.0 | Connected companies | 65.1 |
+| Through funds, name not linked | 545.3 | | |
+| **Total** | **20,655.4** | **Connected exposure** | **444.5** |
+
+Before a result leaves the server, a check counts the lines in all steps and compares the sum with the ledger. If a line appeared twice or the totals differed, the page would show it. Grouping companies regroups lines that are already counted, so for the whole book it adds nothing.
+
+The connected step rests on a data vendor's estimate of revenue shares. It is marked as an inference, and the page says that nobody has confirmed legal control.
+
+### 1.9 Do the records agree?
+
+Code: `services/financial_analysis.py`. Five questions that are easy to confuse are answered separately:
+
+1. Do the borrower's own debt schedule and balance sheet agree, within 2%?
+2. Do fund reports or registry filings show claims the schedule does not list?
+3. How much of those claims is our own exposure, and is it counted once?
+4. Do our own records on this company need attention?
+5. Could two of the outside records describe one financing?
+
+A yes to the first says nothing about the second: consistent accounts can still be incomplete. An unexplained record can mean undisclosed debt, another borrower name, timing, or a lender outside the reporting group. It is reported as an open question, never as an error and never as a confirmed liability.
+
+### 1.10 Currency
 
 Contract amounts in EUR, GBP and CAD are converted at the closing rate of the reporting quarter. If the source system booked a different USD amount, the difference appears as an adjustment. A gap above 0.5% is flagged as an old rate.
 
@@ -135,7 +166,13 @@ A typed, weighted, directed multigraph, rebuilt for each reporting date. Two rel
 
 The product reports degree, weighted degree, centrality, concentration, connected components, communities, the names most other borrowers depend on, and the most vulnerable names. **Centrality says how many depend on a name. It says nothing about whether that name will default.**
 
-### 3.2 DebtRank
+### 3.2 The relationship graph view
+
+Code: `services/graph.py`. Tests: `test_connected_view.py`.
+
+The view starts at one party and opens one branch at a time, so it never draws the whole network. Legal entities are folded into their company. Several records between the same two parties become one link that keeps every record. Each branch has a stated meaning, for example *the register states no amount*. Amounts of our exposure come from the ledger. Amounts that others report, such as a fund's par or a guarantee cap, are shown separately with their owner.
+
+### 3.3 DebtRank
 
 The propagation rule follows DebtRank (Battiston and others, *Scientific Reports* 2:541, 2012; formulation checked against [arXiv:1801.10487](https://arxiv.org/pdf/1801.10487), [arXiv:1802.00311](https://arxiv.org/pdf/1802.00311) and [arXiv:1602.03505](https://arxiv.org/pdf/1602.03505)).
 
@@ -160,16 +197,16 @@ Code: `analytics/stress.py`, `analytics/portfolio.py`, `services/scenarios.py`. 
 1. EBITDA falls by the general, sector or company shock. Interest rises on the floating part: 85% for sponsor-backed borrowers and 50% for others (*assumption*).
 2. Leverage, cover, margin, cash runway and covenant headroom are recalculated.
 3. Fund marks fall by 2.5 years of spread duration × the spread change.
-4. The PD model scores the stressed inputs.
+4. The PD model scores the stressed inputs. An input that no shock reaches keeps its value, and a missing input stays missing, so a scenario without shocks changes nothing.
 5. The ledger is restated line by line: more of the undrawn commitments drawn, foreign-currency claims revalued, collateral cover cut.
 6. Losses are simulated with the stressed PDs, exposures, recovery and correlation.
 7. Value changes on bonds and fund interests are reported separately and never added to credit losses.
 
-**Stress never lowers a PD.** The model has no monotonic constraints, so a stressed score can come out slightly below the baseline. In the severe scenario that happens for 17 of 350 companies. The product then keeps the baseline PD and says how many companies this affected.
+**Stress never lowers a PD.** The model has no monotonic constraints, so a stressed score can come out slightly below the baseline. In the severe scenario that happens for 11 of 350 companies. The product then keeps the baseline PD and says how many companies this affected.
 
 Nine scenarios are built in: baseline, higher rates, auto and industrial downturn, consumer recession, severe global downturn, collateral repricing, commitment drawdown, fund NAV fall and a weaker dollar. They are narratives we wrote, not supervisory scenarios. Users can define their own.
 
-A stored run keeps every parameter, the seed and a fingerprint of the model, inputs and ledger. *Reproduce* runs it again and compares the results.
+A stored run keeps every parameter, the seed and a fingerprint of the model, inputs and ledger. *Reproduce* runs it again and compares the results. The fingerprint includes the version of the stress method. After a change of data or method, older runs stay readable and are marked as such.
 
 ### 4.2 Simulation
 
@@ -186,6 +223,10 @@ A stored run keeps every parameter, the seed and a fingerprint of the model, inp
 | Precision | Standard errors for means and distribution-free 95% intervals for quantiles |
 
 **Checks.** Expected loss is compared with plain arithmetic, Σ PD × EAD × LGD: 125.8 against 126.5 simulated, 1.1 standard errors apart. Tests confirm the marginal default rates, the correlation of the latent variables, fatter joint tails under the Student-t copula, and convergence.
+
+**Who the worst years are made of.** The worst 1% of years are those whose loss is at or above the 99% loss: 200 of 20,000. A company's contribution is its average loss in those years. The contributions add up to expected shortfall, which a test checks. A large contribution comes from exposure, default probability and links together. It does not predict that the company will default.
+
+**Which shock does the damage.** Each shock is applied alone to today's book, with the same random draws. What the shocks add when they act together is shown as its own row and never spread over the others.
 
 **Reading the result.** Intervals cover sampling error only. They do not say whether PDs, correlation or recoveries are right. The distribution follows from stated assumptions on synthetic data. It is not a forecast of losses.
 
@@ -210,3 +251,21 @@ Thirty rules cover default probability, covenants, earnings quality, liquidity, 
 "Any alert" is far too broad to work through, which is why the order of the queue matters more than the number of alerts. Some rules, such as *covenant breach* and *management change*, had no default behind them in this window. The product shows that too.
 
 Thresholds are review thresholds chosen for this product. They are not regulatory standards.
+
+---
+
+## 6. Credit timeline
+
+Code: `services/timeline.py`. Tests: `test_timeline.py`.
+
+Three kinds of entry are never mixed. *Observed*: a source record says so. *Calculated*: arithmetic on records crossed a stated rule. *Model*: an estimate, not an outcome.
+
+| Date | Meaning |
+|---|---|
+| Happened | The day, or the end of the quarter, that the entry describes |
+| Reported | When the source gave it to us. If the source does not say, the field is empty and the reason is shown |
+| We knew | The first decision date on which the system could use it |
+
+**Two readings of the model.** Today's model has learned from the quarters shown, so its curve describes them with hindsight. The question *when did the model begin to see it?* is answered only with the evaluation model: trained on decisions up to 2022, calibrated on 2023 and never updated. It starts in the first quarter of 2024. For Varrow it stood at 7.5% then, passed 10% in March 2025, fell back, and passed 10% again in March 2026. It now says 16.7%, today's model 31.2%.
+
+**What is missing is said.** No credit event on record means no record, not that nothing happened. Calculated and model alerts are stored for eight quarters, so an older condition may have begun earlier.

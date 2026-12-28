@@ -43,8 +43,13 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/ledger?limit=5" -Headers @{ Authori
 | `GET /api/groups/{gid}` | any | Company dossier |
 | `GET /api/groups/{gid}/identity` | any | Identifiers, hierarchy, aliases, waiting names |
 | `GET /api/groups/{gid}/financials` | any | Statements and ratios |
-| `GET /api/groups/{gid}/analysis` | any | Ratios against peers, covenant sensitivity, consistency checks |
+| `GET /api/groups/{gid}/analysis` | any | Ratios against peers, covenant sensitivity, consistency checks, and the five reconciliation questions |
 | `GET /api/groups/{gid}/network` | any | Neighbourhood, up to three steps |
+| `GET /api/groups/{gid}/context` | any | The few figures that follow a company from page to page |
+| `GET /api/groups/{gid}/timeline` | any | Dated events and measures over 4 to 24 `quarters`, each marked observed, calculated or model |
+| `GET /api/graph` | any | One party and its relationships in branches. Filters: `family`, `min_exposure`, `evidence`, `min_confidence`, `risk`, `ended`. `branch` with `offset` loads more of one branch |
+| `GET /api/graph/detail` | any | Exposure, risk, records and next steps for one party |
+| `GET /api/graph/search` | any | Find a company, fund, owner or instrument to start from |
 | `GET /api/relationships` | any | Relationships with source, evidence class, confidence and validity |
 | `GET /api/relationships/paths` | any | Explained paths between two parties |
 | `GET /api/data/resolution` | any | Names waiting for review |
@@ -60,10 +65,13 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/ledger?limit=5" -Headers @{ Authori
 
 | Method and path | Who | Purpose |
 |---|---|---|
-| `GET /api/ledger` | any | Ledger lines. Filters: `period`, `group_id`, `system`, `pathway`, `status`, `currency`, `break_type`, `q`. `fmt=csv` exports |
+| `GET /api/ledger` | any | Ledger lines. Filters: `period`, `group_id`, `fund_id`, `system`, `pathway`, `status`, `currency`, `break_type`, `q`. `fmt=csv` exports |
 | `GET /api/ledger/{line_id}` | any | One line: source record, adjustments, rule, missing information |
 | `GET /api/exposure/reconciliation` | any | Book total against source systems |
 | `GET /api/groups/{gid}/exposure-trace` | any | Every line behind one company's exposure |
+| `GET /api/exposure/waterfall` | any | Direct claims, fund look-through, connected companies and the limit, step by step, for the book or one company (`group_id`). Includes the check that no line is counted twice |
+| `GET /api/funds/{fund_id}` | any | A fund we finance: facility, pool, cushion, and our share of every position |
+| `GET /api/source-documents/{doc_id}` | any | The file a record was read from, with checksum and load time |
 
 ## Alerts and investigations
 
@@ -77,6 +85,7 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/ledger?limit=5" -Headers @{ Authori
 | `POST /api/watchlist` | analyst | Add |
 | `POST /api/watchlist/{wid}/close` | analyst | Close |
 | `GET /api/investigations` | any | List |
+| `GET /api/investigations/suggestions` | any | Questions the current alerts raise, chosen by rule. Opens nothing |
 | `POST /api/investigations` | analyst | Open, with findings from chosen alerts |
 | `GET /api/investigations/{iid}` | any | Read |
 | `PATCH /api/investigations/{iid}` | analyst | Summary, conclusion, risk rating, recommendations |
@@ -113,13 +122,14 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/ledger?limit=5" -Headers @{ Authori
 | `GET /api/network/structure` | any | Components, communities, dependence, vulnerability |
 | `POST /api/network/contagion` | any | DebtRank from chosen companies |
 | `GET /api/scenarios` | any | Built-in and own scenarios |
-| `POST /api/scenarios` | analyst | Define a scenario |
+| `POST /api/scenarios` | analyst | Define a scenario. `409` if one with the same settings exists |
 | `POST /api/scenarios/{key}/run` | analyst | Run and store |
-| `GET /api/scenarios/{key}/latest` | any | Latest stored run |
+| `GET /api/scenarios/{key}/latest` | any | Latest stored run, with its state: up to date, settings changed, or data or method changed |
 | `GET /api/scenarios/compare` | any | Stored runs side by side |
 | `POST /api/scenarios/sensitivity` | analyst | Loss against correlation, contagion, recovery or PD level |
 | `GET /api/scenario-runs/{run_id}` | any | One stored run with its settings |
 | `POST /api/scenario-runs/{run_id}/reproduce` | analyst | Run again and compare |
+| `POST /api/scenario-runs/{run_id}/drivers` | analyst | Loss from each shock alone, and what the shocks add together. Takes some seconds, then stored with the run |
 
 ## Cross-market
 

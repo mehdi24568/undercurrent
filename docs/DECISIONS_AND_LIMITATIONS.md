@@ -12,6 +12,10 @@ The significant decisions behind Undercurrent, what they cost, and everything th
 | P4 | Investigations are analytical, not AML | Financial-crime work needs its own controls | Stated in the product and in SECURITY.md |
 | P5 | Every value figure has a kind, and losses avoided are never claimed | Exposure found is not a loss prevented | Smaller headline numbers |
 | P6 | Market and event data is a list of connectors, not a feed | No licensed data is available, and a fake feed would mislead | Connectors are shown as *not configured* |
+| P7 | The relationship graph starts at one party and opens one branch at a time | A picture of the whole network looks impressive and answers nothing | Structure of the whole book is on a separate page |
+| P8 | A difference between outside records and a debt schedule is an open question | The records cannot tell undisclosed debt from another name, timing or another lender | No verdict where a user may expect one |
+| P9 | An empty investigation list offers questions, chosen by rule, instead of sample cases | A sample case would claim work that nobody did | The first screen is less full |
+| P10 | The interface makes no claim that relationships improve the default model | The measured effect is not distinguishable from zero | Their use for exposure and hidden debt has to be shown instead |
 
 ## B. Architecture decisions
 
@@ -32,6 +36,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 | Q9 | Expected loss covers performing companies only | A one-year PD means nothing for a loan already in default |
 | Q10 | Unknown protection is reported as unknown, not as zero and not as full cover | 13.5bn of the sample's exposure has no current valuation |
 | Q11 | Alerts are judged on past quarters, and weak rules are shown with their results | 5% precision for "any alert" is a fact users need |
+| Q12 | A scenario without shocks must change nothing | Version 0.3 filled a missing growth rate with zero and rebuilt cash cover with another definition of interest, which moved the PD of 3 companies without any shock. The figures of the severe scenario changed by less than 0.2% |
+| Q13 | *When did the model see it?* is answered only by a model that never saw the period | Today's model has learned from those quarters and would look better than it was |
 
 ## D. Known limitations
 
@@ -45,6 +51,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 * Positions on names nobody has linked are not simulated company by company.
 * Exposure methods are simplified. The derivative measure is not SA-CCR, and the large-exposure view is not a regulatory report.
 * The priority weights and alert thresholds are our choice, not estimates.
+
+* Connected companies rest on one vendor's estimate of revenue shares. Legal control was not checked, so the step is marked as inferred.
+* Events and filings carry the day they happened. Where a source gives no day of receipt, the timeline says so.
+* The credit timeline can answer when a model first reacted only from 2024 on, and calculated alerts go back eight quarters.
+* What shocks add when they act together cannot be assigned to one of them. It is shown as its own row.
 
 **Entity resolution**
 * Generated names are easier than real ones. Renames, trade names, transliteration and acquisitions are not covered.

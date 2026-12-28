@@ -81,6 +81,7 @@ Commands: `python -m undercurrent bootstrap | analytics | serve | info | verify-
 
 * **Upgrade:** install the new version over the old one, or pull and run the install script again. Missing tables and columns are added at start-up. If *Settings* says that a refresh is pending, an administrator presses *Re-run analytics*.
 * **v0.2 to v0.3:** a v0.2 database opens and keeps your records. Press *Re-run analytics* once. The new sources (bonds, guarantees, collateral, derivatives, digital assets) are only there after *Settings → Rebuild dataset*. That replaces the sample data and all workflow records. Make a backup first if you want to keep them.
+* **v0.3 to v0.4:** nothing to convert. Stress runs from v0.3 stay readable and are marked *data or method changed*, because the stress method was corrected. Run the scenario again, or press *Re-run analytics*.
 * **Back up and restore:** *Settings → Backups*. A restore is applied at the next start.
 * **Reset:** *Settings → Reset demo workflow* clears cases, investigations and reviews, and keeps data and models.
 
@@ -95,7 +96,7 @@ The same seed gives the same data, models and results.
 .\.venv\Scripts\python -m undercurrent serve
 ```
 
-In a second window, walk through the complete workflow (19 checked steps), then capture the ten screenshots. The second script needs Node.js 22 and Edge or Chrome.
+In a second window, walk through the complete workflow (19 checked steps), then capture the screenshots of the documentation. The second script needs Node.js 22 and Edge or Chrome.
 
 ```powershell
 .\.venv\Scripts\python scripts\demo_workflow.py --leave-open

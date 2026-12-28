@@ -17,12 +17,16 @@ const out = opt("out", "docs/screenshots");
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Only a server on this computer can be captured.");
 
 const PAGES = [
+  ["connected", "analyst", "/connected/1"],
+  ["relationships", "analyst", "/relationships?node=G1"],
+  ["timeline", "analyst", "/timeline/1"],
+  ["scenarios", "analyst", "/scenarios?key=severe_global"],
   ["overview", "analyst", "/overview"],
+  ["reconciliation", "analyst", "/analysis/1#reconciliation"],
   ["entity", "analyst", "/entities?node=G1"],
   ["exposure", "analyst", "/exposure"],
   ["network", "analyst", "/network?node=G1"],
   ["credit-risk", "analyst", "/models"],
-  ["scenarios", "analyst", "/scenarios?key=severe_global"],
   ["cross-market", "analyst", "/cross-market?tab=public"],
   ["investigation", "officer", "/investigations/1"],
   ["memo", "officer", "/cases/1"],
@@ -64,7 +68,7 @@ try {
   const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1.5, mobile: false });
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   fs.mkdirSync(out, { recursive: true });
   const tokens = {};
   let script = null;
@@ -80,7 +84,7 @@ try {
       settled = await evaluate(`!!document.querySelector("h1, h2") && !document.querySelector("[aria-busy=true], .skeleton, .loading")`) ? settled + 1 : 0;
     }
     const shown = await evaluate("location.pathname + location.search");
-    if (!shown.startsWith(url.split("?")[0])) throw new Error(`${url} was redirected to ${shown}`);
+    if (!shown.startsWith(url.split(/[?#]/)[0])) throw new Error(`${url} was redirected to ${shown}`);
     const { data } = await send("Page.captureScreenshot", { format: "webp", quality: 88 });
     const file = path.join(out, `${name}.webp`);
     fs.writeFileSync(file, Buffer.from(data, "base64"));
