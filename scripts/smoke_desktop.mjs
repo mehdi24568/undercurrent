@@ -58,7 +58,8 @@ function status(port) {
   });
 }
 
-const app = install();
+let app;
+try { app = install(); } catch (e) { console.error(`${process.env.GITHUB_ACTIONS ? "::error::" : "FAILED: "}${e.message}`); process.exit(1); }
 const logFile = path.join(app.data, "logs", "desktop.log");
 const readLog = () => { try { return fs.readFileSync(logFile, "utf8"); } catch { return ""; } };
 if (readLog()) throw new Error(`${app.data} already exists; run this on a clean machine`);
@@ -93,7 +94,7 @@ try {
   }
   console.log("Closing the app stopped the service.");
 } catch (e) {
-  console.error(`FAILED: ${e.message}`);
+  console.error(`${process.env.GITHUB_ACTIONS ? "::error::" : "FAILED: "}${e.message}`);
   for (const f of ["desktop.log", "backend-console.log", "backend.log"]) {
     const p = path.join(app.data, "logs", f);
     if (fs.existsSync(p)) console.error(`--- ${f}\n${fs.readFileSync(p, "utf8").split("\n").slice(-60).join("\n")}`);
