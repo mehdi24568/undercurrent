@@ -45,7 +45,7 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
         <div className="why"><b>{it.headline}.</b> {it.why}</div>
         <div className="next">{it.next}</div>
         <div className="facts">
-          <span><RiskDot pd={it.pd_12m} /> PD <b>{pdPct(it.pd_12m)}</b>{it.pd_prev_quarter != null && <> (was {pdPct(it.pd_prev_quarter)})</>}</span>
+          <span><RiskDot pd={it.pd_12m} /> PD <b>{pdPct(it.pd_12m)}</b>{it.pd_prev_quarter != null && <> ({pdPct(it.pd_prev_quarter)} last quarter)</>}</span>
           <span>Exposure <b>{money(it.total_ead)}</b> · direct {money(it.direct_ead)} · through funds {money(it.lt_ead)}</span>
           <span>{it.sector_name}</span>
           <span>Last observed <b>{it.last_observed}</b></span>

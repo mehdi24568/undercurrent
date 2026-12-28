@@ -168,16 +168,24 @@ export function BookMap({ nodes, edges, edgeTypes, selected, onSelect, contagion
     ctx.font = `500 11px ${cssVar("--font-sans")}`;
     ctx.textBaseline = "middle";
     const k = view.current.k;
-    for (const n of nodes) {
+    // most important first; a label that would cover an earlier one is left out (hovering and the side list still name it)
+    const order = [...nodes].sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || (b.total_ead || 0) - (a.total_ead || 0));
+    const taken: [number, number, number][] = [];
+    for (const n of order) {
       if (n.x == null) continue;
       const big = n.kind === "obligor" && (n.total_ead || 0) > (k > 1.6 ? 60 : 280);
       const hub = (n.kind === "fund" || n.kind === "bank") && k >= 1.6 && !sel && !focus;
       const show = n.id === selected || nb.has(n.id) || hub || (big && !sel && !focus) || (focus?.has(n.id) && n.kind === "obligor");
       if (!show) continue;
       const p = project(n);
+      const text = n.label.length > 28 ? n.label.slice(0, 27) + "…" : n.label;
+      const x0 = p.x + radius(n) + 5;
+      const x1 = x0 + ctx.measureText(text).width;
+      if (taken.some(([a, b, y]) => x0 < b && x1 > a && Math.abs(p.y - y) < 12)) continue;
+      taken.push([x0, x1, p.y]);
       ctx.fillStyle = n.id === selected ? col.ink : col.ink2;
       ctx.globalAlpha = n.id === selected ? 1 : 0.85;
-      ctx.fillText(n.label.length > 28 ? n.label.slice(0, 27) + "…" : n.label, p.x + radius(n) + 5, p.y);
+      ctx.fillText(text, x0, p.y);
     }
     ctx.globalAlpha = 1;
     if (sel) {

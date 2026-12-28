@@ -90,6 +90,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 a { color: inherit; text-decoration: none; }
+.panel-note a:not(.btn) { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 button { font: inherit; color: inherit; }
 ::selection { background: var(--select-wash); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 2px; }

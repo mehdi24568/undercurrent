@@ -5,6 +5,8 @@ import { api } from "../api";
 import { ClaimClass, Empty, ErrorBox, Loading, PanelHead } from "../components/ui";
 import { money, pct } from "../lib/format";
 
+const kindName = (k: string) => (k === "spv" ? "special purpose" : k.replace(/_/g, " "));
+
 const TYPE_SHORT: Record<string, string> = {
   ownership: "Ownership", sponsor: "Sponsor", direct_lending: "Our loan", fund_finance: "Our fund finance", fund_position: "Fund position",
   secured_claim: "Security filing", trade_dependency: "Trade dependency", economic_interdependence: "Connected group", guarantee: "Guarantee", issuer_security: "Issuer",
@@ -74,7 +76,7 @@ function FragmentRow({ e, depth, first, open, toggle }: { e: any; depth: number;
   return (
     <>
       <tr>
-        <td className="name" style={{ paddingLeft: 8 + depth * 16 }}>{depth > 0 ? "└ " : ""}{e.name} {e.legal_form}</td><td className="small">{e.kind === "spv" ? "special purpose" : e.kind}</td>
+        <td className="name" style={{ paddingLeft: 8 + depth * 16 }}>{depth > 0 ? "└ " : ""}{e.name} {e.legal_form}</td><td className="small">{kindName(e.kind)}</td>
         <td className="mono tiny">{e.ref}<span className="sub">{first(e, "lei") || "no LEI on file"}</span></td><td className="small">{first(e, "address") || `${e.city}, ${e.country}`}</td>
         <td className="r num">{e.ownership_pct != null ? `${e.ownership_pct}%` : "—"}</td>
         <td className="r">{e.names.length ? <button className="linkbtn num" aria-expanded={open} onClick={toggle}>{e.names.length}</button> : "0"}</td>
@@ -178,12 +180,12 @@ export function Entities() {
           <input className="input" style={{ width: "100%" }} placeholder="Name, e.g. Varrow, Brightline, Ashgrove" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search entities" />
           <div className="row" style={{ margin: "8px 0" }}>
             <button className={`tag${!kind ? " on" : ""}`} onClick={() => setKind("")}>All</button>
-            {Object.entries(kinds).map(([k, n]) => <button key={k} className={`tag${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>{k}<span className="n">{n as number}</span></button>)}
+            {Object.entries(kinds).map(([k, n]) => <button key={k} className={`tag${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>{kindName(k)}<span className="n">{n as number}</span></button>)}
           </div>
           {!search.data ? <Loading /> : (
             <ul className="mini">{(search.data.results as any[]).map((r) => (
               <li key={r.entity_id} style={{ cursor: "pointer", background: node === r.node ? "var(--select-wash)" : undefined }} onClick={() => setSp({ node: r.node })}>
-                <span>{r.name}<span className="sub">{r.kind}{r.group_name && r.group_name !== r.name ? ` · group: ${r.group_name}` : ""} · {r.country}</span></span>
+                <span>{r.name}<span className="sub">{kindName(r.kind)}{r.group_name && r.group_name !== r.name ? ` · group: ${r.group_name}` : ""} · {r.country}</span></span>
                 <span className="num muted">{r.ref}</span>
               </li>
             ))}</ul>
