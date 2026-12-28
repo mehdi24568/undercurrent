@@ -121,3 +121,29 @@ def test_a_complete_investigation(client_as, state):
             r = analyst.get(url, params={"fmt": fmt})
             assert r.status_code == 200 and name in r.text and "officer" in r.text and "synthetic" in r.text.lower()
     assert total in analyst.get(f"/api/cases/{cid}/export", params={"fmt": "md"}).text
+
+
+def test_loss_figures_describe_the_current_book(client_as):
+    """The overview must not show losses of an earlier book, and running a scenario must not change or remove them."""
+    analyst = client_as("analyst")
+
+    def losses() -> dict:
+        return analyst.get("/api/portfolio/summary").json()["portfolio_mc"]
+
+    first = losses()
+    analyst.post("/api/scenarios/baseline/run").raise_for_status()
+    assert losses() == first
+    # a loan of our own: a loan inside a fund can leave the loss unchanged, because the fund's equity takes it first
+    row = max((r for r in analyst.get("/api/data/resolution", params={"status": "pending", "limit": 500}).json()["rows"] if r["candidates"] and r["source"] == "loan_system"), key=lambda r: r["ead"])
+    analyst.post(f"/api/data/resolution/{row['id']}", json={"action": "confirm", "entity_ref": row["candidates"][0]["ref"], "note": "Loss baseline test"}).raise_for_status()
+    try:
+        now = losses()
+        assert now["checks"]["analytic_el_uncushioned"] > first["checks"]["analytic_el_uncushioned"]  # exact sum of PD x EAD x LGD, free of sampling noise
+        run = analyst.post("/api/scenarios/baseline/run").json()  # the scenario page's baseline is the overview's figure
+        assert run["portfolio_base"]["with_contagion"]["el"] == pytest.approx(now["with_contagion"]["el"], abs=1e-9)
+        assert run["portfolio_base"]["with_contagion"]["es_99"] == pytest.approx(now["with_contagion"]["es_99"], abs=1e-9)
+    finally:
+        analyst.post(f"/api/data/resolution/{row['id']}/undo", json={"note": "End of the loss baseline test"}).raise_for_status()
+    back = losses()  # taking the decision back restores the figures of the analytics run
+    assert back["with_contagion"]["el"] == pytest.approx(first["with_contagion"]["el"], abs=1e-9)
+    assert back["with_contagion"]["es_99"] == pytest.approx(first["with_contagion"]["es_99"], abs=1e-9)

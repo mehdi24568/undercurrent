@@ -92,7 +92,7 @@ function Imports() {
 
 export function DataPage() {
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "sources";
+  const tab = TABS.find(([k]) => k === sp.get("tab"))?.[0] ?? "sources";
   return (
     <div className="page">
       <div className="page-head">

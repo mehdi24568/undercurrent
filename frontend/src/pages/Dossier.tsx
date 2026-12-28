@@ -33,7 +33,7 @@ export function Dossier() {
   const nav = useNavigate();
   const { can } = useAuth();
   const [sp, setSp] = useSearchParams();
-  const tab = (sp.get("tab") as Tab) || "overview";
+  const tab: Tab = TABS.find((t) => t === sp.get("tab")) ?? "overview";
   const q = useQuery({ queryKey: ["group", gid], queryFn: () => api.get(`/api/groups/${gid}`) });
   const openCase = useOpenCase();
   if (q.isError) return <div className="page"><ErrorBox error={q.error} retry={() => q.refetch()} /></div>;

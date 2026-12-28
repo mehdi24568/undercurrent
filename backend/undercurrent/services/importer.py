@@ -160,6 +160,8 @@ def commit(s: Session, up: db.Upload, user: str, include_warnings: bool = True) 
             s.add(db.WatchItem(group_id=r["resolved"]["obligor_name"]["group_id"], reason=v["reason"][:1000], source="import", source_id=up.id,
                                review_by=v.get("review_by") or None, added_by=user))
         created += 1
+    if kind == "trade_dependencies":  # new dependencies change contagion, so stored results no longer describe the book
+        s.merge(db.SchemaInfo(key="analytics_stale", value="true"))
     rejected = [r for r in up.issues if r not in accept]
     up.status = "committed"
     up.values = dict(up.values, committed=created, rejected=len(rejected), source_document_id=doc.id)

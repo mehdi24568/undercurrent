@@ -80,7 +80,7 @@ def meta(user: CurrentUser = Depends(current_user), state: AppState = Depends(st
 
 # ------------------------------------------------------------------ portfolio
 @router.get("/portfolio/summary")
-def portfolio_summary(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep), s: Session = Depends(session_dep)):
+def portfolio_summary(user: CurrentUser = Depends(current_user), state: AppState = Depends(state_dep)):
     exp = state.exposures
     live = exp[exp["status"] != "default"]
     pd12 = state.pd_asof.reindex(live.index)
@@ -95,17 +95,10 @@ def portfolio_summary(user: CurrentUser = Depends(current_user), state: AppState
         matrix[r["sector"]][b] += float(r["total_ead"])
     sector_matrix = [dict(sector=k, label=SECTORS.get(k, "Unclassified"), values=v, total=sum(v)) for k, v in sorted(matrix.items(), key=lambda kv: -sum(kv[1]))]
     trend = state.portfolio_history(12)
-    base = s.execute(select(db.ScenarioRun).join(db.Scenario).where(db.Scenario.key == "baseline").order_by(db.ScenarioRun.id.desc()).limit(1)).scalar_one_or_none()
-    mc = None
-    if base is not None:
-        p = base.results.get("portfolio", {})
-        mc = {k: {m: p[k][m] for m in ("el", "el_se", "ul", "var_99", "var_99_ci", "var_999", "es_99", "es_99_se", "mean_defaults", "convergence")} for k in ("with_contagion", "without_contagion") if k in p}
-        mc["contagion_addon"] = p.get("contagion_addon")
-        mc["histogram"] = p.get("with_contagion", {}).get("histogram")
-        mc["histogram_without"] = p.get("without_contagion", {}).get("histogram")
-        mc["params"] = p.get("params")
-        mc["checks"] = p.get("checks")
-        mc["tail_contributors"] = p.get("tail_contributors", [])[:10]
+    p = state.loss_baseline()
+    mc = {k: {m: p[k][m] for m in ("el", "el_se", "ul", "var_99", "var_99_ci", "var_999", "es_99", "es_99_se", "mean_defaults", "convergence")} for k in ("with_contagion", "without_contagion")}
+    mc |= dict(contagion_addon=p["contagion_addon"], histogram=p["with_contagion"]["histogram"], histogram_without=p["without_contagion"]["histogram"],
+               params=p["params"], checks=p["checks"], tail_contributors=p["tail_contributors"][:10])
     fp = fund_positions(state.book, state.as_of)
     funds = [dict(fund_entity_id=int(fid), **{k: (float(v) if isinstance(v, (int, float, np.floating)) else v) for k, v in r.items()}) for fid, r in fp.iterrows()]
     sev = Counter((x["family"], x["severity"]) for x in state.signals_asof)

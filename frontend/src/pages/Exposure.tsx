@@ -10,6 +10,7 @@ import { useMeta } from "../components/Shell";
 import { money, num, pct, periodLabel, shiftPeriod } from "../lib/format";
 
 const PAGE = 100;
+const TABS = [["records", "Records"], ["systems", "Reconciliation by source"], ["measures", "Exposure measures"]];
 const FILTERS = ["system", "pathway", "status", "currency", "break_type"] as const;
 const FILTER_LABELS: Record<(typeof FILTERS)[number], string> = { system: "Any source system", pathway: "Any pathway", status: "Any status", currency: "Any currency", break_type: "Any issue" };
 /** Everything that defines a view of the ledger. Paging and the open record are left out on purpose. */
@@ -35,7 +36,7 @@ export function bridgeRows(t: any): WaterfallRow[] {
 
 export function Exposure() {
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "records";
+  const tab = TABS.find(([k]) => k === sp.get("tab"))?.[0] ?? "records";
   const setTab = (t: string) => { const n = new URLSearchParams(sp); n.set("tab", t); n.delete("line"); setSp(n, { replace: true }); };
   return (
     <div className="page">
@@ -47,7 +48,7 @@ export function Exposure() {
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {[["records", "Records"], ["systems", "Reconciliation by source"], ["measures", "Exposure measures"]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === "systems" ? <Systems /> : tab === "measures" ? <Measures /> : <Records />}
     </div>

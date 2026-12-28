@@ -129,7 +129,6 @@ def import_commit(upload_id: int, body: ImportCommitIn, user: CurrentUser = Depe
         raise HTTPException(409, str(e)) from e
     if (up.values or {}).get("kind") == "trade_dependencies":
         state.refresh_exposures()
-        state.info["analytics_stale"] = "true"
     return res
 
 

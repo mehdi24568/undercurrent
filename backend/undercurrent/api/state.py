@@ -23,6 +23,7 @@ from ..analytics import exposure as expo
 from ..analytics.book import Book, load_book, shift_period
 from ..analytics.models import FEATURE_LABELS, model_frame
 from ..analytics.network import build_graph, centrality, debtrank, ego, network_analytics
+from ..analytics.portfolio import simulate
 from ..analytics.signal_catalog import describe
 from ..analytics.signals import priority_queue
 from ..config import Settings
@@ -96,6 +97,7 @@ class AppState:
         b = self.book
         self._history: dict[str, pd.DataFrame] = {}
         self._net: dict | None = None
+        self._loss: dict | None = None
         self.ledger = expo.exposure_ledger(b)
         self.exposures = expo.current_exposures(b, lines=self.ledger)
         self.cgroups = expo.connected_groups(b, self.exposures)
@@ -168,6 +170,18 @@ class AppState:
             self._net = network_analytics(self.book, self.G, self.exposures, self.pd_asof)
         return self._net
 
+    def loss_baseline(self) -> dict:
+        """Simulated losses of the book as it stands now.
+
+        The analytics run stores this result. Once a name decision, merge, upload or import has changed the book, the stored
+        result describes an earlier book, so it is simulated again with the same seed and settings and kept until the next change.
+        """
+        with self.lock:
+            if self._loss is None:
+                saved = self.evaluation.get("portfolio_baseline")
+                self._loss = saved if saved and self.info.get("analytics_stale") != "true" else simulate(self.book, self.exposures, self.pd_asof)
+            return self._loss
+
     def invalidate(self) -> None:
         with self.lock:
             self.loaded = False
@@ -177,6 +191,7 @@ class AppState:
         with self.lock:
             with db.get_engine().connect() as conn:
                 self.book = load_book(conn)
+                self.info = dict(conn.execute(select(db.SchemaInfo.key, db.SchemaInfo.value)).all())
             self._derive()
 
     # ------------------------------------------------------------------ helpers

@@ -85,7 +85,6 @@ def resolve(alias_id: int, body: ResolveIn, user: CurrentUser = Depends(require(
     except res_svc.ResolutionError as e:
         raise HTTPException(409, str(e)) from e
     state.refresh_exposures()
-    state.info["analytics_stale"] = "true"
     return dict(id=a.id, status=a.status, entity_id=a.entity_id, entity_name=state.entity_name(a.entity_id),
                 note="Exposure, network and queue views updated. Models and signals refresh on the next analytics run.")
 
@@ -126,7 +125,6 @@ def commit_upload(upload_id: int, body: CommitIn, user: CurrentUser = Depends(re
     except up_svc.UploadError as e:
         raise HTTPException(409, str(e)) from e
     state.refresh_exposures()
-    state.info["analytics_stale"] = "true"
     return dict(id=up.id, status=up.status, statement_id=fs.id, quality_status=fs.quality_status,
                 note="Statement stored with provenance. Ratios, PD and signals refresh on the next analytics run.")
 

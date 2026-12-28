@@ -64,7 +64,6 @@ def undo(alias_id: int, body: NoteIn, user: CurrentUser = Depends(require("resol
     except res_svc.ResolutionError as e:
         raise HTTPException(409, str(e)) from e
     state.refresh_exposures()
-    state.info["analytics_stale"] = "true"
     return dict(id=a.id, status=a.status, entity_id=a.entity_id, entity_name=state.entity_name(a.entity_id), note="The link is back to its earlier state. Exposure views are updated.")
 
 
@@ -120,7 +119,6 @@ def merge(body: MergeIn, user: CurrentUser = Depends(require("resolve_entities")
     except res_svc.ResolutionError as e:
         raise HTTPException(409, str(e)) from e
     state.refresh_exposures()
-    state.info["analytics_stale"] = "true"
     return dict(id=m.id, status=m.status, survivor=state.group_card(body.survivor_group_id), book_total_before=before, book_total_after=state.summary["book_total_ead"],
                 note="Exposure, limits and network views are updated. Scores and signals refresh on the next analytics run.")
 
@@ -133,7 +131,6 @@ def unmerge(merge_id: int, body: NoteIn, user: CurrentUser = Depends(require("re
     except res_svc.ResolutionError as e:
         raise HTTPException(409, str(e)) from e
     state.refresh_exposures()
-    state.info["analytics_stale"] = "true"
     return dict(id=m.id, status=m.status, survivor_group_id=m.survivor_group_id, merged_group_id=m.merged_group_id)
 
 

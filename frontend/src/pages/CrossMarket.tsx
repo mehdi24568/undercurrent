@@ -8,6 +8,7 @@ import { BarList } from "../components/charts";
 import { ClaimClass, Drawer, Empty, ErrorBox, Fig, Loading, PanelHead, RiskDot } from "../components/ui";
 import { isNum, money, num, pct, pdPct, periodLabel, stamp, titleCase } from "../lib/format";
 
+const TABS = [["book", "The bank's digital book"], ["public", "Public token contracts"], ["claims", "What counts as known"]];
 const REL: Record<string, string> = {
   token_issuer: "issued by", token_represents: "represents", settlement_asset: "settles in", reserve_bank: "keeps reserves at", address_attributed: "attributed to", custodian: "held through",
   collateral_dependency: "depends on collateral", underlying_asset: "invests in",
@@ -23,7 +24,7 @@ const short = (a: string) => (a.length > 16 ? `${a.slice(0, 8)}…${a.slice(-6)}
 
 export function CrossMarket() {
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") || "book";
+  const tab = TABS.find(([k]) => k === sp.get("tab"))?.[0] ?? "book";
   const q = useQuery({ queryKey: ["cross-market"], queryFn: () => api.get("/api/cross-market") });
   const d = q.data;
   return (
@@ -36,7 +37,7 @@ export function CrossMarket() {
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {[["book", "The bank's digital book"], ["public", "Public token contracts"], ["claims", "What counts as known"]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setSp({ tab: k }, { replace: true })}>{l}</button>)}
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setSp({ tab: k }, { replace: true })}>{l}</button>)}
       </div>
       {q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : !d ? <Loading lines={8} /> : tab === "public" ? <PublicTokens p={d.public} classes={d.claim_classes} /> : tab === "claims" ? <Claims d={d} /> : <DigitalBook b={d.book} classes={d.claim_classes} />}
       {d && <p className="panel-note mt24">{d.scope}</p>}
