@@ -2,7 +2,7 @@
 
 ## Direction
 
-**Institutional ledger.** Undercurrent should feel like serious software built by a thoughtful team: calm, precise and trustworthy, distinctive without being decorative. v0.1's "cartographic ledger" kept its best qualities (hairline rules, figures between rules rather than cards, a serif for headings, mono for data), but its black-and-vermilion identity read too much like a generic AI or startup aesthetic. v0.2 replaces it with deep water and paper: a dark fjord ink on warm ivory, petrol for interaction, sea glass and a little brass.
+**Institutional ledger.** Undercurrent should feel like serious software built by a thoughtful team: calm, precise and trustworthy, distinctive without being decorative. The look is deep water and paper: a dark fjord ink on warm ivory, petrol for interaction, sea glass and a little brass.
 
 **Principles**
 
@@ -59,18 +59,20 @@ Instrument Sans (UI), Newsreader (page titles, the wordmark, memos), IBM Plex Mo
 
 ## Layout and navigation
 
-* A grouped sidebar (Monitor · Analyse · Act · Govern, plus Settings and the guided demo) in Deep Fjord. It collapses to icons below 1180 px and becomes a drawer on phones.
+* A grouped sidebar (Monitor · Exposure · Risk · Decide · Govern, plus Settings and the guided demo) in Deep Fjord. It collapses to icons below 1180 px and becomes a drawer on phones.
 * The top bar holds search (Ctrl K), the knowledge-date chip ("As known 2026-11-20"), the synthetic-data chip, the AI-status chip, the assistant toggle, the theme and the user.
 * Pages open with an eyebrow, a serif title with an italic clause, and a lede that states what the page is for and what its numbers mean.
 * Figures sit in ledger strips between rules; panels have a numbered label and a hairline top rule; drawers carry traces and reconciliations.
 
 ## Signature views
 
-* **Exposure trace and book reconciliation:** the headline number decomposed into facilities and fund positions, with the formula on a brass-ruled line and a tie-out check.
+* **Exposure ledger:** one row per source record, filters in the address, and a drawer with the bridge from source amount to exposure.
+* **Network explorer:** search, filters by relationship type, paths and an evidence panel beside the map. Labels move aside instead of overlapping.
+* **Evidence classes:** six labelled marks, so a legal fact never looks like a guess.
 * **Depth chart:** the ego network of an obligor in rings of degree, with risk-coloured nodes and contagion overlays.
 * **Daily brief:** ranked changes with why, next step and evidence dates, beside the book at a glance.
 * **Peer bars:** a company's ratio against the sector's interquartile range and median.
 
 ## Verification of rendered screens
 
-All workspaces were opened in a browser at 1440 × 900 in the light theme, and the sign-in screen in the dark theme. Defects found and fixed in this pass: the sidebar tagline inherited a chip style; the mobile menu button showed on desktop; the sign-in artwork crossed the headline; relationship-type labels wrapped; a metric label fell back to its code; and the first mark read as a face.
+The ten documented screens are captured from the running application by `scripts/capture_screenshots.mjs` at 1440 × 900 in the light theme, and were inspected one by one. That pass fixed overlapping map labels, raw codes shown as names, and a comparison that did not say what it compared. Phone width and the dark theme were checked by opening the pages, not by automated comparison.

@@ -9,7 +9,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $venvPy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $venvPy)) { Write-Host "Not installed yet. Run .\install.ps1 first." -ForegroundColor Yellow; exit 1 }
 if (-not (Test-Path "artifacts\panel.pkl")) {
-    Write-Host "==> No dataset found: generating it (about a minute)" -ForegroundColor Cyan
+    Write-Host "==> No dataset found: generating it (about two minutes)" -ForegroundColor Cyan
     & $venvPy -W ignore -m undercurrent bootstrap | Out-Null
 }
 if (-not $NoBrowser) {

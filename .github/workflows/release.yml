@@ -55,6 +55,9 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+      - name: Remove the build machine's OpenMP (macOS), so the package has to bring its own
+        if: runner.os == 'macOS'
+        run: brew uninstall --ignore-dependencies libomp
       - name: Install the package and start it
         timeout-minutes: 10
         shell: bash

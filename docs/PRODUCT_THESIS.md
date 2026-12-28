@@ -1,117 +1,153 @@
-# Product Thesis — Undercurrent
+# Product thesis
 
-**Financial intelligence and decision platform.** *See what connects. Understand what changes. Act with evidence.*
+**Undercurrent. Cross-Market Financial Intelligence.** *See what connects. Understand what changes. Act with evidence.*
 
-## v0.2 positioning
+## 1. Thesis
 
-Undercurrent began (v0.1) as connected-exposure early warning for credit portfolios. That remains the **flagship workflow** and the sharpest wedge: a bank that finances funds which lend to the same companies it lends to cannot see its true exposure one facility at a time. The engine built for it, however, is general. It resolves entities across sources, keeps both effective and recorded time, registers relationships with their provenance, centralises financial calculations with traces, detects and triages changes, and carries evidence through investigation to a reviewed decision. The same engine serves:
+Lenders have good tools for judging one borrower at a time. What they lack is a view across their own systems: *if this company fails, what do we lose, through which paths, and how sure are we?* For a bank that lends to companies and also finances the funds that lend to them, the answer is spread over loan, treasury, trade-finance, derivatives and fund systems, under different spellings of the same name. Tokenised holdings add one more place to look.
 
-| User | Job | First workspace |
-|---|---|---|
-| Credit and portfolio risk analysts | Monitor exposure (direct and through funds), detect deterioration, decide on watchlist actions | Overview, Portfolios, Intelligence feed, Decision cases |
-| Investment and due-diligence analysts | Assemble a company's financial condition, connections and discrepancies; document findings | Financial analysis, Entities & relationships, Investigations |
-| Counterparty and corporate intelligence analysts | Map groups, sponsors, funds and secured parties around a counterparty | Entities & relationships, Investigations |
-| Monitoring and governance professionals | Review decisions, evidence, models and the value of the work | Decision cases, Evidence & models, Value realisation |
+Undercurrent links those records into one auditable picture of exposure, shows what is changing, and carries an analyst from a signal to a reviewed decision.
 
-The platform's distinctive combination: **relationship intelligence + recorded-time discipline + traceable calculations + evidence verification + a governed decision workflow**, with AI optional, local and verified. The rest of this document is the original v0.1 thesis for the flagship workflow. Its market evidence and wedge still hold.
+> **Not another default score.** The value is in knowing what a failure would cost *you*, through which paths, and being able to open every figure down to its source record.
 
----
-
-*Working name "Project Aegis" retired: "Aegis" is generic, and the product is about what moves under the surface: the obligations, claims and dependencies a lender cannot see one facility at a time.*
-
----
-
-## 1. The thesis in one paragraph
-
-Lenders already have plenty of tools that score each borrower in isolation. What they lack is the network view of their own book: *if this obligor fails, what do we actually lose, through which paths, and how sure are we?* For a bank that lends both directly to companies and to the private credit funds that lend to the same companies, the honest answer currently needs four systems and a week. Undercurrent resolves entities across those sources, builds the exposure and dependency graph, finds deterioration early, and puts direct, look-through and connected exposure, contagion paths, collateral conflicts and a verified, evidence-cited watchlist memo in one workspace. A human makes the decision.
-
-## 2. Customer, user, problem
+## 2. Customer
 
 | | |
 |---|---|
-| **Primary customer** | Credit risk / credit portfolio management at a bank with **both** a direct corporate or leveraged-lending book **and** an NBFI / fund-finance book (back-leverage, NAV and subscription facilities to private credit funds and BDC-like vehicles). |
-| **Primary user** | The **early-warning / portfolio monitoring analyst** who owns the quarterly review cycle and the watchlist pipeline. |
-| **Secondary users** | **Senior credit officer** (reviews and approves watchlist actions under four-eyes); **fund-finance risk manager** (look-through and borrowing-base concentration); **head of portfolio management** (concentration, stress, large exposures). |
-| **Most valuable problem** | Exposure to a deteriorating obligor is **understated and discovered late**, because (a) indirect exposure through financed funds sits in a different system, (b) connected counterparties (control, economic interdependence) are maintained by hand, (c) other lenders' claims on the same collateral and off-balance-sheet financing do not appear in borrower-reported debt, and (d) signals are reviewed per obligor without their network context. |
-| **Why now** | NBFI lending is ~12% of US bank loans and the fastest-growing segment; First Brands / Tricolor / MFS showed the cost of unseen claims; IMF, Fed and BoE name interconnectedness and opacity as the monitoring gap (see [COMPETITIVE_RESEARCH.md](COMPETITIVE_RESEARCH.md)). |
+| **First customer** | Credit portfolio management at a bank with both a corporate loan book and a fund-finance book |
+| **First user** | The analyst who runs the quarterly review and the watchlist |
+| **Also** | The credit officer who approves, the fund-finance risk manager, the head of portfolio management |
+| **Why now** | Bank lending to non-bank lenders is growing fast, and recent failures showed the cost of claims nobody had connected. Sources: [COMPETITIVE_RESEARCH.md](COMPETITIVE_RESEARCH.md) |
 
-### Today's workflow (and where it breaks)
-1. Borrower compliance packages arrive quarterly, 45–90 days after period end. Analysts re-key them into spreadsheets or spreading tools. *Breaks:* slow; borrower-specific EBITDA definitions; add-backs are rarely tracked over time.
-2. Covenant tests are recomputed by hand. *Breaks:* a breach is a **late** signal; headroom erosion is the early one.
-3. Fund-finance teams receive borrowing-base and investor reports listing each fund's underlying loans. *Breaks:* nobody joins these to the direct book, so overlapping exposure to the same borrower or sponsor goes unseen.
-4. Connected-client groups for large-exposure purposes are curated manually. *Breaks:* economic interdependence (key customers and suppliers) is rarely captured.
-5. Lien searches happen at origination. *Breaks:* new claims on the same collateral are not monitored against reported debt.
-6. Watchlist memos are assembled by hand from all of the above. *Breaks:* hours per memo, numbers copied by hand, weak audit trail.
+### Where today's process breaks
 
-## 3. Value proposition
+1. Packages arrive weeks after quarter end and are typed in by hand. Add-backs are rarely followed over time.
+2. A covenant breach is a late signal. Shrinking headroom is the early one, and few track it.
+3. Fund reports list the underlying loans, but nobody joins them to the direct book.
+4. Connected groups are maintained by hand. Dependence on a key customer is seldom included.
+5. Collateral searches happen at origination. Later claims on the same assets go unseen.
+6. Memos copy numbers by hand and leave a weak trail.
 
-> **Not another PD score.** Undercurrent tells a lender what an obligor's failure would cost *it*, through which paths, and why, with every number traceable to a source.
+## 3. What makes it different
 
-Five capabilities, one workflow:
+Connected exposure **+** risk analytics **+** evidence-backed investigation **+** relationships across conventional and tokenised instruments, on one model.
 
-1. **Resolve.** Entity resolution across loan-system, fund look-through, collateral-registry and borrower-reported records, with match confidence, reasons and an analyst review queue.
-2. **Aggregate.** Direct + look-through + connected-group exposure (Basel LEX logic: control and economic interdependence), with concentrations by sponsor, sector and geography.
-3. **Detect.** A calibrated hazard model (PD term structure), covenant-headroom trajectories, financial-behaviour anomalies (receivables vs. revenue, add-back creep) and **hidden-leverage reconciliation**: claims observed elsewhere in the network versus debt the borrower reports.
-4. **Propagate.** DebtRank-style contagion over economic dependencies, plus a correlated-default Monte Carlo *with and without* contagion, so the analyst can see how much tail risk comes from interconnection.
-5. **Decide.** A case workspace where AI drafts a structured memo. Every claim is typed (observed / calculated / model / inference / hypothesis / recommendation / missing), every number is checked against the evidence store, and approval needs a second person.
-
-## 4. The core end-to-end workflow (v0.1)
-
-**Signal → Exposure → Contagion → Evidence → Decision**
-
-1. **Morning queue.** The analyst opens *Signals*: obligors ranked by a priority score (PD change × exposure × network centrality), each with its reasons.
-2. **Dossier.** The top alert opens: spread financials, ratio trends, covenant headroom, PD term structure with driver attribution, and a **reconciliation panel** showing other lenders' claims and off-balance-sheet financing against reported debt.
-3. **Exposure.** Direct exposure is shown next to look-through exposure via financed funds, and rolled up to the connected group. This is often a material multiple of the direct number.
-4. **Network.** The obligor's neighbourhood: ownership, sponsor, key customers and suppliers, co-lenders and funds. *Simulate default* propagates stress and lists the other borrowers in the book that are hit.
-5. **Stress.** Apply a scenario (rates, sector EBITDA shocks, correlation, recovery haircut) and compare portfolio loss distributions with and without contagion.
-6. **Case & memo.** Open a case and generate a memo, from an LLM if one is configured or from the deterministic composer if not. The verifier checks every figure; the analyst edits and submits.
-7. **Approval & export.** A credit officer approves or returns the case (four-eyes enforced). The approved memo exports with its evidence appendix and is recorded in the audit log.
-
-## 5. Measurable outcomes
-
-| Outcome | Metric | Measurable in this release? |
+| Alternative | Strong at | Missing for this job |
 |---|---|---|
-| Earlier warning | Median quarters between first alert and default, vs. a covenant-breach baseline | Yes, on the synthetic panel (temporal hold-out) |
-| Analyst capacity used well | Precision@k of the alert queue at a realistic k per quarter | Yes, synthetic |
-| Exposure completeness | Share of exposure to watchlist names that is indirect (look-through) | Yes, synthetic; real only with client data |
-| Hidden-leverage detection | Recall of injected off-balance-sheet / multiply-pledged cases | Yes, synthetic ground truth |
-| Entity-resolution quality | Pairwise precision / recall / F1 on noisy multi-source records | Yes, synthetic ground truth |
-| Memo turnaround & integrity | Time to draft; share of numeric claims verified against evidence | Verification rate yes; time saved needs a pilot |
-| Real-world predictive validity | Discrimination / calibration on a public bankruptcy dataset | Optional benchmark script (public data) |
+| Company-level early-warning tools | Scoring one obligor | Your look-through exposure and other lenders' claims |
+| Portfolio-monitoring systems | Collecting data for one book | Overlap between books, contagion |
+| Graph platforms | Entities and networks | Covenants, default curves, fund equity cushions |
+| Document assistants | Summaries | A risk model or exposure ledger to check their numbers against |
+| Token dashboards | Supply and transfers | Who owes whom, and what is already in the book |
 
-**We do not claim** real-bank performance from synthetic benchmarks. See [MODEL_EVALUATION.md](MODEL_EVALUATION.md).
+## 4. Why cross-market, and how far
 
-## 6. Why existing solutions fall short *for this workflow*
+Tokenised funds, bonds and credit are ordinary claims in a new wrapper. They create three concrete problems: counting a token and its underlying asset twice, missing borrowers inside a tokenised pool, and overlooking a dependence on a stablecoin or contract. Undercurrent handles those three. It does not trade, hold assets, rank tokens or identify wallet owners. See [CROSS_MARKET.md](CROSS_MARKET.md).
 
-- **Entity-level EWS (Moody's EDF-X, MSCI | Moody's, SAS)** score obligors well but know nothing of *your* look-through exposure or other lenders' claims.
-- **Portfolio monitoring (iLEVEL, Allvue, Chronograph, Oxane)** collect and spread data for a single book; cross-book overlap and contagion are out of scope.
-- **Graph platforms (Quantexa)** resolve entities and draw networks but are not credit-analytics engines (covenants, PD term structure, stress, tranche loss on back-leverage), and are typically large deployments.
-- **AI research tools (Hebbia, Rogo)** summarise documents but own no risk model or exposure graph, so they cannot verify the numbers they write.
+## 5. Decision workflows by user
 
-## 7. Positioning
+The *Expected benefit* row is what the design aims for. It has not been measured with real users.
 
-*For credit portfolio teams at banks that lend both to companies and to the funds that lend to them, Undercurrent is the connected-exposure early-warning workspace that shows what a borrower's failure would really cost, unlike entity-level EWS or portfolio-monitoring tools that see one facility, one fund, one book at a time.*
+### Credit risk analyst
 
-## 8. Deliberately excluded from v0.1
+| | |
+|---|---|
+| Problem | Which borrowers need attention this quarter, and why? |
+| Data | Borrower packages, covenants, fund reports, registry filings, payment events |
+| Process | Thirty rules raise alerts. One queue orders them by risk, amount and supporting evidence |
+| Output | An investigation with findings, open questions and a memo draft |
+| Human decision | Open, escalate or dismiss |
+| Evidence | Each finding cites source records. The alert backtest shows how reliable each rule was |
+| Expected benefit | Review time goes to the companies with the strongest evidence |
 
-- Origination, underwriting and **automated credit decisions**. Undercurrent recommends; people decide.
-- Valuation marks production, trading and market data.
-- AML / sanctions screening (different buyer and regulatory regime).
-- Unstructured PDF/OCR extraction in the core path. v0.1 ingests structured reporting packages (CSV/XLSX) with line-item mapping; LLM extraction is a roadmap item.
-- Live third-party data feeds. EDGAR is an optional connector; the demo runs offline.
-- Regulatory large-exposure *reporting* (COREP/FR Y-15). We compute LEX-style groups and thresholds for monitoring, not for filing.
-- Multi-tenant SaaS operations.
+### Portfolio risk manager
 
-## 9. Realistic first deployment
+| | |
+|---|---|
+| Problem | How much is at stake with one connected group? |
+| Data | Loans, bonds, letters of credit, derivatives, fund positions, ownership, customer dependence |
+| Process | Link records, look through funds, net by explicit rules, group connected companies |
+| Output | Connected exposure against Tier 1 capital, with a bridge to source records |
+| Human decision | Hold, reduce or protect the position |
+| Evidence | Exposure ledger, stored scenario runs |
+| Expected benefit | One figure that can be traced and defended |
 
-A **12-week shadow pilot** inside one bank's VPC with its leveraged-lending and fund-finance teams:
-- Inputs: loan-system extract (CSV), fund borrowing-base / look-through reports (XLSX), compliance certificates (template XLSX), lien-search exports, the internal watchlist history.
-- Success criteria agreed up front: lead time and precision@k against the bank's own watchlist decisions; share of look-through exposure surfaced; ER precision on a hand-labelled sample; memo verification rate.
-- Governance: model risk management review of the PD model (documentation in `docs/MODEL_EVALUATION.md` is written in that spirit); no production decisioning.
+### Financial institution analyst
 
-## 10. Known limitations of the thesis
+| | |
+|---|---|
+| Problem | How much loss can a fund we finance absorb before our facility is hit? |
+| Data | Fund positions, facility terms, advance rates, loan marks |
+| Process | Borrower stress lowers the pool value. The fund's equity takes the first loss |
+| Output | Equity beneath our facility, and our loss under each scenario |
+| Human decision | Call for collateral, cut the advance rate or hold |
+| Evidence | Positions as reported, stored scenario settings |
+| Expected benefit | Weak borrowers are seen through the fund, not only at the fund |
 
-- Look-through needs fund reporting granular enough to name each borrower. Reporting lags fund NAV by a quarter or more.
-- Hidden-leverage detection is only as good as the external claims data (lien filings, other lenders' disclosures). Off-balance-sheet structures that leave no trace remain invisible.
-- Economic-interdependence weights (customer and supplier shares) are often estimated. Contagion results are scenario analysis, not forecasts.
-- The demo universe is synthetic. Every company, fund, sponsor and lender in it is fictional.
+### Counterparty risk specialist
+
+| | |
+|---|---|
+| Problem | Does the protection on this position hold? |
+| Data | Guarantees, legal opinions, collateral values, other creditors' filings |
+| Process | Rules mark protection that is expired, unvalued, contested or without legal support |
+| Output | Net exposure and a list of gaps, by amount |
+| Human decision | Which documents to obtain first |
+| Evidence | Guarantee, valuation and filing records |
+| Expected benefit | Gaps are found before the protection is needed |
+
+### Investment due-diligence analyst
+
+| | |
+|---|---|
+| Problem | What does a tokenised product give a claim on? |
+| Data | Token positions, pool holdings, issuer documents, public contract state |
+| Process | Separate the token from its underlying asset. Give each statement an evidence class |
+| Output | Issuer, underlying assets, dependencies, and what is unknown |
+| Human decision | Which claims need legal confirmation |
+| Evidence | Issuer pages with date, contract values with block number |
+| Expected benefit | Facts, attributions and guesses are not mixed |
+
+### Financial intelligence analyst
+
+| | |
+|---|---|
+| Problem | Are these two records the same company? |
+| Data | Names, identifiers, addresses, ownership |
+| Process | Candidates with explained scores, a preview of the effect, undo |
+| Output | A confirmed link and its history |
+| Human decision | Confirm, choose another company or reject |
+| Evidence | Attributes that match and attributes that conflict |
+| Expected benefit | Ambiguous cases reach a person, clear ones do not |
+
+## 6. What can be measured now
+
+| Outcome | Measure | Status |
+|---|---|---|
+| Better use of review time | Share of reviewed companies that later defaulted | Measured on synthetic history: 31.4% against 18.6% by highest PD |
+| Complete exposure | Large connected groups seen only with look-through | Measured: 3 against 0 with direct claims alone |
+| Fewer matching errors | Wrong links and review workload | Measured on a hard synthetic benchmark |
+| Traceable memos | Share of figures verified | Measured per memo |
+| Time saved | Hours per workflow | **Not measured.** Needs a pilot with a recorded baseline |
+| Losses avoided | — | **Not claimed** |
+
+## 7. First deployment
+
+A twelve-week shadow pilot inside one bank, next to the existing process and without influence on decisions.
+
+* **Inputs:** loan extract, fund reports, compliance certificates, collateral searches, watchlist history.
+* **Agreed beforehand:** time per task today, number of discrepancies found today, matching precision on a hand-labelled sample.
+* **Judged on:** share of exposure newly connected, review precision against the bank's own watchlist, matching errors, verified memo share, measured time.
+* **Stop if** matching errors reach decisions, or if look-through data is not granular enough to name borrowers.
+
+## 8. Out of scope
+
+Automated credit or investment decisions, trading, custody, valuation services, AML or sanctions screening, regulatory reporting, consumer credit, and advice on tokens.
+
+## 9. What could prove the thesis wrong
+
+* Funds may not report borrower names in enough detail, or only a quarter late.
+* Hidden debt that leaves no trace in filings or fund reports stays hidden.
+* Customer dependence is often a guess. Contagion results are scenarios, not forecasts.
+* A bank may solve the joining problem with its own data team. The workflow and the evidence trail then have to carry the product.
+* Everything here was shown on synthetic data.

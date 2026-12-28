@@ -1,73 +1,93 @@
 # Building and releasing
 
-## Desktop installer (Windows)
+## 1. Build the desktop app
 
-**Prerequisites (build machine only):** Python 3.11+ with the project environment (`.\install.ps1` creates `.venv`), and Node.js 20+ on `PATH`. End users need neither.
+The build machine needs Python 3.11+ with the project environment (`.\install.ps1 -Dev` creates it) and Node.js 20+. Users need neither.
 
 ```powershell
 .\scripts\build_desktop.ps1
 ```
 
-The script:
+On macOS or Linux: `./scripts/build_desktop.sh`. The service bundle is specific to each system, so build on the system you want to support.
 
-1. builds the web interface (`frontend/dist`);
-2. builds the first-run demo dataset (`scripts/build_seed.py` → `desktop/resources/seed.zip`): a clean, seeded, deterministic bootstrap with SQLite checkpointed and only the current model artifact;
-3. bundles the Python backend with PyInstaller (`desktop/backend/undercurrent-backend.spec` → `desktop/dist-backend/undercurrent-backend/`, a one-folder bundle);
-4. installs the desktop dependencies and renders the icons from `brand/mark.svg` (`desktop/scripts/icons.mjs`);
-5. runs electron-builder (`desktop/electron-builder.yml`) → **`desktop/release/Undercurrent-Setup-<version>-x64.exe`**.
+| Step | Output |
+|---|---|
+| Build the web interface | `frontend/dist` |
+| Build the sample data | `desktop/resources/seed.zip` |
+| Bundle the Python service with PyInstaller | `desktop/dist-backend/` |
+| Draw the icons from `brand/mark.svg` | `desktop/build/` |
+| Package with electron-builder | `desktop/release/` |
 
-`-SkipSeed` and `-SkipBackend` reuse earlier outputs.
+`-SkipSeed` and `-SkipBackend` reuse earlier outputs on Windows.
 
-**Build from a short path.** The backend bundle nests files deeply. Under a long folder, Windows' 260-character path limit makes the bundled backend fail with *"DLL load failed … filename or extension is too long"*. Build from a short folder such as `C:\src\undercurrent`, or map the repository to a drive letter (`subst U: <repo>` and run `U:\scripts\build_desktop.ps1`; remove the mapping afterwards with `subst U: /D`). The script warns when the path is long. The default install folder (`%LOCALAPPDATA%\Programs\Undercurrent`) is short enough; a very long custom install folder could hit the same limit.
+**Build from a short folder.** Under a long path, Windows' 260-character limit makes the bundled service fail with *"DLL load failed … filename or extension is too long"*. Use a folder such as `C:\src\undercurrent`. The script warns if the path is long.
 
-### What the installer does
-* Per-user installation (no administrator rights), with a choice of folder. Default: `%LOCALAPPDATA%\Programs\Undercurrent`.
-* Start-menu and desktop shortcuts. The app launches at the end of setup.
-* User data is stored in `%APPDATA%\Undercurrent` (database, artifacts, backups, logs, `config.json`). It is **not** removed on uninstall, and it is kept across upgrades: installing a newer version over an older one keeps the data, and additive schema migrations run at start-up.
-* To reset intentionally: *Settings → Reset demo workflow* or *Rebuild dataset* in the app, or delete `%APPDATA%\Undercurrent` after uninstalling.
+## 2. Test the package
 
-### First launch
-The splash screen starts the bundled backend on a free loopback port. On the first run, the backend unpacks the bundled demo dataset (seconds). If the seed is missing, it builds the dataset itself, which takes one to two minutes. Logs: `%APPDATA%\Undercurrent\logs` (`desktop.log`, `backend.log`, `backend-console.log`).
+```powershell
+node scripts\smoke_desktop.mjs
+```
 
-### Verification of the 0.2.0 Windows installer
-Built and tested on 24 November 2026 on Windows 11 Pro (build 26200), x64, with Electron 45.4.1, electron-builder 26.18.0 and PyInstaller 6.22.3 (Python 3.13.3).
+**Meant for throwaway build machines:** it installs the app and writes to its normal data folder. It fails unless:
+
+1. the service answers and the interface has loaded in the window;
+2. a request without the session token is refused with 403;
+3. closing the app also stops the service.
+
+It does not click through the product, and it does not see what a person sees after downloading, such as the SmartScreen or Gatekeeper warning.
+
+## 3. Continuous integration
+
+| Workflow | Runs on | Does |
+|---|---|---|
+| `ci.yml` | pushes to `main`, pull requests | Lint, document check and tests on Ubuntu and Windows, dependency audit (advisory), frontend checks and build, desktop syntax check, Docker image build |
+| `release.yml` | tags `v*` | Builds each platform's package, runs the start-up test, writes `SHA256SUMS.txt` and creates a **draft** release |
+
+A person reviews and publishes the draft. A platform whose build or start-up test fails is left out, and without Windows there is no draft. A tag with `-rc` builds and tests everything without creating a draft.
+
+## 4. Cut a release
+
+1. Set the version in `backend/undercurrent/__init__.py`, `backend/pyproject.toml`, `frontend/package.json` and `desktop/package.json` with their lock files, and add the `CHANGELOG.md` entry.
+2. If data, models or alerts changed: `python -m undercurrent bootstrap`, then `python scripts/report_results.py`. Update the figures quoted in other documents.
+3. Run all checks ([CONTRIBUTING.md](../CONTRIBUTING.md#checks-run-before-opening-a-pull-request)).
+4. Optional: push a tag such as `v0.3.0-rc.1` as a rehearsal.
+5. Push the tag `v0.3.0`. Never move a published tag.
+6. When the draft appears, compare its files with the workflow results and publish it.
+
+## 5. Signing
+
+Packages are not signed with a certificate. macOS builds get an ad-hoc signature, because Apple silicon does not start unsigned code. That does not satisfy Gatekeeper.
+
+To sign, add these repository secrets: `CSC_LINK` and `CSC_KEY_PASSWORD` for a certificate, and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for notarisation. An empty value counts as "not set".
+
+## 6. What the installer does (Windows)
+
+* Installs for the current user without administrator rights. Default folder: `%LOCALAPPDATA%\Programs\Undercurrent`.
+* Creates Start-menu and desktop shortcuts.
+* Keeps data in `%APPDATA%\Undercurrent` (database, models, backups, logs, `config.json`). Upgrades and uninstalling do not remove it.
+* On first start, unpacks the sample data. If that is missing, the app builds it, which takes about two minutes.
+
+## 7. Verification record
+
+**v0.3.0 packages, GitHub Actions.** The rehearsal `v0.3.0-rc.1` on 27 December 2026 built and passed the start-up test on Windows, macOS (Apple silicon) and Ubuntu. The results for the final tag are on the [workflow page](https://github.com/mehdi24568/undercurrent/actions/workflows/release.yml).
+
+**v0.2.0 installer lifecycle, by hand**, on 24 November 2026, Windows 11 Pro x64. This was not repeated for v0.3.0. The installer configuration has not changed since.
 
 | | Result |
 |---|---|
-| Artifact | `Undercurrent-Setup-0.2.0-x64.exe`, 203,409,084 bytes (194 MB), unsigned. Installed size about 552 MB. |
-| Silent per-user install (`/S`) | Exit 0 in 44 s. Files in `%LOCALAPPDATA%\Programs\Undercurrent`; desktop and Start-menu shortcuts; uninstall entry under HKCU only (no machine-wide entry, no elevation). |
-| First launch (no prior data) | Backend healthy in 8–17 s, including unpacking the demo dataset (38.5 MB database). Sign-in screen rendered. |
-| Local service | Listens on `127.0.0.1` only, on a random free port. A request without the session token is refused (HTTP 403). |
-| Quit | Closing the window stops the backend: no `undercurrent-backend.exe` left running. The shell ends the backend process tree; SQLite transactions protect committed data. |
-| Restart | Healthy in 5 s; database not recreated; a marker record written between runs was still present. |
-| Upgrade (0.2.0 → 0.2.1 test build, app running) | Exit 0. The installer closed the running app and its backend, replaced the files and kept the data (marker record present). The upgraded app started in 5 s. |
-| Uninstall (`/S`) | Exit 0. Program folder, shortcuts and uninstall entry removed. `%APPDATA%\Undercurrent` (database, config, logs) kept. |
+| Silent install for one user | Exit 0 in 44 s, no administrator rights |
+| First start | Service ready in 8–17 s, including unpacking the data |
+| Local service | Listens on `127.0.0.1` only. 403 without the session token |
+| Closing | Service stopped, no process left |
+| Restart | Ready in 5 s, data still there |
+| Upgrade over a running app | Exit 0. App closed, files replaced, data kept |
+| Uninstall | Exit 0. Program removed, user data kept |
 
-Not covered by this run: interactive (non-silent) setup screens, a custom install folder, SmartScreen behaviour for a downloaded file, other Windows versions, and macOS or Linux builds. The 0.2.1 build was made only to test the upgrade path and was not kept.
+Not covered: the interactive setup pages, a custom folder, other Windows versions.
 
-### Code signing
-Builds are **unsigned** unless a certificate is provided. To sign on Windows, set `CSC_LINK` (path or base64 of a `.pfx`) and `CSC_KEY_PASSWORD` before running electron-builder. Without signing, SmartScreen shows "Windows protected your PC"; users choose *More info → Run anyway*.
+## 8. Reproducibility
 
-## macOS and Linux
-
-```bash
-./scripts/build_desktop.sh
-```
-
-This produces a `.dmg` on macOS or an `AppImage` on Linux. The backend bundle is platform-specific, so build on the target OS (CI does this with an OS matrix). macOS distribution needs an Apple Developer ID certificate and notarisation: set `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. Unsigned macOS builds are blocked by Gatekeeper unless the user explicitly allows them. Neither platform was built or tested in this release's development environment.
-
-## Continuous integration and releases
-
-* `.github/workflows/ci.yml`, on every push and pull request: backend lint (ruff) and tests (pytest) on Ubuntu and Windows, dependency audit (advisory), frontend lint, type check, tests and build, desktop shell syntax check, and a Docker image build.
-* `.github/workflows/release.yml`, on tags `v*`: builds the desktop app on Windows, macOS and Linux runners, uploads the installers as workflow artifacts, and creates a **draft** GitHub Release with them attached. A maintainer reviews and publishes the draft. Nothing is published automatically.
-
-### Cutting a release
-1. Update the version in `desktop/package.json`, `backend/undercurrent/__init__.py` and `frontend/package.json`, and add a `CHANGELOG.md` entry.
-2. Run the full checks locally (`pytest`; `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` in `frontend/`).
-3. Commit, tag (`git tag -a v0.2.0 -m "Undercurrent 0.2.0"`) and push the tag. The release workflow builds the installers and drafts the release.
-4. Download and smoke-test the installers (install, launch, sign in, open the guided demo, quit, relaunch, uninstall), then publish the draft.
-
-## Reproducibility
-* The synthetic data, models and evaluation are deterministic for a given seed (`UC_SEED`); the model card states the data hash.
-* Python dependencies are pinned in `backend/requirements.lock`; npm dependencies by `package-lock.json` in `frontend/` and `desktop/`.
-* The seed archive records the seed, model version and analytics summary (`SEED.json`).
+* Data, models and evaluation are fixed by the seed (`UC_SEED`). `tests/test_reproducibility.py` trains the matcher in two processes with different hash seeds and compares, and a scenario test repeats a stored run.
+* Python dependencies are pinned in `backend/requirements.lock`, npm dependencies in the two `package-lock.json` files.
+* `SEED.json` inside the sample archive records seed and model version.
+* Installers are not bit-for-bit reproducible, because the packaging tools add timestamps.

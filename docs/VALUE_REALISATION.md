@@ -1,63 +1,75 @@
-# Value realisation
+# Value measurement
 
-The **Value realisation** workspace (`/value`, API `GET /api/value`, implemented in `services/value.py`) reports what Undercurrent measurably did and what that may be worth under declared assumptions. Its purpose is to let a team judge the platform on evidence, not on claims.
+The **Value** page (`/value`, `GET /api/value`, code in `services/value.py`) reports what Undercurrent observably did, how it compares with simpler methods, and what cannot be said.
 
-## Principles
+## 1. Rules
 
-1. **Four kinds, never added together.**
-   * **Measured:** counted from records of work done in the platform (audit log and workflow tables).
-   * **Calculated:** produced by the analytics on the data (for example, exposure surfaced only by look-through).
-   * **Estimate:** a measured or calculated count multiplied by a *declared* baseline, shown with its formula and inputs.
-   * **Not measured:** outcomes the platform cannot attribute. They are listed so nobody infers them.
-2. **Identified exposure is not loss prevented. An alert is not a default prevented.** Neither is ever presented as such.
-3. **Baselines are declared, visible and editable.** They ship as *illustrative defaults*, marked as such, and administrators replace them with measured figures (marked *organisation baseline*). Every change is audited.
-4. **Elapsed time is not effort.** Turnaround metrics are calendar time between recorded events.
+1. **Every figure has a kind**, and kinds are never added together.
 
-## Metrics
+| Kind | Meaning |
+|---|---|
+| Observed | Counted from records of what people did here |
+| Calculated | Arithmetic on the data |
+| Estimated | Accuracy measured on labelled test cases, used as an estimate of accuracy elsewhere |
+| Model-predicted | Output of a statistical model |
+| User-confirmed | An analyst's judgement recorded in the workflow |
+| Hypothetical | A count multiplied by a *declared* assumption. Not a result |
+| Not measured | Cannot be attributed. Listed so nobody infers it |
 
-| Metric | Kind | Formula | Limitation |
-|---|---|---|---|
-| Signals triaged | measured | count(signal reviews) | — |
-| Signals rated useful | measured | useful / (useful + not useful) | Analyst opinion, not outcome validation |
-| Signals dismissed after review | measured | dismissed / reviewed | Upper bound on the analyst-judged false-positive rate |
-| Investigations opened | measured | count(investigations) | — |
-| Investigation turnaround | measured | median(closed_at − created_at) | Elapsed time, not effort |
-| Findings with linked evidence | measured | findings citing ≥ 1 source record / findings | — |
-| Decision cases decided | measured | count(cases with a decision) | — |
-| Review and approval turnaround | measured | median(decided_at − submitted_at) | Elapsed time |
-| Memo claims verified | measured | verified claims / claims, all memo versions | — |
-| Entity matches reviewed | measured | count(aliases confirmed or rejected) | — |
-| Packages imported | measured | count(committed uploads) | — |
-| Active users, actions (30 days) | measured | distinct actors / entries in the audit log | Adoption proxy |
-| Exposure visible only through look-through | calculated | Σ look-through EAD on obligors with no direct facility | Not loss avoided |
-| Additional exposure on direct borrowers via funds | calculated | Σ look-through EAD on obligors also lent to directly | — |
-| Large exposures visible only with look-through | calculated | count(connected groups ≥ 10% of Tier 1 with direct < 10%) | — |
-| Claims missing from debt schedules | calculated | count(fund positions absent from the borrower's schedule), latest quarter | Some may be permitted structures or linkage errors |
-| Data-quality issues detected | calculated | count(data issues) by type | — |
-| Names resolved automatically | calculated | count(aliases linked automatically) | — |
-| Manual processing time avoided | estimate | Σ (automated count × declared minutes per item) / 60 | Counts measured; minutes declared; covers the dataset since ingestion |
-| Equivalent analyst cost | estimate | hours avoided × hourly cost | Capacity released, not cash saved |
-| Credit losses avoided | not measured | — | Needs a controlled comparison and realised outcomes |
-| Alerts followed by an adverse outcome | not measured | — | Needs months of operation |
+2. **Identified exposure is not a loss prevented. An alert is not a default prevented.**
+3. **Elapsed time is not effort.** Turnaround is calendar time between recorded events.
+4. **No time-saving claim without a measured baseline.** The built-in minutes per task are illustrative placeholders, which is why the result is labelled hypothetical.
 
-## Declared baselines (illustrative defaults)
+## 2. Comparisons with a simpler method
 
-| Key | Default | Meaning |
+Same records, same task. Synthetic data.
+
+| Task | Simpler method | Undercurrent |
 |---|---|---|
-| `analyst_hourly_cost` | 95 USD/hour | Fully loaded cost per productive hour |
-| `minutes_entity_match` | 4 min/name | Manual matching of one raw counterparty name |
-| `minutes_package_spread` | 45 min/package | Spreading and checking one quarterly package |
-| `minutes_fund_report` | 60 min/report | Allocating a fund-finance facility across one fund report |
-| `minutes_reconciliation` | 30 min/obligor-quarter | Comparing a debt schedule with fund positions and registry filings |
-| `minutes_memo_manual` | 180 min/memo | Drafting a review memo unaided |
-| `minutes_memo_review` | 45 min/memo | Reviewing an evidence-linked draft |
+| Link 1,605 difficult names | Exact name: 19.2% linked, 1 wrong. Cleaned name: 85.7% linked, 40 wrong | 88.7% linked, 1 wrong, 124 sent to a person |
+| Choose ten companies to review each quarter | Largest loans: 0% later defaulted. Highest PD: 18.6% | 31.4% |
+| See exposure to companies | Direct claims only: 10,796m | 19,914m linked to companies |
+| Find large connected groups | Direct claims only: 0 | 3 |
 
-These defaults are placeholders, not research findings. Replace them with your own time-and-motion measurements before quoting any estimate.
+The review comparison covers seven quarters and 70 reviews, so it is indicative.
 
-## How to measure value in a pilot
+## 3. Indicators
 
-1. Record a baseline before the pilot: time per workflow (package spreading, look-through allocation, memo drafting) and the number of exposures and discrepancies found manually.
-2. Set the baselines in the workspace (administrator).
-3. Run the pilot. The measured metrics accumulate from real use: triage, investigations, approvals.
-4. Compare measured turnaround and coverage with the baseline. Treat the estimates as indicative only.
-5. Attribute outcomes (losses avoided) only through a designed comparison, for example matched portfolios or a before-and-after period with documented confounders.
+| Area | Indicators |
+|---|---|
+| Reconciliation | Share of exposure without an open point, records that need investigation, exposure not yet linked, amounts excluded because already counted, lines with a source document |
+| Identity | Names linked automatically, names that need a person, possible duplicates, merges confirmed |
+| Discrepancies | Claims missing from debt schedules, data issues on arrival, large exposures visible only with look-through |
+| Alerts | Reviewed, rated useful, dismissed, led to an investigation |
+| Investigations | Opened, share of findings with evidence, time to submission, time to approval |
+| Memos | Share of claims verified |
+| Data | Borrowers with a current package |
+| Use | Active users, recorded actions |
+| Hypothetical | Manual hours and cost under declared assumptions |
+| Not measured | Credit losses avoided, alerts followed by an adverse outcome in live use |
+
+After the demonstration workflow, for example, 75% of exposure had no open point, 114 records needed investigation, and 646.9m was not linked to a borrower group. That last figure is wider than the 451.2m of look-through names still waiting, because it includes direct claims on parties that are not borrowers.
+
+## 4. Declared assumptions
+
+Administrators can replace each one with the organisation's own figure. Every change is written to the audit log.
+
+| Assumption | Placeholder |
+|---|---|
+| Analyst cost | 95 USD per hour |
+| Match one name by hand | 4 minutes |
+| Spread one borrower package | 45 minutes |
+| Allocate one fund report | 60 minutes |
+| Reconcile one borrower's debt | 30 minutes |
+| Draft a memo unaided | 180 minutes |
+| Review an evidence-linked draft | 45 minutes |
+
+They are not research findings. Do not quote the resulting hours or cost as a saving.
+
+## 5. Measuring value in a pilot
+
+1. **Before:** time each task for some weeks. Count the discrepancies found by hand.
+2. **Set** the assumptions to those figures.
+3. **Run** next to the existing process.
+4. **Compare** time, coverage, errors and review precision with the baseline.
+5. **Attribute** outcomes such as avoided losses only through a designed comparison, if at all.

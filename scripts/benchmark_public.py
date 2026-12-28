@@ -5,8 +5,8 @@ DOI 10.24432/C5F600. 64 financial ratios per firm-year; label = bankruptcy withi
 horizon. Downloaded on demand into data/external/ (git-ignored); not redistributed with this repo.
 
 This does NOT validate Undercurrent's PD model (different features, country, era, no time index).
-It shows that the same estimator choices (regularised logistic baseline vs gradient boosting,
-Platt calibration, imbalance-aware metrics) behave sensibly on real financial-ratio data.
+It shows that the same kinds of estimator (regularised logistic regression and gradient boosting, judged with
+metrics that respect rare events) behave sensibly on real financial-ratio data.
 
 Usage:  python scripts/benchmark_public.py [--horizon 1]
 """

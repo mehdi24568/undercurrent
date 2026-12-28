@@ -1,39 +1,45 @@
 # Roadmap
 
-Undercurrent grows outward from one engine (entities, recorded time, relationships, calculations, signals, evidence, workflow) and from one flagship workflow: **Signal → Exposure → Contagion → Evidence → Decision**. Each stage is gated on evidence from the previous one, not on feature count.
+Undercurrent grows outward from one engine (entities, recorded time, relationships, exposure, signals, evidence, workflow). Each stage depends on evidence from the one before, not on a feature count. Nothing below v0.3 exists yet.
 
-## v0.1 — Demonstrable core (delivered)
-Synthetic lender universe; ingestion, validation and learned entity resolution; ratios and covenants; direct, look-through and connected-group exposure; hazard PD model with temporal evaluation; anomaly detection; hidden-leverage reconciliation; DebtRank contagion; copula Monte Carlo; stress scenarios; evidence-verified memos; four-eyes cases; audit log.
+## Delivered
 
-## v0.2 — Financial intelligence platform (this release)
-- Correctness: identity confirmation before linking, recorded time and a knowledge frame, exact look-through reconciliation, consistent PD handling, stricter verification.
-- Workspaces: daily brief, intelligence feed with triage, investigations, watchlist, relationship registry and paths, financial analysis with traces and peers, scenario sensitivity, value realisation, CSV import, source and connector registry.
-- Optional local AI through Ollama (retrieval-first, verified, read-only), with adversarial tests.
-- Windows desktop installer (Electron + bundled backend), backups, restore, demo reset, diagnostics; new brand and design system; CI and release workflows.
+* **v0.1, core.** Synthetic lender, ingestion, entity resolution, look-through exposure, hazard PD model, contagion, simulation, verified memos, four-eyes cases, audit log.
+* **v0.2, platform.** Recorded time, identity confirmation before linking, investigations, relationship registry, value measurement, local AI, desktop app.
+* **v0.3, cross-market intelligence (this release).** Per-record exposure ledger, bonds, guarantees, collateral, derivatives, currencies and tokenised instruments in one model, corrected contagion and simulation, alert backtest, scenario studio, merge and undo, rewritten verifier, read-only public-ledger observation, desktop builds for three systems.
 
-## v0.3 — Pilot readiness (≈ 8 weeks)
-- **Ingestion adapters** for real formats: loan-system extracts, borrowing-base templates from 3–5 common fund formats, lien-search exports; data contracts and freshness alerts per source.
-- **Document extraction**: compliance certificates and financial statements from PDF, with field-level provenance (page and bounding box) and a mandatory review step (optional local AI).
-- **Credit-agreement definitions**: per-facility EBITDA definitions, add-back caps, equity-cure tracking.
-- **Connectors**: SEC EDGAR company facts (public filers); licensed market and news feeds behind the existing connector registry.
-- Alembic migrations, PostgreSQL by default for teams, SSO (OIDC), row-level entitlements; signed installers and an update channel.
+## v0.4: ready for a pilot
 
-## v0.4 — Learning from a pilot (weeks 1–12)
-- Re-estimate and recalibrate on the client's watchlist and default history; independent model validation; resolve the champion–challenger question on a fresh window.
-- Measure lead time, precision@k and alert usefulness against real decisions; tune the priority score to analyst capacity.
-- Turn analyst dispositions on alerts and entity matches into training labels.
-- Measure value against a documented pre-pilot baseline (time per workflow, discrepancies found).
+* **Real formats:** loan-system extracts, common borrowing-base templates, lien-search exports, with data contracts and freshness alerts.
+* **Documents:** compliance certificates and statements from PDF, with page-level provenance and mandatory review.
+* **Agreement terms:** EBITDA definitions per facility, add-back caps, equity cures.
+* **Company filings:** a connector to public US company data.
+* **Identity:** single sign-on, row-level permissions, PostgreSQL as the team default, versioned migrations, signed installers.
 
-## v1.0 — Product
-- Continuous monitoring from licensed event feeds (filings, liens, news) with source attribution and alert SLAs.
-- Large-exposure monitoring pack aligned with the bank's regulatory definitions.
-- Workspaces for adjacent users on the same engine: investment due diligence (target, sponsor and lender graph), counterparty assessment, and fund-finance portfolio monitoring.
-- Deployment: server edition (Helm), SOC 2 controls, SBOM, WORM audit storage.
+## v0.5: learning from a pilot
 
-## Explicitly not on the roadmap
-Automated credit or investment decisions, trading, regulated AML or sanctions screening, consumer credit.
+* Re-estimate and recalibrate on the client's history, with independent validation. Settle the open question between the two PD models on a fresh period.
+* Use analysts' decisions on names and alerts as training labels.
+* Measure time, coverage and review precision against a baseline recorded beforehand.
 
-## Research backlog (only if evidence justifies it)
-- Graph neural networks for contagion weights: only with real multi-lender panels large enough to validate out of sample.
-- Sequence models over reporting histories: no gain over gradient boosting at this data size (see MODEL_CARD.md).
-- Bayesian hierarchical PDs for sparse sectors.
+## v1.0: product
+
+* Continuous monitoring from licensed sources, with service levels.
+* Large-exposure monitoring in the bank's own regulatory definitions.
+* Server edition with formal controls, software bill of materials and write-once audit storage.
+
+## Cross-market, only with a concrete user need
+
+* More networks and issuers through the existing adapter, still read-only.
+* Changes over time in supply and redemption balances.
+* Reserve and legal documents linked as evidence.
+
+## Not planned
+
+Automated credit or investment decisions, trading, custody, transaction signing, token recommendations, wallet-owner identification, regulated AML or sanctions screening, consumer credit.
+
+## Research, if evidence justifies it
+
+* Monotonic constraints and a simpler PD model, tested on a fresh period.
+* Graph neural networks for contagion, only with real multi-lender data.
+* Hierarchical PDs for sectors with few defaults.

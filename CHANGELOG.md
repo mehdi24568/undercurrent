@@ -2,6 +2,48 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] — 2026-12-28
+
+Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives, currencies and tokenised instruments join loans and funds in one exposure model, and every figure can be opened down to its source record. This is the first published release: v0.2.0 was tagged, but its macOS build failed and it was never published.
+
+### Corrected
+- **Contagion:** companies keep receiving stress after passing theirs on, as DebtRank defines it. Stress was understated before.
+- **Fund cushions:** non-accrual loans count at fair value, not at par.
+- **Network:** several relationships or instruments between the same two parties are all kept.
+- **Verifier:** a figure must match its evidence in value, sign and unit, not merely as text.
+- **Overview:** loss figures follow the book after a name decision instead of describing the earlier one.
+- **Review queue:** sorted by amount before it is shortened.
+- **Scenario runs** are no longer deleted when analytics run again.
+- **macOS build:** empty signing secrets are ignored, and the app gets the signature Apple silicon requires.
+- All other findings: [docs/AUDIT.md](docs/AUDIT.md).
+
+### Added
+- **Exposure ledger:** one line per source record with name as booked, linked company, pathway, adjustments, missing information and status. Filters, saved views and CSV export.
+- **Exposure measures:** gross, EAD, committed, contingent, look-through, legal, secured, unsecured, unvalued, guaranteed, net and economic.
+- **New sources in the sample:** bonds, letters of credit and guarantees issued, derivative netting sets, guarantees received, collateral valuations, FX rates, identifiers, tokenised holdings.
+- **Cross-market page:** the bank's tokenised holdings in the same ledger, pool look-through, dependencies, and six evidence classes for every relationship.
+- **Public-ledger observation:** read-only state of five public Ethereum contracts at one finalised block, with a recorded reading for use without a network.
+- **Entity decisions:** explained candidates, undo, merge preview, reversible merges, duplicate detection, and a hard matching benchmark.
+- **Alert backtest:** precision, recall, volume and lead time of all rules, shown on each alert. New alerts for exposure changes and weak protection.
+- **Models:** random forest, confusion matrix, F1, results by quarter and segment, threshold table.
+- **Scenario studio:** shocks to companies, sectors, collateral, fund values, drawdowns and currencies, Student-t copula, standard errors, comparison and *Reproduce*.
+- **Network explorer:** search, relationship filters, explained paths, communities, dependence and vulnerability.
+- **Investigations:** risk rating, recommendations, submission and review by a second person.
+- **Decision cases:** approval stores a fingerprint of the memo and its evidence, and is refused if they changed after submission.
+- **Copilot:** more topics, several in one answer, book-level questions.
+- **Value:** comparisons with simpler methods on the same records, and seven labelled kinds of figure.
+- **Desktop packages** for Windows, macOS (Apple silicon) and Linux. Each is installed and started before it can be released, and checksums are included.
+- **Documentation:** methodology, generated results, cross-market model, AI governance, API reference, installation and troubleshooting, and a check in CI that keeps them in step with the code.
+
+### Changed
+- Server file locations are shown to administrators only.
+- An investigation can no longer be closed by its author.
+- A v0.2 database opens and is upgraded in place. The new sources appear after *Settings → Rebuild dataset*, which replaces the sample data and workflow records.
+
+### Known limits
+- Local AI was tested with a stand-in server, not run again with a real model.
+- Packages are not signed with a paid certificate, so Windows and macOS warn on first start.
+
 ## [0.2.0] — 2026-11-22
 
 From a connected-credit application to a financial intelligence and decision platform. The connected-exposure workflow is preserved and strengthened; the same engine now serves investigations, financial analysis, relationships, scenarios and value measurement, in a desktop application.

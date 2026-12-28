@@ -1,4 +1,53 @@
-# Repository audit (Phase 0, 22 November 2026)
+# Repository audits
+
+Two audits, newest first. Each lists what was found in the code, not in the README, and what was done.
+
+---
+
+# Audit of v0.2.0, December 2026
+
+**Baseline.** Commit `1905853` (v0.2.0). The code, tests and documents were read in full before anything was changed. The release build for macOS failed, so no v0.2.0 release was published.
+
+## 1. Kept
+
+Recorded time and the as-of join, entity-matching design, hazard-model evaluation, evidence packs, case workflow with four-eyes, hash-chained audit log, desktop shell, visual identity. All were working and tested.
+
+## 2. Found and corrected
+
+| # | Finding in v0.2 | Consequence | Correction |
+|---|---|---|---|
+| 1 | In DebtRank, a company stopped receiving stress once it had passed its own on | Contagion understated | Published rule restored. Tested on chains, stars, diamonds and cycles with answers worked out by hand |
+| 2 | Fund equity counted non-accrual loans at par | The cushion under our facility looked thicker than it was | Non-accrual at fair value, less senior debt, never below zero |
+| 3 | The graph kept only one edge between two parties and overwrote several instruments of the same type | Links and amounts went missing | Typed multigraph, amounts summed |
+| 4 | Exposure covered loans and funds only | Bonds, guarantees issued, derivatives, protection and currencies were invisible | One ledger, one line per source record, with a bridge that must close |
+| 5 | The verifier matched figures as text and ignored sign and unit | A wrong sign or unit could pass | Rewritten: value, sign, unit, date, name and direction |
+| 6 | The analytic check of the simulation contained a term that was always zero | The check was weaker than it looked | Compares simulated with calculated loss, in standard errors |
+| 7 | Simulated losses had no error estimate | False precision | Standard errors, quantile intervals, convergence |
+| 8 | A stressed PD was silently raised to its baseline | An undisclosed adjustment | Still applied, now with the number of companies affected |
+| 9 | Alerts were never tested against what followed | Nobody knew which rules worked | Backtest over seven quarters, shown on each alert |
+| 10 | Matching quality was measured on easy names only | "100% precision" said little | A hard benchmark with namesakes, siblings and unregistered names |
+| 11 | Merged companies could not be separated, and decisions could not be undone | Mistakes were permanent | Decisions with history and undo, merges as a reversible overlay |
+| 12 | Re-running analytics deleted users' scenario runs | Results could not be reproduced later | Runs are kept with settings and fingerprints |
+| 13 | The review queue was cut to size before it was sorted by amount | The largest open names could be missing | Sorted first |
+| 14 | After a name decision, loss figures on the overview described the earlier book | Stale headline numbers | Recalculated with the same seed |
+| 15 | Investigations could be closed by their author | No second pair of eyes | Submission with a risk rating, review by someone who did not work on it |
+| 16 | Two different calculations of the exposure trend | Two answers to one question | One function |
+| 17 | Empty signing secrets were read as a file path | The macOS build failed | Unset when empty, ad-hoc signature, start-up test on each system |
+| 18 | Every signed-in user could see file locations on the server | Minor information leak | Administrators only |
+
+## 3. Claims checked again
+
+* **PD results.** The experiment was repeated. The current figures are in [RESULTS.md](RESULTS.md), which is generated from the evaluation file.
+* **Public benchmark.** Repeated on 28 December 2026: AUC 0.907 and 0.954, as documented before. The script's description mentioned a calibration step it does not perform. That was removed.
+* **Local AI timings** in the v0.2 changelog are historical. They were not repeated with the new verifier.
+
+## 4. Open
+
+A simpler PD model beats the one in use. Probabilities are too high. The trade snapshot is applied to history. All known limits: [DECISIONS_AND_LIMITATIONS.md](DECISIONS_AND_LIMITATIONS.md#d-known-limitations).
+
+---
+
+# Audit of v0.1.0, 22 November 2026
 
 **Baseline.** Commit `1b70d97` (v0.1.0). Backend: 48 tests pass (`pytest`, 63 s). Frontend: lint, type check, 8 tests and production build pass. `ruff` is clean. The headline model metrics in the v0.1 README were re-derived from `artifacts/evaluation.json` and match it (hazard GBM test AUC 0.8315, financial-only GBM 0.8365, network ablation ΔAUC −0.0019). Two full bootstraps under different Python hash seeds produced identical data hashes and metrics.
 

@@ -65,14 +65,14 @@ if (-not $SkipFrontend) {
             if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }
         } finally { Pop-Location }
     } else {
-        Warn "Node.js 18+ (npm) not found: the web interface was not built. Install Node.js from https://nodejs.org/ and re-run,"
+        Warn "Node.js 20+ (npm) not found: the web interface was not built. Install Node.js from https://nodejs.org/ and re-run,"
         Warn "or use Docker (docker compose up --build). The API still works at http://127.0.0.1:8000/docs."
     }
 }
 
-# 5. Synthetic dataset, ingestion and model training (~1 minute)
+# 5. Synthetic dataset, ingestion and model training (about two minutes)
 if (-not $SkipData) {
-    Step "Generating the synthetic dataset, ingesting it and training models (about a minute)"
+    Step "Generating the synthetic dataset, ingesting it and training models (about two minutes)"
     & $venvPy -W ignore -m undercurrent bootstrap | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "bootstrap failed" }
 }

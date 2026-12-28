@@ -1,120 +1,136 @@
 # Architecture
 
-Undercurrent is a **modular monolith**: one Python service (FastAPI) that also serves the built React app, one relational database, and local model artifacts. The desktop edition wraps the same two pieces in an Electron shell. There are no microservices. Each layer below is a plain module with one job, so it can move to a worker later without changing its interface.
+Undercurrent is a **modular monolith**: one Python service that also serves the web interface, one relational database, and local model files. The desktop edition wraps the same service in an Electron shell. There are no microservices, queue or graph database, because this size does not need them.
 
-## 1. The shared intelligence engine
+## 1. Layers
 
-Every workspace (portfolio, financial analysis, relationships, investigations, scenarios, decisions) reads the same canonical data, entities, calculations, relationships, signals and evidence. Nothing is computed separately per screen.
-
-```
- sources & ingestion   ingest/        file extracts and CSV imports → spreading → validation → entity resolution
-        │                             (only auto/confirmed matches link) → source documents with SHA-256 → rejected rows kept
-        ▼
- canonical data        db.py          organisations, groups, aliases, facilities & balances, fund positions, registry
-        │                             claims, trade links, statements, debt schedules, events; effective AND recorded time
-        ▼
- temporal &            analytics/metrics.py   effective panel + knowledge frame (as-of join on recorded time)
- relationship          services/relationships.py   relationship registry (type, source, validity, verification)
- intelligence          analytics/network.py   graph, centrality, explained paths, DebtRank contagion
-        │
-        ▼
- financial analytics   analytics/definitions.py (metric registry + traces) · exposure.py (EAD, look-through,
- & simulation          reconciliation, traces) · models.py (hazard PD) · anomaly.py · portfolio.py (copula MC) · stress.py
-        │
-        ▼
- signals &             analytics/signals.py + signal_catalog.py   rules with rationale, next step, uncertainty, basis,
- prioritisation        observation date; priority = PD × impact × corroboration; triage feedback (signal_review)
-        │
-        ▼
- evidence &            ai/evidence.py (typed, sourced evidence packs) · ai/verify.py (numbers vs cited evidence)
- verification          ai/safety.py (untrusted-text handling) · ai/{memo,copilot,assist}.py (deterministic or local model)
-        │
-        ▼
- workflow & decisions  services/investigations.py (signal → investigation → findings, questions, tasks → report)
-        │              services/cases.py (decision case → memo → four-eyes approval → watchlist) · audit.py (hash chain)
-        ▼
- workspaces & reports  api/ (FastAPI routers, roles, desktop token) → frontend/ (React workspaces) · exports (HTML/MD)
-                       services/value.py (value realisation) · services/sources.py (sources & connectors)
-```
-
-## 2. Desktop topology
-
-```
- Electron main process (desktop/main.js)
-   ├─ generates a per-session token and a persistent secret (userData/config.json)
-   ├─ picks a free loopback port; spawns the bundled backend:
-   │     undercurrent-backend.exe desktop --port N --seed <resources>/seed.zip
-   │     env: UC_DATA_DIR / UC_ARTIFACT_DIR → %APPDATA%\Undercurrent, UC_DESKTOP_TOKEN, UC_SECRET_KEY, UC_LOG_FILE
-   ├─ splash window polls /api/health (token header) → shows progress, errors, "open logs", "retry"
-   ├─ sets an httpOnly cookie uc_desktop=<token> for http://127.0.0.1:N, then loads the UI from the backend
-   └─ on quit: stops the backend process tree; on a crash: offers restart, logs or quit
- Backend (PyInstaller one-folder bundle)
-   ├─ applies a staged restore, unpacks the seed on first run, runs additive migrations, serves on 127.0.0.1 only
-   └─ every request must carry the session token (cookie or header) → other local processes are refused (403)
- Renderer: contextIsolation, sandbox, no Node integration; navigation pinned to the backend origin; new windows denied
-   (https links open in the system browser); all permission requests denied; IPC limited to info / open logs / open data
-   folder / restart, and handlers check the sender's origin.
+```mermaid
+flowchart TB
+  subgraph S["Sources"]
+    S1["32 bank extracts (synthetic)"]
+    S2["Uploads and CSV imports"]
+    S3["Public Ethereum contracts<br/>read-only, on request"]
+  end
+  subgraph I["Ingestion and identity"]
+    I1["ingest/<br/>spread, validate, scale units"]
+    I2["entities/<br/>match names, explain, decide"]
+    I3["onchain/<br/>four read methods"]
+  end
+  subgraph D["Canonical store"]
+    D1[("db.py<br/>48 tables, effective and recorded time")]
+  end
+  subgraph A["Analytics, deterministic"]
+    A1["book.py<br/>FX and merges applied once"]
+    A2["ledger.py, exposure.py<br/>one line per record"]
+    A3["metrics.py<br/>what was known when"]
+    A4["models.py, anomaly.py<br/>PD, unusual reporting"]
+    A5["network.py<br/>graph, DebtRank"]
+    A6["stress.py, portfolio.py<br/>shocks, simulation"]
+    A7["signals.py, backtest.py<br/>alerts and their quality"]
+  end
+  subgraph E["Evidence and AI"]
+    E1["evidence.py<br/>typed, sourced facts"]
+    E2["memo.py, copilot.py, assist.py<br/>rules or a local model"]
+    E3["verify.py<br/>value, sign, unit, date, name"]
+  end
+  subgraph W["Workflow"]
+    W1["investigations, cases, watchlist<br/>four-eyes, fingerprints"]
+    W2["audit.py<br/>hash chain"]
+    W3["value.py<br/>observed and compared"]
+  end
+  UI["api/ → frontend/<br/>browser or Electron"]
+  S1 & S2 --> I1 --> I2 --> D1
+  S3 --> I3 --> D1
+  D1 --> A1 --> A2 & A3
+  A2 --> A5 & A6 & A7
+  A3 --> A4 --> A6 & A7
+  A2 & A4 & A7 --> E1 --> E2 --> E3 --> W1
+  W1 --> W2
+  W1 --> W3
+  A2 & W1 --> UI
 ```
 
-User data lives in the operating-system application-data folder (`%APPDATA%\Undercurrent` on Windows), never in the installation directory. Upgrades and uninstalls keep it. Backups are zip files with an SQLite online-backup snapshot plus the model artifacts. A restore is staged and applied at the next start, before the database opens.
+Every page reads the same tables, ledger, alerts and evidence. No screen calculates its own version of a figure.
 
-## 3. Backend layout (`backend/undercurrent/`)
+## 2. Backend (`backend/undercurrent/`)
 
 | Module | Responsibility |
 |---|---|
-| `config.py` | Settings from environment / `.env` (pydantic-settings), including desktop token and local-AI settings. |
-| `db.py` | SQLAlchemy 2.0 models; engine and sessions; schema creation; additive in-place migration (`migrate`). |
-| `synth/` | Deterministic synthetic universe with recorded time (received and report dates, knowledge-date cut-off); ground truth for evaluation only. |
-| `ingest/` | Spreading, validation, ingestion with provenance; resolution status decides linking. |
-| `entities/resolution.py` | Normalisation, blocking, similarity features, logistic matcher, evaluation. |
-| `analytics/` | Book, metrics panels and knowledge frame, metric definitions and traces, models, anomaly, exposure and reconciliation, network, portfolio, stress, signals and catalogue, orchestration. |
-| `ai/` | Evidence packs, memo composer, copilot (tool loop or retrieval-first), investigation assistance, verifier, untrusted-text handling, providers (Ollama local, Anthropic, OpenAI-compatible), runtime selection. |
-| `services/` | Cases, investigations, triage, watchlist, relationships registry, financial analysis, value realisation, CSV importer, source registry, storage (backup, restore, demo reset), uploads, entity-resolution decisions, audit chain. |
-| `api/` | App factory and security middleware, dependencies (auth, roles, state), routers: `routes_core`, `routes_work`, `routes_data`, `routes_intel`, `routes_platform`. |
-| `bootstrap.py`, `cli.py` | Build pipeline; `serve`, `bootstrap`, `analytics`, `desktop`, `verify-audit`, `set-password`. |
+| `config.py`, `db.py` | Settings; tables, sessions, additive migration |
+| `synth/` | Generated bank world: raw files plus separate truth files used only for evaluation |
+| `ingest/` | Label mapping, unit scaling, accounting checks, provenance |
+| `entities/` | Normalising, blocking, scoring, benchmarks |
+| `analytics/` | Everything numerical. Pure functions over an in-memory book |
+| `onchain/` | JSON-RPC client, contract registry, snapshot collector, token arithmetic |
+| `ai/` | Evidence packs, composers, verifier, safety, providers |
+| `services/` | Name decisions, ledger views, scenarios, cross-market, investigations, cases, value, import, storage, audit |
+| `api/` | Routers by area, authentication, roles, security headers, application state |
+| `bootstrap.py`, `cli.py` | Build pipeline and commands |
 
-## 4. Key decisions
+Dependencies point one way: `api → services → analytics → db`. Analytics know nothing about users, HTTP or language models.
 
-| Decision | Why | Trade-off |
-|---|---|---|
-| Modular monolith, one process | Simple to run, review and package for desktop | Long jobs share the process (background threads, no queue) |
-| SQLite default, PostgreSQL supported | Zero configuration; desktop needs no database server | `create_all` plus additive `migrate()`; destructive changes would need reviewed migrations |
-| Recorded time and a knowledge frame | Evaluation and dossiers use only information available at the decision date | One extra panel (about 10 MB) and slightly lower, honest model metrics |
-| Relationship registry as a view | Relationships cannot drift from the canonical tables | Rebuilt in memory (fast at this size) |
-| Exposure trace and reconciliation as first-class APIs | Any headline figure can be reproduced line by line | More surface to test (covered) |
-| Pending entity matches link nothing | No uncertain identity silently drives exposure | Exposure on pending names shows as *unallocated* until reviewed |
-| Deterministic core, optional local AI | Every workflow works offline and without models | Plainer prose without a model |
-| Retrieval-first answering for local models | Small models call tools unreliably; deterministic retrieval and verification keep answers grounded | The model cannot explore beyond the evidence selected |
-| Verifier independent of the generator | Any output is checked the same way; mis-cited figures block | Strict for factual claims |
-| Electron + PyInstaller one-folder bundle | No Python or Node needed by users; reuses the web UI unchanged | Large installer (Python scientific stack) |
-| Per-session token + loopback binding | Other local processes and browsers cannot use the desktop's service | Token lives in memory; restarting the app issues a new one |
-| Hash-chained audit log | Tamper evidence without infrastructure | Not a substitute for WORM storage in production |
+## 3. State and refresh
 
-## 5. API surface (selected)
+`api/state.py` holds the book, ledger, graph and current alerts in memory. A change that affects exposure, such as confirming a name, reloads the book and recalculates the ledger. Loss figures are simulated again with the same seed. PDs and alerts need a longer run, so they are marked as out of date until it finishes. The interface shows that.
 
-| Area | Endpoints |
+## 4. Frontend (`frontend/src/`)
+
+React, TypeScript and TanStack Query.
+
+| Group | Pages |
 |---|---|
-| Session | `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/meta`, `GET /api/health` |
-| Intelligence | `GET /api/feed`, `POST /api/signals/review`, `GET /api/signals/queue`, `GET /api/definitions` |
-| Portfolio | `GET /api/portfolio/summary`, `GET /api/portfolio/history`, `GET /api/exposure/reconciliation`, `GET /api/groups/{id}/exposure-trace`, `GET/POST /api/watchlist` |
-| Entities | `GET /api/entities`, `GET /api/relationships`, `GET /api/relationships/paths`, `GET /api/groups/{id}`, `GET /api/groups/{id}/network` |
-| Financial analysis | `GET /api/groups/{id}/analysis`, `GET /api/groups/{id}/financials` |
-| Investigations | `GET/POST /api/investigations`, `PATCH /api/investigations/{id}`, `/findings`, `/tasks`, `/assist`, `/escalate`, `/report` |
-| Scenarios | `GET/POST /api/scenarios`, `POST /api/scenarios/{key}/run`, `POST /api/scenarios/sensitivity`, `POST /api/network/contagion` |
-| Decisions | `GET/POST /api/cases`, `/draft`, `PUT /memo`, `/submit`, `/decision`, `/export`; `POST /api/copilot/ask` |
-| Data | `GET /api/data/registry`, `/quality`, `/resolution`, `POST /api/data/resolution/{id}`, `/uploads`, `/imports/{kind}`, `/imports/{id}/commit` |
-| Governance | `GET /api/models`, `GET /api/value`, `PUT /api/value/assumptions/{key}`, `GET /api/audit` |
-| Platform | `GET/PUT /api/settings/ai`, `POST /api/ai/test`, `POST /api/admin/backup`, `GET /api/admin/backups`, `POST /api/admin/restore`, `POST /api/admin/demo-reset`, `GET /api/admin/job`, `GET /api/admin/diagnostics`, `GET /api/admin/logs` |
+| Monitor | Overview, Intelligence feed |
+| Exposure | Portfolio, Exposure ledger, Entities & links, Network, Cross-market |
+| Risk | Financial analysis, Scenario studio, Models & evidence |
+| Decide | Investigations, Decision cases |
+| Govern | Data & audit, Value. Settings sits below the menu |
 
-OpenAPI documentation is served at `/docs` (browser and server modes).
+Filters live in the address, so a view can be linked, saved and reopened. A failing page shows an error and leaves the rest usable.
 
-## 6. Frontend (`frontend/src/`)
+## 5. Desktop
 
-`api.ts` (typed client) · `auth.tsx` · `lib/` · `components/` (shell with grouped sidebar, command palette, brand mark, guided tour, exposure trace and reconciliation drawers, copilot rail, chart primitives, depth chart, book map) · `pages/` (Overview, Feed, Portfolio, Entities, Analysis, Scenarios, Investigations, Cases, Models, Data, Value, Settings, Dossier, ChartPage, Login).
+```
+Electron main process
+  ├─ creates a session token and, on first run, a signing secret
+  ├─ starts the bundled service on a free loopback port
+  ├─ waits for /api/health, sets the token as an httpOnly cookie, loads the interface
+  └─ stops the service when the app closes
+Bundled service (PyInstaller)
+  ├─ applies a staged restore, unpacks the sample data on first run, migrates
+  └─ refuses requests without the session token (403)
+Window: sandboxed, no Node access, navigation pinned to the service, permissions denied
+```
 
-## 7. Running modes
+User data lives in the operating system's application-data folder and survives upgrades.
 
-* **Desktop (Windows installer):** see [RELEASE.md](RELEASE.md).
-* **Local server:** `install.ps1` / `install.sh`, then `run.ps1` / `run.sh` → `http://127.0.0.1:8000`.
-* **Development:** `python -m undercurrent serve --reload` plus `npm run dev` (Vite on :5173, proxying `/api`); `npm start` in `desktop/` runs the shell against the repository's Python environment.
-* **Docker:** `docker compose up --build` (PostgreSQL plus the app). Written and kept in CI, but not executed in this development environment.
+## 6. Decisions
+
+| Decision | Why | Cost |
+|---|---|---|
+| One process | Easy to run, review and package | Long jobs share it, in background threads |
+| SQLite by default | No database server on a desktop | One writer at a time |
+| Exposure as a ledger, not a query | Each figure can be opened down to its record | About 840 lines per quarter to rebuild. Fast at this size |
+| Recorded time everywhere | Honest evaluation, and "what did we know then" | A second panel, and lower but truer model scores |
+| Uncertain names link nothing | A guess never changes exposure | An "unlinked" amount until someone decides |
+| Merges as an overlay | Reversible, sources untouched | Applied at each load |
+| Relationships as views | Cannot drift from the data | Rebuilt in memory |
+| On-chain reads through a tiny client | Four allowed methods are easy to review. A full library could sign and send | Some interfaces cannot be read |
+| Verifier independent of the author | Rules and models are checked alike | Strict wording for factual claims |
+| Fixed-rule text without a model | Works offline and always verifies | Plainer prose |
+| Hash-chained audit log | Shows tampering without extra infrastructure | Not a replacement for write-once storage |
+
+More, with trade-offs: [DECISIONS_AND_LIMITATIONS.md](DECISIONS_AND_LIMITATIONS.md). API: [API.md](API.md). Tables: [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
+
+## 7. Ways to run
+
+Desktop package, local server, development servers (`python -m undercurrent serve --reload` with `npm run dev`), or Docker with PostgreSQL. See [INSTALL.md](INSTALL.md).
+
+## 8. Speed
+
+Measured on the development laptop (Windows 11), with the default sample.
+
+| Task | Time |
+|---|---|
+| Build everything: generate, load, match, train, evaluate, simulate | 115 s |
+| First start of the packaged app, on GitHub's build machines | see the *Install the package and start it* step of the release workflow |
+| Overview after a change to the book | 3.5–7 s, because losses are simulated again |

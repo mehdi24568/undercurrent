@@ -1,82 +1,81 @@
 # Decisions and limitations
 
-This file records the significant product, architecture and quantitative decisions in v0.2, with their trade-offs, and everything that is unresolved, unverified or simulated. It is meant to be read before Undercurrent is presented or extended.
+The significant decisions behind Undercurrent, what they cost, and everything that is unresolved, unverified or simulated. Read this before presenting or extending the product.
 
 ## A. Product decisions
 
-| # | Decision | Reasoning | Trade-off |
+| # | Decision | Reason | Cost |
 |---|---|---|---|
-| P1 | Reposition from "connected-exposure early warning" to a **financial intelligence and decision platform**, keeping connected exposure as the flagship workflow | The engine (entities, relationships, recorded time, evidence, workflow) serves due diligence, counterparty assessment and portfolio review as well as credit monitoring | Broader promise; only the credit and portfolio workflows are deep in v0.2 |
-| P2 | Positioning line kept: *See what connects. Understand what changes. Act with evidence.* | It states the three capabilities that distinguish the product (relationships, change detection, evidence) | — |
-| P3 | Workspaces built on one engine: Overview, Intelligence feed, Portfolios, Entities & relationships, Financial analysis, Scenarios, Investigations, Decision cases, Evidence & models, Data quality, Value realisation, Settings | Each has a defined user, job and output, and reads the same data | No "Analytics Lab": there is no lab functionality worth exposing yet, and an empty page would be theatre |
-| P4 | Investigations are analytical, not AML | Relationship and anomaly analysis is useful for due diligence, but regulated financial-crime work needs its own controls | Stated in the UI and in SECURITY.md |
-| P5 | Value realisation separates measured, calculated, estimated and unmeasured results | Prevents the common failure of presenting identified exposure as losses avoided | Less impressive headline numbers, more defensible ones |
-| P6 | Market and event intelligence is a connector registry, not a feed | No licensed data is available; a fake "live" feed would be misleading | Freshness is shown per source; external connectors are listed as not configured |
+| P1 | Category: cross-market financial intelligence. Connected exposure stays the signature workflow | One model covers loans, bonds, guarantees, derivatives, funds and tokens | A broad name. Depth is in credit and portfolio work |
+| P2 | Tokenised instruments go into the same ledger as everything else, not into a module of their own | The problems are ordinary ones: double counting, hidden borrowers, dependence | Less to show than a token dashboard |
+| P3 | Real public contracts are observed, never mixed into the bank's figures | The bank is fictional, the contracts are real | Two clearly separated areas on one page |
+| P4 | Investigations are analytical, not AML | Financial-crime work needs its own controls | Stated in the product and in SECURITY.md |
+| P5 | Every value figure has a kind, and losses avoided are never claimed | Exposure found is not a loss prevented | Smaller headline numbers |
+| P6 | Market and event data is a list of connectors, not a feed | No licensed data is available, and a fake feed would mislead | Connectors are shown as *not configured* |
 
 ## B. Architecture decisions
 
-See [ARCHITECTURE.md §4](ARCHITECTURE.md). The most consequential:
-
-* **Recorded time** (received and report dates, knowledge date, as-of join) rather than effective time only. It is necessary for honest evaluation and for "what did we know, when".
-* **Relationship registry as a view** over canonical tables, so relationships cannot drift from the data.
-* **Pending entity matches link nothing**; their exposure appears as *unallocated look-through* until reviewed.
-* **Electron + PyInstaller one-folder bundle** reuses the web UI and Python analytics unchanged. A per-session token plus loopback binding secures the local service.
-* **No new infrastructure.** No graph database, queue or microservices: at this scale NetworkX and an in-process state are sufficient, and the code stays explainable.
+See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: exposure as a per-record ledger, recorded time on every source, uncertain names linking nothing, merges as a reversible overlay, a public-ledger client that can only read, and a verifier that does not care who wrote the text.
 
 ## C. Quantitative decisions
 
-| # | Decision | Reasoning |
+| # | Decision | Reason |
 |---|---|---|
-| Q1 | Evaluate under realistic information availability (knowledge frame) | v0.1's contemporaneous design inflated test AUC by about 0.034 and PR-AUC by about 0.11 (measured, see [MODEL_CARD.md §3](MODEL_CARD.md)) |
-| Q2 | Keep the pre-registered champion although a challenger wins on test | Selecting on the test set would invalidate it; recorded for re-validation on a fresh window |
-| Q3 | Allocate look-through across all fund positions, non-accrual included | Excluding them shifted exposure onto performing names and hid exposure to the weakest borrowers |
-| Q4 | One declared rule for missing PDs (median scored PD), disclosed with count and EAD | v0.1 used three inconsistent rules |
-| Q5 | Expected loss on performing obligors only; defaulted exposure reported separately | A 12-month PD is meaningless for exposure already in default |
-| Q6 | Mis-cited figures block factual claims | Two sources can disagree; a factual claim must cite the source it uses |
-| Q7 | Retrieval-first answering for local models | Small local models call tools unreliably; deterministic retrieval keeps answers grounded and verifiable |
+| Q1 | Evaluate with only what had arrived by each decision date | Treating reports as known at quarter end would lift test AUC from 0.803 to 0.825 and PR-AUC from 0.178 to 0.233 |
+| Q2 | Keep the model chosen beforehand, although logistic regression did better on the test | Choosing on test results would invalidate the test. Both wait for a fresh period |
+| Q3 | Call the output an *estimated* PD, not a calibrated one | It was calibrated on 2023, but on the test period it is 1.65 times too high on average |
+| Q4 | Split fund facilities over all positions in proportion to par, including non-accrual | Our claim is on the whole pool. The more conservative Basel-style figure is shown separately and never added up |
+| Q5 | Fund equity counts non-accrual loans at fair value | At par, the cushion looked thicker than it was |
+| Q6 | DebtRank companies keep receiving stress after they have passed theirs on | That is the published rule. The earlier version froze them and understated stress |
+| Q7 | Stress never lowers a PD, and the number of affected companies is shown | The model has no monotonic constraints |
+| Q8 | Missing PDs use the median, disclosed with count and amount | One rule everywhere |
+| Q9 | Expected loss covers performing companies only | A one-year PD means nothing for a loan already in default |
+| Q10 | Unknown protection is reported as unknown, not as zero and not as full cover | 13.5bn of the sample's exposure has no current valuation |
+| Q11 | Alerts are judged on past quarters, and weak rules are shown with their results | 5% precision for "any alert" is a fact users need |
 
-## D. Corrections made in v0.2 (from the audit)
-
-1. Uncertain entity matches were linked before review. Fixed and tested.
-2. Information availability: models, signals and dossiers used packages before they were received. Fixed with recorded time; the effect is measured.
-3. Non-accrual positions were excluded from look-through. Fixed and tested.
-4. Unallocated look-through was invisible. There is now a reconciliation line, with a test that every unit of back-leverage EAD is allocated exactly once.
-5. Inconsistent missing-PD handling. Fixed and tested.
-6. The stress baseline used a different number of scenarios from the book. Fixed.
-7. Mis-citation was only a warning. It now blocks evidence-bound claims.
-
-## E. Known limitations
+## D. Known limitations
 
 **Data and models**
-* All data is synthetic. Results measure the recovery of a known generating process, not real-world performance.
-* Thirty defaulting groups in the test window: confidence intervals are wide (champion AUC 0.69–0.87).
-* The champion is outperformed by a regularised logistic regression on the test window (unresolved by design).
-* The trade-dependency snapshot (2026) is applied to all history (residual look-ahead, disclosed).
-* Covenant terms and waiver resets are modelled. The compliance certificate is authoritative.
-* LGDs, correlation, contagion strength and CCF are assumptions, not estimates. The Scenarios page shows sensitivity to them.
-* Fund positions on unresolved names are outside the simulated pool loss (fund cushions use the full pool).
-* The look-through-only segment is over-predicted (fund-reported metrics are coarser than packages).
+* All bank data is synthetic. Results show recovery of a known process, not real performance.
+* 29 companies default in the test window. The AUC interval is 0.70–0.89.
+* A simpler model beats the one in use on the test period (open by design).
+* PDs are too high on average, most of all for companies known only through fund reports.
+* The trade-dependency snapshot of 2026 is applied to all of history.
+* LGD, correlation, contagion strength, conversion factors and the derivative add-on are assumptions.
+* Positions on names nobody has linked are not simulated company by company.
+* Exposure methods are simplified. The derivative measure is not SA-CCR, and the large-exposure view is not a regulatory report.
+* The priority weights and alert thresholds are our choice, not estimates.
+
+**Entity resolution**
+* Generated names are easier than real ones. Renames, trade names, transliteration and acquisitions are not covered.
+* The matcher is not retrained on analysts' decisions.
+
+**Cross-market**
+* One network, five contracts, no holder or transaction analysis. Prices are read for two of the four fund tokens.
+* Statements about issuers rely on their own pages, read on 27 December 2026.
+* The default public node is a free shared service without a guarantee.
 
 **AI**
-* Local models were tested with Ollama 0.40.16 on this machine (CPU inference): `qwen3:1.7b` and `qwen3:4b`. Measured results are in the release notes ([CHANGELOG.md](../CHANGELOG.md)). On CPU, `qwen3:4b` exceeded the 300-second timeout on evidence-heavy prompts, and the platform fell back to deterministic output with a warning.
-* Verification checks numbers and citations, not semantics: a model can still misdescribe a correctly cited figure (for example, "a 17-day increase in the fourth quarter" for "+17 days over four quarters"). Human review remains essential.
-* Anthropic and OpenAI-compatible providers exist for server deployments but were **not tested against live services** in this release.
+* A real local model was last run with v0.2. In v0.3 the model path is covered by automated tests with a stand-in server only.
+* Providers in the cloud were never tested against live services.
+* The verifier checks figures, dates, names and citations, not meaning.
 
 **Platform**
-* Demo sign-in has no passwords, and there is no SSO or MFA. There is no multi-tenancy, encryption at rest or rate limiting.
-* Background jobs run in-process. A full demo rebuild blocks the dataset for one to two minutes.
-* The Docker/PostgreSQL path is maintained but was **not executed** in this development environment.
-* Installers are **unsigned**. Windows SmartScreen and macOS Gatekeeper will warn. macOS and Linux builds are configured but **not built or tested** here (they need those operating systems or CI runners).
-* The Windows installer was verified with silent install, launch, restart, upgrade and uninstall on one Windows 11 machine ([RELEASE.md](RELEASE.md)). Interactive setup screens, custom install folders and other Windows versions were not tested.
-* Windows' 260-character path limit: the backend bundle must be built from a short folder, and a very long custom install folder could break it.
-* On quit, the desktop shell ends the backend process tree rather than asking it to shut down. Committed data is safe (SQLite transactions), but a request in flight is lost.
-* Elapsed-time value metrics are not effort measurements.
+* Demo sign-in has no passwords. No SSO, MFA, multi-tenancy, encryption at rest or rate limiting.
+* Background jobs run inside the server. A full rebuild blocks the data for about two minutes.
+* CI builds the Docker image. The Compose stack with PostgreSQL has not been run for this release.
+* Installers are not signed with a certificate. Windows and macOS warn. The macOS build is for Apple silicon only.
+* The start-up test on each platform installs the app, waits for the interface, checks that other programs are refused, and checks that closing the app stops the service. It does not click through the product.
+* When the desktop app closes, it ends the service. Saved data is safe, but a request in progress is lost.
+* Elapsed times on the Value page are not effort.
+* The interface was checked in Edge and Chromium on desktop and phone widths. No assistive-technology test was done.
 
-## F. Before use with real institutional data
+## E. Before use with real institutional data
 
-1. Re-develop and validate models on real outcomes, with an independent model-risk review, a fresh out-of-time window, calibration monitoring and a challenger process.
-2. Replace synthetic feeds with governed connectors (loan system, fund reports, registry, filings), each with data contracts, freshness monitoring and licence controls.
-3. Add enterprise identity (SSO or OIDC, MFA), row-level entitlements, encryption at rest, WORM audit storage and centralised logging.
-4. Run a penetration test and a privacy impact assessment, and set retention policies.
-5. Measure value against a documented pre-pilot baseline (see [VALUE_REALISATION.md](VALUE_REALISATION.md)).
-6. Code-sign the installers and establish an update channel.
+1. Redevelop and validate the models on real outcomes, with independent review and a fresh period.
+2. Replace the synthetic sources with governed connectors: contracts, freshness checks, licences.
+3. Add single sign-on, multi-factor sign-in, row-level permissions, encryption at rest, write-once audit storage and central logging.
+4. Commission a penetration test and a privacy assessment, and define retention.
+5. Agree exposure rules with the institution's own risk and finance teams.
+6. Measure value against a documented baseline ([VALUE_REALISATION.md](VALUE_REALISATION.md#5-measuring-value-in-a-pilot)).
+7. Sign the installers and set up an update channel.

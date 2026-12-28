@@ -40,12 +40,12 @@ if [ "$SKIP_FE" = 0 ]; then
     step "Building the web interface"
     (cd frontend && { [ -f package-lock.json ] && npm ci --no-audit --no-fund || npm install --no-audit --no-fund; } && npm run build)
   else
-    warn "Node.js 18+ (npm) not found: the web interface was not built. Install Node.js and re-run, or use Docker."
+    warn "Node.js 20+ (npm) not found: the web interface was not built. Install Node.js and re-run, or use Docker."
   fi
 fi
 
 if [ "$SKIP_DATA" = 0 ]; then
-  step "Generating the synthetic dataset, ingesting it and training models (about a minute)"
+  step "Generating the synthetic dataset, ingesting it and training models (about two minutes)"
   "$VPY" -W ignore -m undercurrent bootstrap > /dev/null
 fi
 step "Done. Start Undercurrent with:  ./run.sh"
