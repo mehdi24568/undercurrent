@@ -259,6 +259,30 @@ def test_workflow_demo_reset_clears_user_work(client, admin, analyst):
     assert client.get("/api/watchlist", headers=analyst).json()["items"] == []
 
 
+def test_a_new_record_does_not_inherit_the_history_of_a_deleted_one(client, admin, analyst, officer, state):
+    """After a reset SQLite gives numbers out again, while the audit log rightly keeps the old entries."""
+    groups = [q["group_id"] for q in state.queue]
+    old = client.post("/api/investigations", headers=officer, json=dict(subject_type="group", subject_id=str(groups[5]))).json()["id"]
+    old_case = client.post("/api/cases", headers=officer, json=dict(group_id=groups[6])).json()["id"]
+    client.post(f"/api/cases/{old_case}/draft", headers=officer, json=dict(mode="deterministic")).raise_for_status()
+    client.post("/api/admin/demo-reset", headers=admin, json=dict(mode="workflow")).raise_for_status()
+
+    iid = client.post("/api/investigations", headers=analyst, json=dict(subject_type="group", subject_id=str(groups[8]))).json()["id"]
+    case = client.post("/api/cases", headers=analyst, json=dict(group_id=groups[9])).json()["id"]
+    assert iid == old and case == old_case, "the numbers were given out again"
+    assert {a["actor"] for a in client.get(f"/api/investigations/{iid}", headers=analyst).json()["audit"]} == {"analyst"}
+    assert {a["actor"] for a in client.get(f"/api/cases/{case}", headers=analyst).json()["audit"]} == {"analyst"}
+
+    client.patch(f"/api/investigations/{iid}", headers=analyst, json=dict(conclusion="Nothing further to do; questions unresolved.", risk_rating="low", risk_rationale="No material change was found."))
+    client.post(f"/api/investigations/{iid}/submit", headers=analyst).raise_for_status()
+    r = client.post(f"/api/investigations/{iid}/review", headers=officer, json=dict(decision="approve", comment="Agreed."))
+    assert r.status_code == 200, r.text  # the officer only worked on the deleted one
+    client.post(f"/api/cases/{case}/draft", headers=analyst, json=dict(mode="deterministic")).raise_for_status()
+    client.post(f"/api/cases/{case}/submit", headers=analyst, json=dict(override_comment="Checked by hand against the package.")).raise_for_status()
+    r = client.post(f"/api/cases/{case}/decision", headers=officer, json=dict(decision="approve", comment="Agreed."))
+    assert r.status_code == 200, r.text
+
+
 def test_file_locations_are_shown_to_administrators_only(client, viewer, analyst, admin):
     keys = {"database_file", "data_dir", "artifact_dir", "log_file"}
     for who in (viewer, analyst):

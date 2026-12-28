@@ -140,6 +140,7 @@ Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical pr
 | Name review list | 485 ms | 561 ms |
 | Models, cross-market, search | 32–79 ms | 24–70 ms |
 | Copilot answer by fixed rules | 139 ms | — |
+| Copilot answer by a local model (`qwen3:1.7b`, no graphics card) | 104 s | 66 s, another question |
 | Scenario run with 20,000 simulations | 2.4 s | 2.5 s |
 
 | Longer jobs | Time |

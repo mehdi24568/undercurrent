@@ -69,7 +69,7 @@ To sign, add these repository secrets: `CSC_LINK` and `CSC_KEY_PASSWORD` for a c
 
 ## 7. Verification record
 
-**v0.3.0 packages, GitHub Actions.** The rehearsal `v0.3.0-rc.1` on 27 December 2026 built and passed the start-up test on Windows, macOS (Apple silicon) and Ubuntu. The results for the final tag are on the [workflow page](https://github.com/mehdi24568/undercurrent/actions/workflows/release.yml).
+**v0.3.0 packages, GitHub Actions.** The rehearsals `v0.3.0-rc.1` (27 December 2026) and `v0.3.0-rc.2` (28 December 2026) built and passed the start-up test on Windows, macOS (Apple silicon) and Ubuntu. In the second one, the macOS package started without an OpenMP library on the machine, so it brings its own. The results for the final tag are on the [workflow page](https://github.com/mehdi24568/undercurrent/actions/workflows/release.yml).
 
 **v0.2.0 installer lifecycle, by hand**, on 24 November 2026, Windows 11 Pro x64. This was not repeated for v0.3.0. The installer configuration has not changed since.
 

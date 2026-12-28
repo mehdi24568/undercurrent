@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import db
 from ..ai.memo import ACTIONS, compose
 from ..ai.verify import BLOCKING, verify_memo
-from .audit import record
+from .audit import history, record
 
 
 class WorkflowError(ValueError):
@@ -105,9 +105,7 @@ def submit(s: Session, case: db.Case, user: str, override_comment: str | None = 
 
 
 def _authors(s: Session, case_id: int) -> set[str]:
-    rows = s.execute(select(db.AuditLog.actor).where(db.AuditLog.object_type == "case", db.AuditLog.object_id == str(case_id),
-                                                     db.AuditLog.action.in_(["memo.draft", "memo.edit", "case.submit"]))).scalars()
-    return set(rows)
+    return {a.actor for a in history(s, "case", case_id) if a.action in ("memo.draft", "memo.edit", "case.submit")}
 
 
 def decide(s: Session, case: db.Case, user: str, decision: str, comment: str, action: str | None = None) -> None:
@@ -126,8 +124,7 @@ def decide(s: Session, case: db.Case, user: str, decision: str, comment: str, ac
         case.reviewer = user
         record(s, user, "case.return", "case", case.id, dict(comment=comment, content_sha256=sha))
     else:
-        sent = s.execute(select(db.AuditLog.details).where(db.AuditLog.object_type == "case", db.AuditLog.object_id == str(case.id), db.AuditLog.action == "case.submit")
-                         .order_by(db.AuditLog.id.desc())).scalars().first()
+        sent = next((a.details for a in reversed(history(s, "case", case.id)) if a.action == "case.submit"), None)
         if (sent or {}).get("content_sha256", sha) != sha:  # cases submitted before v0.3 carry no fingerprint
             raise WorkflowError("The memo or its evidence changed after submission. Return it to the analyst.")
         final = action or case.recommendation
@@ -160,7 +157,7 @@ def export(s: Session, case: db.Case, group_name: str, fmt: str = "md") -> tuple
         raise WorkflowError("No memo to export")
     ev = {e["id"]: e for e in (case.evidence_snapshot or [])}
     vres = {r["claim"]: r for r in memo.verification.get("results", [])}
-    audit = s.execute(select(db.AuditLog).where(db.AuditLog.object_type == "case", db.AuditLog.object_id == str(case.id)).order_by(db.AuditLog.id)).scalars().all()
+    audit = history(s, "case", case.id)
     c = memo.content
     lines = [f"# {c.get('headline', case.title)}", "",
              "> SYNTHETIC DEMONSTRATION DATA. All organisations and figures are fictional. Decision support only; not a credit decision engine.", "",

@@ -11,7 +11,9 @@ Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives,
 - **Fund cushions:** non-accrual loans count at fair value, not at par.
 - **Network:** several relationships or instruments between the same two parties are all kept.
 - **Verifier:** a figure must match its evidence in value, sign and unit, not merely as text.
+- **Labels:** a language model can no longer call a calculated figure observed. The label follows the cited records.
 - **Overview:** loss figures follow the book after a name decision instead of describing the earlier one.
+- **Four-eyes rule after a demo reset:** a new case or investigation no longer inherits the history of a deleted one with the same number, which could refuse a legitimate reviewer.
 - **Review queue:** sorted by amount before it is shortened.
 - **Scenario runs** are no longer deleted when analytics run again.
 - **macOS build:** empty signing secrets are ignored, and the app gets the signature Apple silicon requires.
@@ -42,7 +44,7 @@ Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives,
 - A v0.2 database opens and is upgraded in place. Results calculated by v0.2 are marked as out of date until an administrator presses *Settings → Re-run analytics*. The new sources appear only after *Rebuild dataset*, which replaces the sample data and workflow records.
 
 ### Known limits
-- Local AI was tested with a stand-in server, not run again with a real model.
+- With a real local model, only two copilot questions were run again (`qwen3:1.7b`, CPU: 104 s and 66 s, all 13 statements passed the checks). One of them linked two facts the records do not link, which the checks cannot see. Memos and investigation summaries were last run with a real model in v0.2.
 - Packages are not signed with a paid certificate, so Windows and macOS warn on first start.
 
 ## [0.2.0] — 2026-11-22

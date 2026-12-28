@@ -56,7 +56,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 * The default public node is a free shared service without a guarantee.
 
 **AI**
-* A real local model was last run with v0.2. In v0.3 the model path is covered by automated tests with a stand-in server only.
+* With a real local model, v0.3 was tried on two copilot questions only. Memos and investigation summaries were last run with one in v0.2.
+* In that trial, `qwen3:1.7b` wrote that missing debt "is secured by unexplained registry filings". Both facts are in the records, the link between them is not. It passed the checks, so a person has to read every answer.
 * Providers in the cloud were never tested against live services.
 * The verifier checks figures, dates, names and citations, not meaning.
 

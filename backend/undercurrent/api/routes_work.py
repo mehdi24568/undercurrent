@@ -18,7 +18,7 @@ from ..config import Settings
 from ..ingest.taxonomy import SECTORS
 from ..services import cases as cs
 from ..services import scenarios as scn
-from ..services.audit import record
+from ..services.audit import history, record
 from .deps import CurrentUser, current_user, require, session_dep, settings_dep, state_dep
 from .state import AppState
 
@@ -40,7 +40,7 @@ def _case_dict(s: Session, c: db.Case, state: AppState, full: bool = False) -> d
                               blocking=m.verification.get("blocking")) for m in versions]
         d["evidence"] = c.evidence_snapshot or []
         d["audit"] = [dict(ts=a.ts.isoformat(), actor=a.actor, action=a.action, details=a.details, hash=a.hash[:16])
-                      for a in s.execute(select(db.AuditLog).where(db.AuditLog.object_type == "case", db.AuditLog.object_id == str(c.id)).order_by(db.AuditLog.id)).scalars()]
+                      for a in history(s, "case", c.id)]
         d["card"] = state.group_card(c.group_id)
         d["actions"] = ACTIONS
     return d

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from .. import db
 from ..analytics.signal_catalog import describe
-from .audit import record
+from .audit import history, record
 
 SUBJECT_TYPES = {"group", "fund", "portfolio", "relationship"}
 PURPOSES = {"monitoring": "Portfolio monitoring", "due_diligence": "Due diligence", "counterparty": "Counterparty assessment",
@@ -247,8 +247,7 @@ def submit(s: Session, inv: db.Investigation, user: str) -> None:
 
 
 def authors(s: Session, inv: db.Investigation) -> set[str]:
-    rows = s.execute(select(db.AuditLog.actor).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id), db.AuditLog.action.in_(AUTHOR_ACTIONS))).scalars()
-    return set(rows) | {inv.created_by} | ({inv.submitted_by} if inv.submitted_by else set())
+    return {a.actor for a in history(s, "investigation", inv.id) if a.action in AUTHOR_ACTIONS} | {inv.created_by} | ({inv.submitted_by} if inv.submitted_by else set())
 
 
 def decide(s: Session, inv: db.Investigation, user: str, decision: str, comment: str = "") -> None:
@@ -262,8 +261,7 @@ def decide(s: Session, inv: db.Investigation, user: str, decision: str, comment:
     if decision == "return" and len(comment) < 5:
         raise InvestigationError("Say what needs to change when returning an investigation")
     sha = content_hash(s, inv)
-    sent = s.execute(select(db.AuditLog.details).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id), db.AuditLog.action == "investigation.submit")
-                     .order_by(db.AuditLog.id.desc()).limit(1)).scalar_one_or_none()
+    sent = next((a.details for a in reversed(history(s, "investigation", inv.id)) if a.action == "investigation.submit"), None)
     if decision == "approve" and sent and sent.get("content_sha256") != sha:
         raise InvestigationError("The content differs from what was submitted. Return it and have it submitted again.")
     inv.reviewer, inv.reviewed_at, inv.review_comment = user, _now(), comment
@@ -307,8 +305,7 @@ def payload(s: Session, inv: db.Investigation) -> dict:
     fs = s.execute(select(db.Finding).where(db.Finding.investigation_id == inv.id).order_by(db.Finding.id)).scalars().all()
     ts = s.execute(select(db.Task).where(db.Task.investigation_id == inv.id).order_by(db.Task.id)).scalars().all()
     case = s.execute(select(db.Case).where(db.Case.investigation_id == inv.id).order_by(db.Case.id.desc())).scalars().first()
-    audit = s.execute(select(db.AuditLog).where(db.AuditLog.object_type == "investigation", db.AuditLog.object_id == str(inv.id))
-                      .order_by(db.AuditLog.id)).scalars().all()
+    audit = history(s, "investigation", inv.id)
     return dict(
         id=inv.id, title=inv.title, subject_type=inv.subject_type, subject_id=inv.subject_id, subject_label=inv.subject_label,
         purpose=inv.purpose, purpose_label=PURPOSES.get(inv.purpose, inv.purpose), status=inv.status, priority=inv.priority, owner=inv.owner,

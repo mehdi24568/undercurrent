@@ -43,3 +43,17 @@ def verify_chain(session: Session) -> dict:
         prev = e.hash
         n += 1
     return dict(ok=True, entries=n, head=prev)
+
+
+OPENING = {"case": "case.create", "investigation": "investigation.open"}
+
+
+def history(s: Session, object_type: str, object_id: int) -> list[db.AuditLog]:
+    """Audit entries of one case or investigation, oldest first.
+
+    After a reset of the demo a database may give a number out again, while the audit log keeps the entries of the deleted
+    record. Only entries from the record's own opening onwards belong to it.
+    """
+    rows = s.execute(select(db.AuditLog).where(db.AuditLog.object_type == object_type, db.AuditLog.object_id == str(object_id)).order_by(db.AuditLog.id)).scalars().all()
+    start = max((i for i, a in enumerate(rows) if a.action == OPENING[object_type]), default=0)
+    return list(rows[start:])

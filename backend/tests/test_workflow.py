@@ -10,11 +10,13 @@ import pytest
 
 
 def _subject(state, feed: list[dict], taken: set[int]) -> int:
-    """The largest performing company with direct and look-through exposure and a critical signal that nobody works on yet, other than the showcase."""
-    e = state.exposures
+    """The most severe, then largest, performing company with direct and look-through exposure that nobody works on yet, other than the showcase."""
     critical = {i["group_id"] for i in feed if any(x["severity"] == "critical" for x in i["signals"])}
-    e = e[(e["status"] == "performing") & (e["direct_ead"] > 0) & (e["lt_ead"] > 0) & e.index.isin(critical)]
-    return next(int(g) for g in e.sort_values("total_ead", ascending=False).index if int(g) not in taken and state.book.group_name(int(g)) != "Varrow Motion Systems")
+    serious = {i["group_id"] for i in feed if any(x["severity"] in ("critical", "high") for x in i["signals"])}
+    e = state.exposures
+    e = e[(e["status"] == "performing") & (e["direct_ead"] > 0) & (e["lt_ead"] > 0) & e.index.isin(serious - taken)]
+    order = sorted(e.index, key=lambda g: (g not in critical, -e.loc[g, "total_ead"]))
+    return next(int(g) for g in order if state.book.group_name(int(g)) != "Varrow Motion Systems")
 
 
 def test_a_complete_investigation(client_as, state):

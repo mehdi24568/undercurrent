@@ -52,7 +52,7 @@ Fund reports, filings and uploads may contain text that looks like instructions.
 | Provider | Where it runs | Status |
 |---|---|---|
 | None (default) | — | Tested |
-| Ollama | This computer. Only loopback addresses are accepted unless `UC_ALLOW_REMOTE_AI=true` | Tested in v0.2 with `qwen3:1.7b` and `qwen3:4b` on a CPU ([results](../CHANGELOG.md)). In v0.3 it is covered by automated tests with a stand-in server, not run again with a real model |
+| Ollama | This computer. Only loopback addresses are accepted unless `UC_ALLOW_REMOTE_AI=true` | v0.3: two copilot questions with `qwen3:1.7b` on a CPU, 104 s and 66 s, all 13 statements passed the checks. Memos and investigation summaries were last run with a real model in v0.2 ([results](../CHANGELOG.md)). Everything else is covered by automated tests with a stand-in model |
 | Anthropic, OpenAI-compatible | The provider's servers. Set by environment variables on a server; not offered in the desktop app | Code exists, **not tested against live services** |
 
 No model weights are bundled. No provider is required. Keys are read from the environment and never sent to the browser or written to logs.
