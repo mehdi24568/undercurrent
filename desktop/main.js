@@ -249,7 +249,7 @@ function buildMenu() {
       ...(IS_DEV ? [{ role: "toggleDevTools" }] : [])] },
     { label: "Help", submenu: [{ label: `About Undercurrent ${app.getVersion()}`, click: () => dialog.showMessageBox({
       type: "info", title: "Undercurrent", message: `Undercurrent ${app.getVersion()}`,
-      detail: "Financial intelligence and decision platform.\nDemonstration build on a synthetic dataset. Decision support only.\nData folder: " + USER,
+      detail: "Cross-market financial intelligence.\nDemonstration build on a synthetic dataset. Decision support only.\nData folder: " + USER,
     }) }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

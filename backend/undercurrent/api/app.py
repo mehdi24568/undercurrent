@@ -32,7 +32,8 @@ def create_app() -> FastAPI:
     logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO),
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     app = FastAPI(title="Undercurrent API", version=__version__, default_response_class=CleanJSONResponse,
-                  description="Connected-exposure early warning for credit portfolios. Demonstration build on synthetic data.")
+                  description="Cross-market financial intelligence: connected exposure, credit risk, scenarios, investigations and evidence. "
+                              "Demonstration build on synthetic data. Decision support only.")
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                        allow_credentials=False, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"])
 

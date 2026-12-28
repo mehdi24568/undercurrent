@@ -15,7 +15,7 @@ def _setup_logging(level: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="undercurrent", description="Undercurrent: connected-exposure early warning (demo build)")
+    parser = argparse.ArgumentParser(prog="undercurrent", description="Undercurrent: cross-market financial intelligence (demo build)")
     sub = parser.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="Generate synthetic data, ingest, train models, seed demo users")
     b.add_argument("--keep-data", action="store_true", help="Reuse existing raw files instead of regenerating")

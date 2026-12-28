@@ -44,7 +44,7 @@ export function Login() {
         <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12 }}>
           <Mark size={40} reverse />
           <div><div style={{ font: "600 22px/1 var(--font-serif)" }}>Undercurrent</div>
-            <div className="eyebrow" style={{ color: "#a9c9be", marginTop: 6 }}>Financial intelligence &amp; decision platform</div></div>
+            <div className="eyebrow" style={{ color: "#a9c9be", marginTop: 6 }}>Cross-market financial intelligence</div></div>
         </div>
         <div style={{ position: "relative" }}>
           <h1>See what connects. <i>Understand what changes.</i> Act with evidence.</h1>
