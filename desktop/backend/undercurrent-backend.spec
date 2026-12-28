@@ -21,8 +21,9 @@ a = Analysis(  # noqa: F821
     [os.path.join(here, "entry.py")],
     pathex=[backend_src],
     binaries=collect_dynamic_libs("lightgbm"),
-    # recorded public-contract readings, shown when the app has no network connection
-    datas=[(os.path.join(backend_src, "undercurrent", "onchain", "snapshots"), os.path.join("undercurrent", "onchain", "snapshots"))],
+    # recorded public-contract readings and the SEC snapshot, shown when the app has no network connection
+    datas=[(os.path.join(backend_src, "undercurrent", "onchain", "snapshots"), os.path.join("undercurrent", "onchain", "snapshots")),
+           (os.path.join(backend_src, "undercurrent", "real", "bundled"), os.path.join("undercurrent", "real", "bundled"))],
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],

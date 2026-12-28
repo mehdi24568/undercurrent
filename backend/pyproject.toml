@@ -39,7 +39,7 @@ undercurrent = "undercurrent.cli:main"
 include = ["undercurrent*"]
 
 [tool.setuptools.package-data]
-undercurrent = ["onchain/snapshots/*.json"]
+undercurrent = ["onchain/snapshots/*.json", "real/bundled/*.zip"]
 
 [tool.ruff]
 line-length = 110

@@ -32,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("desktop", help="Run as the desktop app's local backend (loopback only)")
     d.add_argument("--port", type=int, required=True)
     d.add_argument("--seed", help="Zip with an initial demo dataset, unpacked on first run")
+    r = sub.add_parser("real", help="Real SEC data: show status, look for new data sets, check a filing against its original")
+    r.add_argument("action", choices=["status", "refresh", "check"])
+    r.add_argument("accession", nargs="?", help="Filing to check, for example 0001104659-26-124203")
     args = parser.parse_args(argv)
     settings = get_settings()
     if args.cmd == "desktop":
@@ -56,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run("undercurrent.api.app:create_app", factory=True, host=args.host or settings.host, port=args.port or settings.port,
                     reload=args.reload, log_level=settings.log_level.lower())
         return 0
+    if args.cmd == "real":
+        return _real(settings, args.action, args.accession)
     if args.cmd == "set-password":
         from sqlalchemy import select
 
@@ -85,6 +90,27 @@ def main(argv: list[str] | None = None) -> int:
                               ai_configured=settings.ai_configured, **info), indent=2))
         return 0
     return 1
+
+
+def _real(settings, action: str, accession: str | None) -> int:
+    from .real import service, views
+    store = service.open_store(settings)
+    try:
+        if action == "refresh":
+            print(json.dumps(service.refresh(store, settings), indent=2))
+        elif action == "check":
+            if not accession:
+                print("Name a filing, for example 0001104659-26-124203", file=sys.stderr)
+                return 1
+            print(json.dumps(service.verify_original(store, settings, accession), indent=2))
+        else:
+            with store.session() as s:
+                c = views.Reader(s).context()
+                print(json.dumps({k: c[k] for k in ("filer", "latest", "datasets", "retrieved_at", "origin", "last_refresh")}, indent=2))
+        return 0
+    except service.SourceError as e:
+        print(e, file=sys.stderr)
+        return 1
 
 
 def _upgrade(settings) -> None:
