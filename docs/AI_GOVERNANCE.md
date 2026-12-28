@@ -22,7 +22,7 @@ question
   → show claims, evidence, warnings and what is missing
 ```
 
-Claim types: observed, calculated, model, inference, hypothesis, recommendation, missing. The copilot answers up to three topics in one question. The topics are exposure, records and protection, connections, contagion, debt outside the schedule, covenants, change over a year, scenarios, missing information, reasons for an alert and what to ask next. For the whole book it also covers digital assets.
+Claim types: observed, calculated, model, inference, hypothesis, recommendation, missing. A model does not decide what counts as observed: a factual claim takes the least direct kind among the records it cites. The copilot answers up to three topics in one question. The topics are exposure, records and protection, connections, contagion, debt outside the schedule, covenants, change over a year, scenarios, missing information, reasons for an alert and what to ask next. For the whole book it also covers digital assets.
 
 ## 3. What the verifier checks
 

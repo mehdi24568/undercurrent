@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
-from .verify import BLOCKING, verify_claim
+from .verify import BLOCKING, settled_type, verify_claim
 
 SCHEMA = {
     "type": "object",
@@ -82,8 +82,10 @@ def assist(payload: dict, pack: dict | None, provider=None) -> dict:
         out = deterministic(payload, pack)
     checked = []
     for c in out.get("summary", [])[:8]:
-        r = verify_claim(dict(text=str(c.get("text", ""))[:1000], type=c.get("type"), evidence=[str(x) for x in c.get("evidence", [])][:10]), ev)
-        checked.append(dict(text=str(c.get("text", ""))[:1000], type=c.get("type"), evidence=c.get("evidence", []), verification=r["status"],
+        claim = dict(text=str(c.get("text", ""))[:1000], type=c.get("type"), evidence=[str(x) for x in c.get("evidence", [])][:10])
+        claim["type"] = settled_type(claim, ev)
+        r = verify_claim(claim, ev)
+        checked.append(dict(text=claim["text"], type=claim["type"], evidence=c.get("evidence", []), verification=r["status"],
                             unsupported=r["unsupported"]))
     blocking = any(c["verification"] in BLOCKING for c in checked)
     return dict(summary=checked, questions=[str(q)[:300] for q in out.get("questions", [])][:6], generated_by=generated_by,

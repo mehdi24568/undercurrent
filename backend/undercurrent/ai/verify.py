@@ -172,6 +172,17 @@ def pack_corpus(pack: dict) -> set[str]:
 
 
 # ------------------------------------------------------------------ one claim
+def settled_type(claim: dict, evidence: dict[str, dict]) -> str | None:
+    """What a model may call a fact. A factual claim takes the least direct kind among the records it cites, so a
+    calculated total cannot be passed off as an observed one. Inferences and hypotheses keep their weaker label."""
+    ctype = claim.get("type")
+    if ctype not in EVIDENCE_BOUND:
+        return ctype
+    order = ["observed", "calculated", "model", "inference", "hypothesis"]
+    kinds = [evidence[c].get("kind") for c in claim.get("evidence", []) if c in evidence]
+    return max((k for k in kinds if k in order), key=order.index, default=ctype)
+
+
 def verify_claim(claim: dict, evidence: dict[str, dict], corpus: set[str] | None = None, known_dates: set[str] | None = None) -> dict:
     text = claim.get("text", "") or ""
     cites = [c for c in claim.get("evidence", []) if c]

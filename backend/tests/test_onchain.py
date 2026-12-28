@@ -274,6 +274,11 @@ def test_failed_live_read_keeps_the_stored_values(client_as, monkeypatch):
     assert client_as("viewer").get("/api/cross-market").json()["public"]["latest"]["mode"] == "recorded"
 
 
+def test_the_test_suite_cannot_reach_the_internet():
+    with RpcClient("https://ethereum-rpc.publicnode.com", timeout=5) as node, pytest.raises(ChainError, match="could not be reached"):
+        node.request("eth_chainId", [])
+
+
 def test_live_reads_can_be_switched_off(client_as, monkeypatch, settings):
     from undercurrent.api import routes_market
     monkeypatch.setattr(routes_market, "MIN_INTERVAL", 0.0)

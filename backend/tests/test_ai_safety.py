@@ -11,7 +11,7 @@ import pytest
 from undercurrent.ai import safety
 from undercurrent.ai.ollama import OllamaClient, OllamaProvider
 from undercurrent.ai.providers import AIError
-from undercurrent.ai.verify import verify_claim
+from undercurrent.ai.verify import settled_type, verify_claim
 
 
 class FabricatingMemoProvider:
@@ -151,6 +151,32 @@ def test_local_model_answers_are_retrieval_first_and_verified(state, showcase_gi
     r = answer(state, "How much do we lend to this company?", dict(group_id=showcase_gid), provider=prov)
     assert r["generated_by"]["mode"] == "retrieval-first" and "<data>" in prov.user
     assert r["verification"]["verified"] is False and "⚠" in r["answer"]
+
+
+def test_a_model_cannot_pass_off_a_calculated_figure_as_observed(state, showcase_gid):
+    """qwen3:1.7b did this with a real question: every figure was right and seven of eight labels were wrong."""
+    from undercurrent.ai.copilot import answer
+    from undercurrent.ai.evidence import build_evidence
+
+    total = next(e for e in build_evidence(state, showcase_gid)["items"] if e["label"].startswith("Our total exposure"))
+    assert total["kind"] == "calculated"
+
+    class Mislabels(FakeLocalModel):
+        def generate_json(self, system, user, schema, max_tokens=8000):
+            return {"claims": [{"text": f"Our total exposure is {total['display']}.", "type": "observed", "evidence": [total["id"]]}]}, {"provider": "ollama", "model": "fake-local"}
+
+    r = answer(state, "What is our total exposure?", dict(group_id=showcase_gid), provider=Mislabels())
+    assert r["verification"]["verified"] is True and "*calculated*" in r["answer"] and "*observed*" not in r["answer"]
+
+
+def test_factual_labels_follow_the_cited_records():
+    ev = {"O": {"kind": "observed"}, "C": {"kind": "calculated"}, "M": {"kind": "model"}, "I": {"kind": "inference"}}
+    assert settled_type(dict(type="observed", evidence=["O", "C"]), ev) == "calculated"
+    assert settled_type(dict(type="calculated", evidence=["C", "M"]), ev) == "model"
+    assert settled_type(dict(type="observed", evidence=["I"]), ev) == "inference"
+    assert settled_type(dict(type="model", evidence=["O"]), ev) == "observed"
+    assert settled_type(dict(type="inference", evidence=["O"]), ev) == "inference"  # a weaker label is never upgraded to a fact
+    assert settled_type(dict(type="observed", evidence=["missing"]), ev) == "observed"  # the invalid citation blocks it anyway
 
 
 def test_copilot_tools_are_read_only():

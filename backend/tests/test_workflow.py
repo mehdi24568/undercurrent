@@ -9,17 +9,18 @@ from __future__ import annotations
 import pytest
 
 
-def _subject(state, feed: list[dict]) -> int:
-    """The largest performing company with direct and look-through exposure and a critical signal, other than the showcase."""
+def _subject(state, feed: list[dict], taken: set[int]) -> int:
+    """The largest performing company with direct and look-through exposure and a critical signal that nobody works on yet, other than the showcase."""
     e = state.exposures
     critical = {i["group_id"] for i in feed if any(x["severity"] == "critical" for x in i["signals"])}
     e = e[(e["status"] == "performing") & (e["direct_ead"] > 0) & (e["lt_ead"] > 0) & e.index.isin(critical)]
-    return next(int(g) for g in e.sort_values("total_ead", ascending=False).index if state.book.group_name(int(g)) != "Varrow Motion Systems")
+    return next(int(g) for g in e.sort_values("total_ead", ascending=False).index if int(g) not in taken and state.book.group_name(int(g)) != "Varrow Motion Systems")
 
 
 def test_a_complete_investigation(client_as, state):
     analyst, officer, viewer = client_as("analyst"), client_as("officer"), client_as("viewer")
-    gid = _subject(state, analyst.get("/api/feed").json()["items"])
+    taken = {int(i["subject_id"]) for i in analyst.get("/api/investigations").json()["investigations"] if i["subject_type"] == "group"}
+    gid = _subject(state, analyst.get("/api/feed").json()["items"], taken)
     name = state.book.group_name(gid)
 
     # 1-3: open, search, identity and hierarchy

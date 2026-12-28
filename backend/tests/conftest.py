@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,28 @@ def _world() -> Path:
         lock.rmdir()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def no_internet():
+    """Tests may only reach this computer. Otherwise a result could depend on somebody else's server."""
+    local = {"127.0.0.1", "::1", "localhost", "", None}
+    connect, lookup = socket.socket.connect, socket.getaddrinfo
+
+    def guarded_connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in local:
+            raise OSError(f"Tests must not use the network: {address[0]}")
+        return connect(self, address)
+
+    def guarded_lookup(host, *args, **kw):
+        if (host.decode() if isinstance(host, bytes) else host) not in local:
+            raise OSError(f"Tests must not use the network: {host}")
+        return lookup(host, *args, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(socket.socket, "connect", guarded_connect)
+        mp.setattr(socket, "getaddrinfo", guarded_lookup)
+        yield
+
+
 @pytest.fixture(scope="session")
 def env(tmp_path_factory):
     root = tmp_path_factory.mktemp("uc")
@@ -158,9 +181,11 @@ def admin(client):
     return _token(client, "admin")
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def settings(env):
-    return env
+    """The settings the application reads now. Some tests replace the cached object, so it is looked up each time."""
+    from undercurrent.config import get_settings
+    return get_settings()
 
 
 class _As:

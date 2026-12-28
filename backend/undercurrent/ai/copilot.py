@@ -390,7 +390,7 @@ def _grounded(state, gid: int, question: str, provider) -> dict:
     """Retrieval-first answering for local models: the platform selects evidence deterministically, the model only
     writes cited claims, and every claim is verified. No tool calling is needed, which small models do unreliably."""
     from .safety import UNTRUSTED_RULES, sanitise, sanitise_items, wrap
-    from .verify import BLOCKING, pack_corpus, verify_claim
+    from .verify import BLOCKING, pack_corpus, settled_type, verify_claim
     pack = build_evidence(state, gid)
     intent = _intent(question)
     wanted = [INTENT_CATEGORIES.get(x, set()) for x in _intents(question)]
@@ -409,6 +409,7 @@ def _grounded(state, gid: int, question: str, provider) -> dict:
     lines, used, statuses = [], [], []
     for c in (out.get("claims") or [])[:8]:
         claim = dict(text=str(c.get("text", ""))[:600], type=c.get("type"), evidence=[str(x) for x in (c.get("evidence") or [])][:8])
+        claim["type"] = settled_type(claim, ev)
         r = verify_claim(claim, ev, corpus, {state.as_of, state.book.knowledge_date})
         statuses.append(r["status"])
         used += [x for x in claim["evidence"] if x in ev]

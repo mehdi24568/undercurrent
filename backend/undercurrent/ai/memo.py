@@ -12,7 +12,7 @@ import logging
 
 from ..analytics.signal_catalog import rule_name
 from .evidence import build_evidence
-from .verify import verify_memo
+from .verify import settled_type, verify_memo
 
 log = logging.getLogger("undercurrent.ai.memo")
 
@@ -306,6 +306,10 @@ def compose(state, gid: int, provider=None, mode: str = "auto") -> dict:
                     + wrap(json.dumps(dict(case_context=slim_ctx, evidence_pack=items, known_gaps=pack["missing"], known_conflicts=pack.get("conflicts", [])), default=str)))
             memo, meta = provider.generate_json(SYSTEM_PROMPT + "\n\n" + UNTRUSTED_RULES, user, MEMO_SCHEMA)
             generator = f"llm:{meta.get('provider')}:{meta.get('model')}"
+            kinds = {e["id"]: e for e in pack["items"]}
+            for sec in memo.get("sections", []):
+                for claim in sec.get("claims", []):
+                    claim["type"] = settled_type(claim, kinds)
             if meta.get("fallback"):
                 warnings.append(f"Served by fallback model {meta.get('model')}")
         except Exception as exc:  # noqa: BLE001 - any provider failure falls back to the deterministic composer
