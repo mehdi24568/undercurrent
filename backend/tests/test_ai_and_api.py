@@ -175,9 +175,37 @@ def test_entity_resolution_review_updates_links(client, analyst):
     assert any(x["id"] == a["id"] for x in again)
 
 
+def test_audit_entries_written_at_the_same_moment_stay_one_chain(client, analyst):
+    """Two sign-ins in the same instant used to link to the same predecessor, which the check reported as tampering."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from undercurrent import db
+    from undercurrent.services import audit
+
+    gate = Barrier(6)
+
+    def write(n):
+        gate.wait()
+        for i in range(5):
+            with db.session_scope() as s:
+                audit.record(s, "analyst", "auth.login", "user", f"{n}-{i}")
+        return n
+
+    with db.session_scope() as s:
+        before = audit.verify_chain(s)
+    assert before["ok"]
+    with ThreadPoolExecutor(6) as pool:
+        assert len(list(pool.map(write, range(6)))) == 6
+    with db.session_scope() as s:
+        after = audit.verify_chain(s)
+    assert after["ok"], after
+    assert after["entries"] == before["entries"] + 30
+
+
 def test_audit_chain_is_valid_and_detects_tampering(client, analyst):
     from undercurrent import db
-    from undercurrent.services.audit import verify_chain
+    from undercurrent.services.audit import _digest, verify_chain
     au = client.get("/api/audit", headers=analyst).json()
     assert au["chain"]["ok"] and au["chain"]["entries"] >= 5
     with db.session_scope() as s:
@@ -185,8 +213,17 @@ def test_audit_chain_is_valid_and_detects_tampering(client, analyst):
         original = dict(row.details)
         row.details = dict(original, tampered=True)
         s.flush()
-        assert not verify_chain(s)["ok"]
+        assert verify_chain(s) == dict(ok=False, entries=1, broken_at=2, reason="altered")
         row.details = original
+        s.flush()
+        twin = s.get(db.AuditLog, 1)  # what two requests in the same instant used to leave behind
+        ts = db.utcnow()
+        fork = db.AuditLog(ts=ts, actor="analyst", action="auth.login", object_type="user", object_id="analyst", details={}, prev_hash=twin.hash,
+                           hash=_digest(twin.hash, ts.isoformat(), "analyst", "auth.login", "user", "analyst", {}))
+        s.add(fork)
+        s.flush()
+        assert verify_chain(s)["reason"] == "parallel"
+        s.delete(fork)
     with db.session_scope() as s:
         assert verify_chain(s)["ok"]
 

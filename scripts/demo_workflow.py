@@ -123,7 +123,9 @@ def main() -> int:
         officer("POST", f"/api/investigations/{iid}/review", {"decision": "approve", "comment": "Complete."})
     step(17, "Approved by a second person" + ("; the investigation is waiting for its own review" if args.leave_open else ", as is the investigation"))
     audit = officer("GET", "/api/audit", limit=200)
-    step(18, f"Audit log: {len(audit['entries'])} entries, chain intact: {audit['chain']['ok']}")
+    if not audit['chain']['ok']:
+        raise SystemExit(f"The audit chain is broken at entry {audit['chain']['broken_at']}")
+    step(18, f"Audit log: {len(audit['entries'])} entries, chain intact")
     reports = {f"case-{cid}.html": analyst("GET", f"/api/cases/{cid}/export", fmt="html"), f"investigation-{iid}.html": analyst("GET", f"/api/investigations/{iid}/report", fmt="html")}
     step(19, "Reports exported: " + ", ".join(f"{k} ({len(t):,} characters)" for k, t in reports.items()))
     if args.out:
