@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "undercurrent"
-version = "1.0.0"
+version = "1.0.1"
 description = "Private credit portfolios from SEC filings, market data and your own files, with the source of every figure."
 requires-python = ">=3.11"
 license = "Apache-2.0"

@@ -44,7 +44,7 @@ A person reviews and publishes the draft. A platform whose build or start-up tes
 2. If a newer month should ship: `python scripts/build_library.py`, then `python scripts/record_ui_answers.py`. Update the figures in [DATA.md](DATA.md) and the [README](../README.md).
 3. Run all checks ([CONTRIBUTING.md](../CONTRIBUTING.md#checks-before-a-pull-request)) and `scripts/walkthrough.py`.
 4. Push the branch. When CI passes, start *Actions → Release → Run workflow* on it. That builds, installs and starts the packages on all three systems without a tag or a draft. Then merge.
-5. Push the tag, for example `v1.0.0`. Never move a published tag.
+5. Push the tag, for example `v1.0.1`. Never move a published tag.
 6. When the draft appears, compare its files with the workflow results and publish it.
 
 ## 5. Signing

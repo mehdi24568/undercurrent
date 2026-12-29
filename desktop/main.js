@@ -19,11 +19,13 @@ const USER = app.getPath("userData");
 const DATA_DIR = path.join(USER, "data");
 const LOG_DIR = path.join(USER, "logs");
 const TOKEN = crypto.randomBytes(32).toString("hex");
+const SECOND_TRY = "--second-try";
 
 let backend = null;
 let port = 0;
 let mainWin = null;
 let splash = null;
+let splashShown = false;
 let quitting = false;
 let restarting = false;
 
@@ -141,7 +143,7 @@ function createSplash() {
   });
   guardWindow(splash);
   splash.loadFile(path.join(__dirname, "splash.html"));
-  splash.once("ready-to-show", () => splash && splash.show());
+  splash.once("ready-to-show", () => { splashShown = true; if (splash) splash.show(); });
 }
 
 function splashStatus(text, secs, error = false) {
@@ -165,7 +167,35 @@ async function openMain() {
   log("interface loaded");
 }
 
+/** Whether something succeeds in time. */
+function within(ms, promise) {
+  let timer;
+  return Promise.race([promise.then(() => true, (e) => { log(e); return false; }), new Promise((r) => { timer = setTimeout(() => r(false), ms); })]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Right after an installation the system can hold back one of the app's own processes, for example while an antivirus
+ * program examines it. The windows then never appear, although the local service runs. A second start works, so the app
+ * makes it itself, once.
+ */
+async function startOver(why) {
+  log(why);
+  if (!process.argv.includes(SECOND_TRY)) {
+    log("starting over");
+    quitting = true;
+    await stopBackend();
+    app.relaunch({ args: [...process.argv.slice(1), SECOND_TRY] });
+    app.exit(0);
+  } else if (splashShown) {
+    splashStatus("The interface did not load. Try again, or open the logs for details.", 0, true);
+  } else {
+    dialog.showErrorBox("Undercurrent", `The window could not be opened. An antivirus program may be holding the app back. Start it again in a minute.\n\nLogs: ${LOG_DIR}`);
+    app.quit();
+  }
+}
+
 async function boot() {
+  const t0 = Date.now();
   createSplash();
   try {
     await startBackend();
@@ -180,7 +210,8 @@ async function boot() {
     return;
   }
   log("backend healthy on port", port);
-  await openMain();
+  if (!splashShown && Date.now() - t0 > 10_000) await startOver("no window came up");
+  else if (!(await within(30_000, openMain()))) await startOver("the interface did not load");
 }
 
 async function onBackendCrash(code) {

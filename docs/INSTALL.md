@@ -13,7 +13,7 @@ Download the file for your system from the [latest release](https://github.com/m
 **Check the download.** Compare its SHA-256 with `SHA256SUMS.txt` in the release:
 
 ```powershell
-Get-FileHash .\Undercurrent-Setup-1.0.0-x64.exe
+Get-FileHash .\Undercurrent-Setup-1.0.1-x64.exe
 ```
 
 **Your data** is stored outside the program folder: `%APPDATA%\Undercurrent` on Windows, `~/Library/Application Support/Undercurrent` on macOS, `~/.config/Undercurrent` on Linux. An update keeps it. To remove everything, uninstall the app and delete that folder.
@@ -31,7 +31,7 @@ Needs Python 3.11 or newer and Node.js 20 or newer.
 
 On macOS or Linux: `./install.sh && ./run.sh`. Then open http://127.0.0.1:8000.
 
-The first start unpacks the records of WhiteHorse Finance, which takes a few seconds, and reads the markets in the background.
+The first start unpacks the records of WhiteHorse Finance and reads the markets in the background. It took over a minute on a computer whose antivirus program examined the new app; later starts took six seconds. If no window comes up, the app starts itself once more.
 
 ## 3. Docker
 

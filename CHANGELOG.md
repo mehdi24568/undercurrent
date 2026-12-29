@@ -2,7 +2,14 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] — 2026-12-29
+## [1.0.1] — 2026-12-29
+
+The first published version with real data. It contains everything listed under 1.0.0.
+
+### Corrected
+- **The first start could stay invisible.** Seen once, right after an installation on Windows: one of the app's processes did not start, probably held back by the antivirus program. The service ran, but no window came up. The app now notices this and starts itself once more. If that does not help either, it says so.
+
+## [1.0.0] — not released
 
 Real data only. The synthetic bank is gone, 168 real lenders are in, any table can be imported, and the markets are read live from their publishers.
 
@@ -23,7 +30,7 @@ Real data only. The synthetic bank is gone, 168 real lenders are in, any table c
 
 ### Changed
 - One navigation: the open portfolio on top, then markets, lenders and your data.
-- The application needs no sign-in, no model training and no generated data. The first start takes seconds.
+- The application needs no sign-in, no model training and no generated data. It starts in about six seconds; the very first start can take a minute while the system examines the new program.
 - Each portfolio is a database file of its own. **A database from 0.x is not opened.** It stays in the data folder untouched and can be deleted by hand.
 - The exposure page names other lenders that print the same company name.
 

@@ -1,7 +1,7 @@
 {
   "name": "undercurrent-desktop",
   "productName": "Undercurrent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Undercurrent desktop shell: starts the local server and shows it in a window.",
   "author": "Undercurrent contributors",
   "license": "Apache-2.0",
