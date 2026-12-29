@@ -11,9 +11,7 @@
 * **Ink is reported, teal is calculated, violet is modelled.** The same on every page.
 * **Never colour alone.** Kind, severity and status also have a shape, a dash or a word.
 * **Say what is missing.** An empty state names the missing data. An unknown is never drawn as zero, and a possible match never looks like a fact.
-* **Say which world it is.** The workspace, *real data* or *synthetic sandbox*, stands at the top of the sidebar in words. The sandbox adds a line on every page.
-
-**What was removed in 0.5.** Card frames around every block, rows of equal key figures, badges that repeated a heading, controls on top of the graph, a permanent legend per chart, monospaced figures, two of the seven navigation areas, and most of the figures in the company bar. The full audit found the same cause behind most of the clutter: everything had the same weight.
+* **Name a thing for what it is.** The fund that follows an index is called a fund, a token a token. Every date says what it is the date of.
 
 ## Brand
 
@@ -53,7 +51,9 @@ Dark is the default. Light is stepped separately, not inverted. Values: `fronten
 | Modelled | diamond | `#9A82E0` | `#6D52C4` |
 | Not available | short dash | muted ink | muted ink |
 
-**Exposure.** Direct is ink, because it is reported. Everything reached through a fund or the joint venture is teal, because it is calculated. Connected companies are hatched, because the connection is inferred.
+**Exposure.** Direct is ink, because it is reported. Everything reached through the joint venture is teal, because it is calculated.
+
+**Markets.** A series has one line colour, whatever its direction. A fall is orange and has a minus sign; a rise stays ink. Red and green would call a rise good, which depends on who asks.
 
 **Scenarios.** Baseline blue `#4A93CF`, stressed orange `#D5803A` (light: `#2A6FB0`, `#BB5C14`). Used in scenario views only.
 
@@ -69,9 +69,10 @@ Inter for text and figures, with tabular numerals, so columns align. JetBrains M
 
 ## Layout and navigation
 
-* **Workspace switch** at the top of the sidebar: WhiteHorse Finance (real data) or Halvane Bank (synthetic sandbox).
-* **Five areas,** the same in both: Portfolio, Exposure, Relationships, Monitoring, Analysis. The pages of an area appear only while it is open. Sources, data and settings sit quietly below.
-* **Context.** In the real workspace, the top line holds the balance date and *As known on*. Both follow every link. In the sandbox, the chosen company has a bar with links to all its views.
+* **The open portfolio** stands at the top of the sidebar and can be changed there. Its areas follow in the order an analyst asks: Portfolio, Exposure, Relationships, Monitoring, Analysis, Sources. The pages of an area appear only while it is open.
+* **What belongs to no portfolio** comes below: Markets, Lenders, Your data, Settings.
+* **Context.** The top line holds the balance date and *As known on*. Both follow every link.
+* **Search** (Ctrl K) finds pages, portfolios, lenders, borrowers, tables and market series.
 * **Drawers** show a source record without leaving the view. Filters and choices are part of the address, so a view can be linked and reopened.
 * Below 900 px the sidebar becomes a drawer. On phones, tables keep the columns that decide and the relationship graph starts as a list.
 
@@ -81,12 +82,12 @@ Inter for text and figures, with tabular numerals, so columns align. JetBrains M
 * **Relationships:** the chosen party in the middle or at the left, with direction and distance from left to right. Solid lines are stated in a record, dashed ones are possible matches. The evidence stands beside the graph, never on top of it.
 * **Timeline:** when something happened and when it became public are two marks joined by a line. Events that the filings cannot date say so.
 * **Scenarios:** assumptions on the left, the reported and the changed amount on one scale, then who contributes how much.
-* **Contagion map (sandbox):** the whole book by degree of connection, with contagion from any company.
+* **Import:** what was understood stands next to the file's own lines, and each doubt is a question with two answers.
 
 ## Verification of rendered screens
 
 The documented screens are captured from the running application by `scripts/capture_screenshots.mjs` at 1440 × 900 in the dark theme.
 
-For version 0.5, all 32 pages of both workspaces were captured at 1440 × 900, 1280 × 800, 1024 × 768 and 390 × 844, in both themes. Each was inspected by eye at 1440, and most of them at the other sizes. A script measured every capture for sideways overflow, text under 11 px, contrast below 4.45, cut-off text without a tooltip, and failed requests. Drawers, menus, search, empty lists, a missing company, a date before the first filing and *As known on* were opened and checked as well. That pass fixed, among others, a cut-off workspace menu, a phone menu under its own shade, a graph with its last row hidden, and squeezed page titles.
+For version 1.0, a script measured the main pages in the dark theme, four of them in the light theme and seven at the width of a phone, for sideways overflow, and each capture was inspected by eye. Interface tests cover loading, empty and failed states.
 
 On a phone, wide tables scroll inside their frame. The product is made for a desktop screen. No screen-reader user has tested it.

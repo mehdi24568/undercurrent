@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Installs Undercurrent locally: Python environment, frontend build, configuration and the synthetic demo dataset.
-# Usage: ./install.sh [--dev] [--skip-frontend] [--skip-data]
+# Installs Undercurrent from source: the Python environment and the built interface.
+# Usage: ./install.sh [--dev] [--skip-frontend]
 set -euo pipefail
 cd "$(dirname "$0")"
 
-DEV=0; SKIP_FE=0; SKIP_DATA=0
+DEV=0; SKIP_FE=0
 for a in "$@"; do
   case "$a" in
-    --dev) DEV=1 ;; --skip-frontend) SKIP_FE=1 ;; --skip-data) SKIP_DATA=1 ;;
+    --dev) DEV=1 ;; --skip-frontend) SKIP_FE=1 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -26,14 +26,8 @@ if [ ! -x .venv/bin/python ]; then step "Creating virtual environment (.venv)"; 
 VPY=.venv/bin/python
 step "Installing backend dependencies"
 "$VPY" -m pip install --upgrade pip --quiet
-EXTRAS="ai"; [ "$DEV" = 1 ] && EXTRAS="ai,dev"
-"$VPY" -m pip install --quiet -e "backend[$EXTRAS]"
-
-if [ ! -f .env ]; then
-  step "Writing .env with a random signing key"
-  KEY="$("$VPY" -c 'import secrets; print(secrets.token_urlsafe(48))')"
-  sed "s|^UC_SECRET_KEY=.*$|UC_SECRET_KEY=$KEY|" .env.example > .env
-fi
+PACKAGE=backend; if [ "$DEV" = 1 ]; then PACKAGE="backend[dev]"; fi
+"$VPY" -m pip install --quiet -e "$PACKAGE"
 
 if [ "$SKIP_FE" = 0 ]; then
   if command -v npm >/dev/null 2>&1; then
@@ -44,8 +38,4 @@ if [ "$SKIP_FE" = 0 ]; then
   fi
 fi
 
-if [ "$SKIP_DATA" = 0 ]; then
-  step "Generating the synthetic dataset, ingesting it and training models (about two minutes)"
-  "$VPY" -W ignore -m undercurrent bootstrap > /dev/null
-fi
 step "Done. Start Undercurrent with:  ./run.sh"

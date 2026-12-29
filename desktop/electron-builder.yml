@@ -20,8 +20,6 @@ extraResources:
     to: backend
   - from: ../frontend/dist
     to: frontend
-  - from: resources/seed.zip
-    to: seed.zip
   - from: ../LICENSE
     to: LICENSE.txt
 win:

@@ -35,16 +35,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: OpenMP runtime for LightGBM (macOS)
-        if: runner.os == 'macOS'
-        run: brew install libomp
       - name: Python environment
         shell: bash
         run: |
           python -m venv .venv
           if [ -f .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe; else PY=.venv/bin/python; fi
           $PY -m pip install --upgrade pip
-          $PY -m pip install -e "backend[dev]"
+          $PY -m pip install -e backend
       - name: Build desktop app
         run: ${{ matrix.script }}
         env:
@@ -55,9 +52,6 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
-      - name: Remove the build machine's OpenMP (macOS), so the package has to bring its own
-        if: runner.os == 'macOS'
-        run: brew uninstall --ignore-dependencies libomp
       - name: Install the package and start it
         timeout-minutes: 10
         shell: bash
@@ -89,5 +83,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" --draft --title "Undercurrent ${GITHUB_REF_NAME}" \
-            --notes "See CHANGELOG.md. Installers are unsigned unless signing secrets were configured. Synthetic demonstration data; decision support only." \
+            --notes "See CHANGELOG.md. Installers are unsigned unless signing secrets were configured. Decision support only; not investment advice." \
             release/*

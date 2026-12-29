@@ -15,7 +15,7 @@ frontend/dist/
 frontend/*.tsbuildinfo
 *.tsbuildinfo
 
-# Generated data, models and local state (rebuilt by `python -m undercurrent bootstrap`)
+# Portfolios, tables and market data on this computer
 data/
 artifacts/
 
@@ -36,5 +36,4 @@ desktop/node_modules/
 desktop/dist-backend/
 desktop/build-backend/
 desktop/release/
-desktop/resources/seed.zip
 

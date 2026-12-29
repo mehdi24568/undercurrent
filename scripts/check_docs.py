@@ -1,15 +1,16 @@
 """Check the documentation against the repository.
 
 * every relative link and image points at a file that exists, and every ``#anchor`` at a heading that exists;
-* every API route in the code is listed in docs/API.md with the right method and permission, and nothing else is;
-* every database table, of the sandbox and of the real-data store, is described in docs/DATA_DICTIONARY.md;
-* the version named in the changelog matches the code.
+* every API route in the code is listed in docs/API.md with its method and whether it changes something, and nothing else is;
+* every database table is described in docs/DATA_DICTIONARY.md, and every market series and publisher in docs/DATA.md;
+* the version is the same in the code, the packages and the changelog.
 
 Usage:  python scripts/check_docs.py        (exit code 1 if something is out of step)
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -19,8 +20,6 @@ API = ROOT / "backend" / "undercurrent" / "api"
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)\)")
 HTML_LINK = re.compile(r"(?:href|src)=\"([^\"]+)\"")
 FENCE = re.compile(r"^```.*?^```", re.M | re.S)
-# Who the document names for each permission in security.PERMISSIONS
-AUDIENCE = {"approve_case": "credit officer", "manage_settings": "admin", "manage_value": "admin", "admin": "admin", "any": "any", "none": "public"}
 
 
 def slug(heading: str) -> str:
@@ -51,15 +50,13 @@ def check_links(files: list[Path]) -> list[str]:
 
 
 def code_routes() -> dict[str, str]:
+    """Method and path of every route, and "yes" where the request needs the application's own header."""
     routes = {}
     for f in sorted(API.glob("routes_*.py")):
         src = f.read_text(encoding="utf-8")
         prefix = re.search(r"APIRouter\(prefix=\"([^\"]+)\"", src)
-        for m in re.finditer(r"@router\.(get|post|put|patch|delete)\(\"([^\"]*)\".*?\)\s*\n(?:async )?def \w+\((.*?)\):\n", src, re.S):
-            perm = re.search(r"require\(\"(\w+)\"\)", m[3])
-            who = perm[1] if perm else "any" if "current_user" in m[3] else "none"
-            real = "operator" if "operator_access" in m[3] else "reader" if "Depends(reader)" in m[3] else None  # routes_real.py
-            routes[f"{m[1].upper()} {(prefix[1] if prefix else '')}{m[2]}"] = real or AUDIENCE.get(who, "analyst")
+        for m in re.finditer(r"^@router\.(get|post|put|patch|delete)\(\"([^\"]*)\"(.*)\)$", src, re.M):
+            routes[f"{m[1].upper()} {(prefix[1] if prefix else '')}{m[2]}"] = "yes" if "dependencies=act" in m[3] else "no"
     return routes
 
 
@@ -68,26 +65,30 @@ def check_api() -> list[str]:
     code = code_routes()
     out = [f"docs/API.md: {r} is not listed" for r in code if r not in documented]
     out += [f"docs/API.md: {r} does not exist" for r in documented if r not in code]
-    out += [f"docs/API.md: {r} is open to '{code[r]}', the document says '{who}'" for r, who in documented.items() if r in code and code[r] != who]
+    out += [f"docs/API.md: {r}: the header is needed: '{code[r]}', the document says '{who}'" for r, who in documented.items() if r in code and code[r] != who]
     return out
 
 
-def check_tables() -> list[str]:
+def check_data() -> list[str]:
     pkg = ROOT / "backend" / "undercurrent"
-    tables = [t for f in (pkg / "db.py", pkg / "real" / "store.py") for t in re.findall(r"__tablename__ = \"(\w+)\"", f.read_text(encoding="utf-8"))]
+    tables = [t for f in (pkg / "workspace.py", pkg / "credit" / "store.py") for t in re.findall(r"__tablename__ = \"(\w+)\"", f.read_text(encoding="utf-8"))]
     text = (ROOT / "docs" / "DATA_DICTIONARY.md").read_text(encoding="utf-8")
-    return [f"docs/DATA_DICTIONARY.md: table {t} is not described" for t in tables if f"`{t}`" not in text]
+    out = [f"docs/DATA_DICTIONARY.md: table {t} is not described" for t in tables if f"`{t}`" not in text]
+    src, text = (pkg / "markets" / "catalogue.py").read_text(encoding="utf-8"), (ROOT / "docs" / "DATA.md").read_text(encoding="utf-8")
+    out += [f"docs/DATA.md: the publisher {p} is not named" for p in re.findall(r"^    \"\w+\": dict\(name=\"([^\"]+)\"", src, re.M) if p not in text]
+    return out + [f"docs/DATA.md: the fund {t.upper()} is not listed" for t in re.findall(r"_fund\(\"(\w+)\"", src) if t.upper() not in text]
 
 
 def check_version() -> list[str]:
     version = re.search(r"__version__ = \"([^\"]+)\"", (ROOT / "backend" / "undercurrent" / "__init__.py").read_text(encoding="utf-8"))[1]
-    first = re.search(r"^## \[([^\]]+)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)[1]
-    return [] if version == first else [f"CHANGELOG.md starts with {first}, the code is {version}"]
-
+    said = {"CHANGELOG.md": re.search(r"^## \[([^\]]+)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)[1],
+            "backend/pyproject.toml": re.search(r"^version = \"([^\"]+)\"", (ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]}
+    said |= {f"{d}/{f}": json.loads((ROOT / d / f).read_text(encoding="utf-8"))["version"] for d in ("frontend", "desktop") for f in ("package.json", "package-lock.json")}
+    return [f"{f} says {v}, the code is {version}" for f, v in said.items() if v != version]
 
 def main() -> int:
     files = sorted(ROOT.glob("*.md")) + sorted((ROOT / "docs").glob("*.md"))
-    problems = check_links(files) + check_api() + check_tables() + check_version()
+    problems = check_links(files) + check_api() + check_data() + check_version()
     for p in problems:
         print(p)
     print(f"{len(files)} documents, {len(code_routes())} routes: {len(problems) or 'no'} problem{'' if len(problems) == 1 else 's'}")

@@ -2,9 +2,38 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] — not released yet
+## [1.0.0] — 2026-12-29
 
-Undercurrent opens on a real portfolio. The interface was redesigned around five questions, and the synthetic bank moved into a sandbox of its own.
+Real data only. The synthetic bank is gone, 168 real lenders are in, any table can be imported, and the markets are read live from their publishers.
+
+### Added
+- **168 lenders** from SEC filings, each with its latest report: 57,393 positions worth $558.7bn. Each one opens as a full portfolio and is checked against the total it reported. Newer months and earlier reports can be read from the SEC.
+- **Borrowers across lenders:** 5,240 company names that more than one lender prints, with how each lender values them.
+- **Import of your own data:** Excel, OpenDocument, CSV and other text tables, JSON, XML, web pages, SQLite, ZIP, web addresses and copied cells. A table becomes a portfolio, a series over time or a table to explore. Ambiguous numbers, dates and currencies are asked, never assumed, and each import ends with a report.
+- **Markets:** 47 daily series from State Street, the New York Fed, the U.S. Treasury and the European Central Bank, and the companies of the S&P 500 with weights and closing prices. Read on start, and again when the page is opened hours later.
+- **Live prices** of tokenised shares, crypto assets and currencies from Kraken, refreshed every few seconds.
+- **Since the balance date:** how loan, bond and share markets moved after the report on screen.
+- Settings page: SEC contact, automatic reading, portfolios, data folder, log of what was done.
+- `python -m undercurrent portfolios | import | markets`, and `scripts/walkthrough.py`, which checks a running copy in 15 steps.
+- An access key for servers that other computers can reach (`UC_ACCESS_KEY`).
+
+### Removed
+- **The synthetic bank and everything that only worked on it:** default models, alerts, contagion, loss simulation, investigations, cases, memos, value measurement, the language-model assistant, sign-in with personas, audit chain, backups and PostgreSQL. No public record could test them. The code stays in the Git history up to 0.5.0.
+- 15 test files and 11 documents that covered those parts.
+
+### Changed
+- One navigation: the open portfolio on top, then markets, lenders and your data.
+- The application needs no sign-in, no model training and no generated data. The first start takes seconds.
+- Each portfolio is a database file of its own. **A database from 0.x is not opened.** It stays in the data folder untouched and can be deleted by hand.
+- The exposure page names other lenders that print the same company name.
+
+### Not included
+- Real-time prices of U.S. exchanges: they are sold under licence. Index levels, for the same reason. The fund that follows the index is shown instead, and named as that.
+- The comparison of WhiteHorse's positions with the original filing documents has not been run. It needs a contact line for the SEC.
+
+## [0.5.0] — not released
+
+Never published as a package. Undercurrent opens on a real portfolio. The interface was redesigned around five questions, and the synthetic bank moved into a sandbox of its own.
 
 ### Added
 - **Real-data workspace:** the investments of WhiteHorse Finance, Inc. from 18 SEC filings over 17 balance dates. Overview, positions, exposure by borrower, relationships, changes, timeline and scenarios, in a store separate from the synthetic data.
@@ -70,7 +99,7 @@ Cross-market financial intelligence. Bonds, guarantees, collateral, derivatives,
 - **Review queue:** sorted by amount before it is shortened.
 - **Scenario runs** are no longer deleted when analytics run again.
 - **macOS build:** empty signing secrets are ignored, and the app gets the signature Apple silicon requires.
-- All other findings: [docs/AUDIT.md](docs/AUDIT.md).
+- All other findings: `docs/AUDIT.md` in the Git history of version 0.5.0.
 
 ### Added
 - **Exposure ledger:** one line per source record with name as booked, linked company, pathway, adjustments, missing information and status. Filters, saved views and CSV export.

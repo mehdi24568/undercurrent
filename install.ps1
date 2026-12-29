@@ -1,13 +1,12 @@
 <#
 .SYNOPSIS
-  Installs Undercurrent locally: Python environment, frontend build, configuration and the synthetic demo dataset.
+  Installs Undercurrent from source: the Python environment and the built interface.
 .EXAMPLE
   .\install.ps1            # full install
   .\install.ps1 -Dev       # also install test and lint tools
-  .\install.ps1 -SkipData  # skip dataset generation (run `python -m undercurrent bootstrap` later)
 #>
 [CmdletBinding()]
-param([switch]$Dev, [switch]$SkipFrontend, [switch]$SkipData)
+param([switch]$Dev, [switch]$SkipFrontend)
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 
@@ -39,21 +38,11 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 $venvPy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 Step "Installing backend dependencies"
 & $venvPy -m pip install --upgrade pip --quiet
-$extras = if ($Dev) { "ai,dev" } else { "ai" }
-& $venvPy -m pip install --quiet -e "backend[$extras]"
+$package = if ($Dev) { "backend[dev]" } else { "backend" }
+& $venvPy -m pip install --quiet -e $package
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
-# 3. Configuration
-if (-not (Test-Path ".env")) {
-    Step "Writing .env with a random signing key"
-    $bytes = New-Object byte[] 48
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $key = [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
-    $content = (Get-Content ".env.example" -Raw) -replace "(?m)^UC_SECRET_KEY=.*$", "UC_SECRET_KEY=$key"
-    [IO.File]::WriteAllText((Join-Path $PSScriptRoot ".env"), $content, (New-Object Text.UTF8Encoding($false)))
-}
-
-# 4. Frontend
+# 3. Interface
 if (-not $SkipFrontend) {
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         Step "Building the web interface"
@@ -68,13 +57,6 @@ if (-not $SkipFrontend) {
         Warn "Node.js 20+ (npm) not found: the web interface was not built. Install Node.js from https://nodejs.org/ and re-run,"
         Warn "or use Docker (docker compose up --build). The API still works at http://127.0.0.1:8000/docs."
     }
-}
-
-# 5. Synthetic dataset, ingestion and model training (about two minutes)
-if (-not $SkipData) {
-    Step "Generating the synthetic dataset, ingesting it and training models (about two minutes)"
-    & $venvPy -W ignore -m undercurrent bootstrap | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "bootstrap failed" }
 }
 
 Step "Done. Start Undercurrent with:  .\run.ps1"

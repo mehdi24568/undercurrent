@@ -3,41 +3,40 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { vi } from "vitest";
-import { setToken } from "../api";
 import { App } from "../App";
-import { AuthProvider } from "../auth";
 
 type Reply = { status?: number; body?: unknown };
 type Handler = (url: URL, init?: RequestInit) => Reply | undefined;
 
-// Loaded without types: checking 800 KB of recorded answers would slow every type check and find nothing.
+// Loaded without types: checking a megabyte of recorded answers would slow every type check and find nothing.
 const files = import.meta.glob("./*.json", { eager: true, import: "default" }) as Record<string, Record<string, any>>;
-const filings = files["./real.json"];
-const REPLIES = { ...files["./fixtures.json"], ...filings };
-/** Paths of one workspace only: a test can show that neither asks for the other's data. */
-export const REAL_PATHS = Object.keys(filings);
+const REPLIES = { ...files["./book.json"], ...files["./world.json"] };
+export const BOOK = "/api/portfolios/1552198";
+export const PATHS = Object.keys(REPLIES);
 export const fixture = (path: string): any => structuredClone(REPLIES[path]);
-export const calls: { method: string; url: URL; body?: any }[] = [];
+export const calls: { method: string; url: URL; body?: any; form?: FormData; headers: Headers }[] = [];
+
+/** Which recorded answer belongs to a request that sends something. */
+function posted(path: string, body: any, form?: FormData): string {
+  if (path === `${BOOK}/scenario`) return `${path}#${Object.keys(body?.markdown || {}).length ? "loans" : "none"}`;
+  if (path === "/api/files") return `${path}#${(form?.get("file") as File | null)?.name}`;
+  if (path === "/api/files/look" || path === "/api/files/commit") return `${path}#${body.file === REPLIES["/api/files#prices.csv"].file ? "prices.csv" : "loans.csv"}`;
+  return path;
+}
 
 /** Answers requests with recorded responses of the real API. `handler` can replace any of them. */
-export function serve(role: string, handler: Handler = () => undefined): void {
+export function serve(handler: Handler = () => undefined): void {
   calls.length = 0;
-  const users = (fixture("/api/auth/demo-users").users || fixture("/api/auth/demo-users")) as any[];
-  const user = users.find((u) => u.role === role) || users[0];
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
-    const url = new URL(path, "http://test");
-    calls.push({ method: init?.method || "GET", url, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
+    const url = new URL(path, "http://test"), form = init?.body instanceof FormData ? init.body : undefined, body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ method: init?.method || "GET", url, body, form, headers: new Headers(init?.headers) });
+    const query = new URLSearchParams(url.search);
+    query.delete("since"); // a chart asks for a range that depends on the day; the recording holds one year
+    const kept = query.toString() ? `?${decodeURIComponent(query.toString())}` : "";
     let r = handler(url, init);
-    if (!r && url.pathname === "/api/auth/me") r = { body: user };
-    if (!r && url.pathname === "/api/auth/login") r = { body: { token: "test", user } };
-    if (!r && url.pathname === "/api/real/scenario") r = { body: fixture(`/api/real/scenario#${Object.keys(calls[calls.length - 1].body?.markdown || {}).length ? "loans" : "none"}`) };
-    if (!r && /^\/api\/ledger\/.+/.test(url.pathname)) r = { body: fixture("/api/ledger/line") };
-    if (!r && url.search && url.pathname + url.search in REPLIES) r = { body: fixture(url.pathname + url.search) };
-    if (!r && url.pathname === "/api/views") r = { body: { views: [] } };
-    if (!r && url.pathname === "/api/entities") r = { body: { results: [], kinds: {} } };
-    if (!r && url.pathname in REPLIES) r = { body: fixture(url.pathname) };
-    const { status = 200, body } = r || { status: 404, body: { detail: `No recorded response for ${url.pathname}` } };
-    return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": typeof body === "string" ? "text/csv" : "application/json" } });
+    for (const key of [url.pathname + url.search, url.pathname + kept, posted(url.pathname, body, form), url.pathname]) if (!r && key in REPLIES) r = { body: fixture(key) };
+    const { status = 200, body: answer } = r || { status: 404, body: { detail: `No recorded response for ${url.pathname}${url.search}` } };
+    return new Response(status === 204 ? null : JSON.stringify(answer), { status, headers: { "content-type": "application/json" } });
   });
 }
 
@@ -48,11 +47,8 @@ function Where() {
   return null;
 }
 
-/** The whole application at one address, signed in unless `token` is null. */
-export function open(address: string, token: string | null = "test") {
-  setToken(token);
+/** The whole application at one address. */
+export function open(address: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}><AuthProvider><MemoryRouter initialEntries={[address]}><Where /><App /></MemoryRouter></AuthProvider></QueryClientProvider>,
-  );
+  return render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[address]}><Where /><App /></MemoryRouter></QueryClientProvider>);
 }

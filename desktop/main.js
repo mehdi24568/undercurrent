@@ -17,9 +17,7 @@ const path = require("node:path");
 const IS_DEV = !app.isPackaged;
 const USER = app.getPath("userData");
 const DATA_DIR = path.join(USER, "data");
-const ART_DIR = path.join(USER, "artifacts");
 const LOG_DIR = path.join(USER, "logs");
-const CONFIG = path.join(USER, "config.json");
 const TOKEN = crypto.randomBytes(32).toString("hex");
 
 let backend = null;
@@ -32,14 +30,6 @@ let restarting = false;
 fs.mkdirSync(LOG_DIR, { recursive: true });
 const shellLog = fs.createWriteStream(path.join(LOG_DIR, "desktop.log"), { flags: "a" });
 function log(...a) { shellLog.write(`${new Date().toISOString()} ${a.join(" ")}\n`); }
-
-function config() {
-  try { return JSON.parse(fs.readFileSync(CONFIG, "utf8")); } catch { /* first run */ }
-  const c = { secretKey: crypto.randomBytes(48).toString("base64url"), createdAt: new Date().toISOString() };
-  fs.mkdirSync(USER, { recursive: true });
-  fs.writeFileSync(CONFIG, JSON.stringify(c, null, 2), { mode: 0o600 });
-  return c;
-}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -54,11 +44,11 @@ function backendCommand() {
   if (IS_DEV) {
     const repo = path.join(__dirname, "..");
     const py = process.platform === "win32" ? path.join(repo, ".venv", "Scripts", "python.exe") : path.join(repo, ".venv", "bin", "python");
-    return { cmd: py, args: ["-m", "undercurrent", "desktop"], cwd: path.join(repo, "backend"), frontend: path.join(repo, "frontend", "dist"), seed: path.join(__dirname, "resources", "seed.zip") };
+    return { cmd: py, args: ["-m", "undercurrent", "desktop"], cwd: path.join(repo, "backend"), frontend: path.join(repo, "frontend", "dist") };
   }
   const res = process.resourcesPath;
   const exe = process.platform === "win32" ? "undercurrent-backend.exe" : "undercurrent-backend";
-  return { cmd: path.join(res, "backend", exe), args: ["desktop"], cwd: path.join(res, "backend"), frontend: path.join(res, "frontend"), seed: path.join(res, "seed.zip") };
+  return { cmd: path.join(res, "backend", exe), args: ["desktop"], cwd: path.join(res, "backend"), frontend: path.join(res, "frontend") };
 }
 
 async function startBackend() {
@@ -66,12 +56,11 @@ async function startBackend() {
   const c = backendCommand();
   const env = {
     ...process.env,
-    UC_DATA_DIR: DATA_DIR, UC_ARTIFACT_DIR: ART_DIR, UC_FRONTEND_DIST: c.frontend, UC_DESKTOP_TOKEN: TOKEN,
-    UC_SECRET_KEY: config().secretKey, UC_LOG_FILE: path.join(LOG_DIR, "backend.log"), UC_HOST: "127.0.0.1", UC_AUTH_MODE: "demo",
+    UC_DATA_DIR: DATA_DIR, UC_FRONTEND_DIST: c.frontend, UC_DESKTOP_TOKEN: TOKEN,
+    UC_LOG_FILE: path.join(LOG_DIR, "backend.log"), UC_HOST: "127.0.0.1", UC_ACCESS_KEY: "",
     UC_CORS_ORIGINS: "", PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8",
   };
   const args = [...c.args, "--port", String(port)];
-  if (fs.existsSync(c.seed)) args.push("--seed", c.seed);
   log("starting backend", c.cmd, args.join(" "));
   const out = fs.createWriteStream(path.join(LOG_DIR, "backend-console.log"), { flags: "a" });
   backend = spawn(c.cmd, args, { cwd: c.cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -102,7 +91,7 @@ async function waitHealthy(limitMs) {
     if (!backend) return false;
     if (await health()) return true;
     const secs = Math.round((Date.now() - t0) / 1000);
-    splashStatus(secs < 8 ? "Starting the local service…" : secs < 40 ? "Preparing data (first start can take a minute)…" : "Still preparing data… building models on first run can take two minutes.", secs);
+    splashStatus(secs < 8 ? "Starting…" : "Preparing the records. The first start takes a little longer.", secs);
     await new Promise((r) => setTimeout(r, 700));
   }
   return false;
@@ -146,7 +135,7 @@ function guardWindow(win) {
 
 function createSplash() {
   splash = new BrowserWindow({
-    width: 520, height: 340, frame: false, resizable: false, show: false, backgroundColor: "#0b0f17", title: "Undercurrent",
+    width: 520, height: 340, frame: false, resizable: false, show: false, backgroundColor: "#111315", title: "Undercurrent",
     icon: path.join(__dirname, "build", "icon.png"),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: IS_DEV, preload: path.join(__dirname, "splash-preload.js") },
   });
@@ -164,7 +153,7 @@ async function openMain() {
   await session.defaultSession.cookies.set({ url, name: "uc_desktop", value: TOKEN, httpOnly: true, sameSite: "strict", secure: false });
   if (!mainWin) {
     mainWin = new BrowserWindow({
-      width: 1440, height: 920, minWidth: 980, minHeight: 640, show: false, backgroundColor: "#0b0f17", title: "Undercurrent",
+      width: 1440, height: 920, minWidth: 980, minHeight: 640, show: false, backgroundColor: "#111315", title: "Undercurrent",
       icon: path.join(__dirname, "build", "icon.png"),
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: IS_DEV, preload: path.join(__dirname, "preload.js"), spellcheck: false },
     });
@@ -185,8 +174,7 @@ async function boot() {
     splashStatus(`Could not start the local service: ${e.message}`, 0, true);
     return;
   }
-  const firstRun = !fs.existsSync(path.join(DATA_DIR, "undercurrent.db"));
-  const ok = await waitHealthy(firstRun ? 360_000 : 120_000);
+  const ok = await waitHealthy(180_000);
   if (!ok) {
     splashStatus("The local service did not start. Open the logs for details, or try again.", 0, true);
     return;
@@ -221,13 +209,7 @@ function trustedSender(e) {
   return typeof u === "string" && (u.startsWith(`http://127.0.0.1:${port}/`) || u === `http://127.0.0.1:${port}`);
 }
 
-ipcMain.handle("uc:info", (e) => {
-  if (!trustedSender(e)) throw new Error("untrusted");
-  return { appVersion: app.getVersion(), dataDir: USER, logsDir: LOG_DIR, platform: process.platform, electron: process.versions.electron };
-});
-ipcMain.handle("uc:open-logs", (e) => { if (!trustedSender(e)) throw new Error("untrusted"); return shell.openPath(LOG_DIR); });
 ipcMain.handle("uc:open-data", (e) => { if (!trustedSender(e)) throw new Error("untrusted"); return shell.openPath(USER); });
-ipcMain.handle("uc:restart", async (e) => { if (!trustedSender(e)) throw new Error("untrusted"); await restartBackend(); });
 ipcMain.handle("uc:splash-retry", async (e) => {
   if (!(e.senderFrame && String(e.senderFrame.url).startsWith("file://"))) throw new Error("untrusted");
   await stopBackend();
@@ -250,7 +232,7 @@ function buildMenu() {
       ...(IS_DEV ? [{ role: "toggleDevTools" }] : [])] },
     { label: "Help", submenu: [{ label: `About Undercurrent ${app.getVersion()}`, click: () => dialog.showMessageBox({
       type: "info", title: "Undercurrent", message: `Undercurrent ${app.getVersion()}`,
-      detail: "Cross-market financial intelligence.\nDemonstration build on a synthetic dataset. Decision support only.\nData folder: " + USER,
+      detail: "Private credit portfolios from SEC filings, market data and your own files.\nDecision support only; not investment advice.\nData folder: " + USER,
     }) }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

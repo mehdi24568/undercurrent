@@ -4,7 +4,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import collect_submodules
 
 here = os.path.abspath(SPECPATH)  # noqa: F821 - provided by PyInstaller
 backend_src = os.path.normpath(os.path.join(here, "..", "..", "backend"))
@@ -13,22 +13,20 @@ hidden = (
     collect_submodules("undercurrent")
     + collect_submodules("uvicorn")
     + collect_submodules("sqlalchemy.dialects.sqlite")
-    + ["multipart", "python_multipart", "rapidfuzz.fuzz", "rapidfuzz.process", "sklearn.utils._typedefs",
-       "sklearn.neighbors._partition_nodes", "scipy.special._cdflib", "openpyxl"]
+    + ["multipart", "python_multipart", "openpyxl", "xlrd"]
 )
 
 a = Analysis(  # noqa: F821
     [os.path.join(here, "entry.py")],
     pathex=[backend_src],
-    binaries=collect_dynamic_libs("lightgbm"),
-    # recorded public-contract readings and the SEC snapshot, shown when the app has no network connection
-    datas=[(os.path.join(backend_src, "undercurrent", "onchain", "snapshots"), os.path.join("undercurrent", "onchain", "snapshots")),
-           (os.path.join(backend_src, "undercurrent", "real", "bundled"), os.path.join("undercurrent", "real", "bundled"))],
+    # SEC records and a reading of public token contracts, which work without a network connection
+    datas=[(os.path.join(backend_src, "undercurrent", "chain", "snapshots"), os.path.join("undercurrent", "chain", "snapshots")),
+           (os.path.join(backend_src, "undercurrent", "credit", "bundled"), os.path.join("undercurrent", "credit", "bundled"))],
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],
-    # Cloud AI SDKs, notebooks, plotting and test tooling are not part of the desktop app
-    excludes=["tkinter", "matplotlib", "IPython", "jupyter", "notebook", "pytest", "anthropic", "PyInstaller"],
+    # Installed next to the application on some build machines, used by none of its parts
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyInstaller", "numpy", "pandas", "scipy", "sklearn", "lightgbm", "PIL", "lxml"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)  # noqa: F821

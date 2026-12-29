@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Undercurrent: single image serving API and web interface. See docker-compose.yml for PostgreSQL.
+# Undercurrent: one image that serves the API and the interface. See docker-compose.yml.
 
 FROM node:22-alpine AS web
 WORKDIR /web
@@ -13,13 +13,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 WORKDIR /app
 RUN useradd --create-home --uid 10001 uc
 COPY backend/ backend/
-RUN pip install "./backend[ai,postgres]"
+RUN pip install ./backend
 COPY --from=web /web/dist frontend/dist
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && mkdir -p /app/data /app/artifacts && chown -R uc:uc /app
+RUN mkdir -p /app/data && chown -R uc:uc /app
 USER uc
-ENV UC_HOST=0.0.0.0 UC_PORT=8000 UC_DATA_DIR=/app/data UC_ARTIFACT_DIR=/app/artifacts UC_FRONTEND_DIST=/app/frontend/dist
+ENV UC_HOST=0.0.0.0 UC_PORT=8000 UC_DATA_DIR=/app/data UC_FRONTEND_DIST=/app/frontend/dist
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
+VOLUME /app/data
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
-ENTRYPOINT ["/entrypoint.sh"]
+CMD ["python", "-m", "undercurrent", "serve"]

@@ -1,70 +1,38 @@
-"""FastAPI dependencies: settings, state, authentication, authorisation, JSON rendering."""
+"""What every route shares: settings, the JSON format, and the guard on actions that change something."""
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
+import math
+from typing import Any
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Header, HTTPException
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from .. import db
-from ..analytics.run import _clean
 from ..config import Settings, get_settings
-from ..security import allowed, decode_token
-from .state import AppState, NotReady, get_state_singleton
+
+
+def _clean(o: Any) -> Any:
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    return o
 
 
 class CleanJSONResponse(JSONResponse):
-    """JSON renderer tolerant of numpy scalars and NaN (rendered as null)."""
+    """JSON has no infinity and no NaN; both become null."""
 
-    def render(self, content) -> bytes:
-        return json.dumps(_clean(content), ensure_ascii=False, allow_nan=False, default=str, separators=(",", ":")).encode("utf-8")
-
-
-@dataclass
-class CurrentUser:
-    username: str
-    role: str
-    display_name: str
-    title: str
+    def render(self, content: Any) -> bytes:
+        return super().render(_clean(content))
 
 
 def settings_dep() -> Settings:
     return get_settings()
 
 
-def state_dep(settings: Settings = Depends(settings_dep)) -> AppState:
-    st = get_state_singleton(settings)
-    try:
-        return st.ensure()
-    except NotReady as e:
-        raise HTTPException(503, str(e)) from e
-    except FileNotFoundError as e:
-        raise HTTPException(503, "Dataset not initialised. Run the install script or `python -m undercurrent bootstrap`.") from e
-
-
-def session_dep():
-    yield from db.get_session()
-
-
-def current_user(authorization: str | None = Header(default=None), s: Session = Depends(session_dep)) -> CurrentUser:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "Authentication required", headers={"WWW-Authenticate": "Bearer"})
-    payload = decode_token(authorization.split(" ", 1)[1].strip())
-    if payload is None:
-        raise HTTPException(401, "Invalid or expired token", headers={"WWW-Authenticate": "Bearer"})
-    u = s.execute(select(db.User).where(db.User.username == payload["sub"])).scalar_one_or_none()
-    if u is None or not u.active:
-        raise HTTPException(401, "Unknown or inactive user")
-    return CurrentUser(u.username, u.role, u.display_name, u.title)
-
-
-def require(permission: str):
-    def dep(user: CurrentUser = Depends(current_user)) -> CurrentUser:
-        if not allowed(user.role, permission):
-            raise HTTPException(403, f"Role '{user.role}' may not perform '{permission}'")
-        return user
-    return dep
+def from_the_app(x_undercurrent: str | None = Header(default=None)) -> None:
+    """Actions need a header that no other website can send without the browser asking this server first."""
+    if not x_undercurrent:
+        raise HTTPException(403, "This action can only be started from the application")

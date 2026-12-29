@@ -35,7 +35,7 @@ jobs:
         run: ruff check undercurrent tests ../scripts
       - name: Documents match the code (links, API, tables, version)
         run: python ../scripts/check_docs.py
-      - name: Tests (bootstrap an isolated 300-group universe; includes adversarial AI tests)
+      - name: Tests (no network: answers of the sources are recorded or written in the test)
         run: pytest   # quiet mode comes from pyproject addopts; a second -q would hide the pass/fail summary
       - name: Dependency audit (advisory)
         if: matrix.os == 'ubuntu-latest'

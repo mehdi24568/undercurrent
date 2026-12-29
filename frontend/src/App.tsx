@@ -1,82 +1,63 @@
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { useAuth } from "./auth";
-import { Shell } from "./components/Shell";
-import { Loading } from "./components/ui";
-import { Analysis } from "./pages/Analysis";
-import { CaseDetail, Cases } from "./pages/Cases";
-import { ChartPage } from "./pages/ChartPage";
-import { Connected } from "./pages/Connected";
-import { CrossMarket } from "./pages/CrossMarket";
-import { DataPage } from "./pages/DataPage";
-import { Dossier } from "./pages/Dossier";
-import { Entities } from "./pages/Entities";
-import { Exposure } from "./pages/Exposure";
-import { Feed } from "./pages/Feed";
-import { FundPage } from "./pages/Fund";
-import { Investigations } from "./pages/Investigations";
-import { Login } from "./pages/Login";
-import { Models } from "./pages/Models";
-import { Overview } from "./pages/Overview";
-import { Portfolio } from "./pages/Portfolio";
-import { Relationships } from "./pages/Relationships";
-import { Scenarios } from "./pages/Scenarios";
-import { SettingsPage } from "./pages/Settings";
-import { TimelinePage } from "./pages/Timeline";
-import { Value } from "./pages/Value";
-import { RealWorkspace } from "./real/RealWorkspace";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useAppState } from "./api";
+import { Frame, LAST_BOOK } from "./app/Frame";
+import { BookWorkspace } from "./book/BookWorkspace";
+import { setCurrency } from "./book/model";
+import { ErrorBox, Loading } from "./components/ui";
+import { Import } from "./imports/Import";
+import { TablePage, Tables } from "./imports/Tables";
+import { BorrowerPage, Borrowers } from "./lenders/Borrowers";
+import { Lenders } from "./lenders/Lenders";
+import { readStore } from "./lib/storage";
+import { Companies } from "./markets/Companies";
+import { Live } from "./markets/Live";
+import { Markets } from "./markets/Markets";
+import { Onchain } from "./markets/Onchain";
+import { SettingsPage } from "./settings/Settings";
 
-// v0.1 paths kept as redirects so bookmarks and exported links still work
-function Redirect({ to }: { to: string }) {
-  const loc = useLocation();
-  return <Navigate to={`${to}${loc.search}`} replace />;
-}
-
-/** Two workspaces that share a frame and nothing else. The real one opens first; no address leads from one's data to the other's. */
 export function App() {
-  const { pathname } = useLocation();
-  if (pathname === "/") return <Navigate to="/real" replace />;
-  if (/^\/real(\/|$)/.test(pathname)) return <Routes><Route path="/real/*" element={<RealWorkspace />} /></Routes>;
-  return <Sandbox />;
+  return (
+    <Routes>
+      <Route path="/" element={<Start />} />
+      <Route path="/p/:pid/*" element={<BookWorkspace />} />
+      <Route path="/*" element={<General />} />
+    </Routes>
+  );
 }
 
-function Sandbox() {
-  const { user, ready } = useAuth();
-  if (!ready) return <div className="page"><Loading /></div>;
-  if (!user) return <Login />;
+/** Opens the portfolio looked at last. Without any portfolio, the list of lenders is the place to begin. */
+function Start() {
+  const q = useAppState();
+  if (q.data) {
+    const last = readStore(LAST_BOOK), b = q.data.portfolios.find((x) => x.id === last) || q.data.portfolios[0];
+    return <Navigate to={b ? `/p/${b.id}/overview` : "/lenders"} replace />;
+  }
+  return <Frame><div className="page">{q.isError ? <ErrorBox error={q.error} retry={() => q.refetch()} /> : <><p className="muted" role="status">Opening the records. The first start takes a few seconds longer.</p><Loading lines={6} height={18} /></>}</div></Frame>;
+}
+
+/** Pages that belong to no single portfolio. Their amounts are in U.S. dollars, as the filings state them. */
+function General() {
+  setCurrency("USD");
   return (
-    <Shell>
+    <Frame>
       <Routes>
-        <Route path="/overview" element={<Overview />} />
-        <Route path="/feed" element={<Feed />} />
-        <Route path="/portfolio" element={<Portfolio />} />
-        <Route path="/connected" element={<Connected />} />
-        <Route path="/connected/:id" element={<Connected />} />
-        <Route path="/exposure" element={<Exposure />} />
-        <Route path="/fund/:id" element={<FundPage />} />
-        <Route path="/relationships" element={<Relationships />} />
-        <Route path="/entities" element={<Entities />} />
-        <Route path="/cross-market" element={<CrossMarket />} />
-        <Route path="/network" element={<ChartPage />} />
-        <Route path="/analysis" element={<Analysis />} />
-        <Route path="/analysis/:id" element={<Analysis />} />
-        <Route path="/timeline" element={<TimelinePage />} />
-        <Route path="/timeline/:id" element={<TimelinePage />} />
-        <Route path="/scenarios" element={<Scenarios />} />
-        <Route path="/investigations" element={<Investigations />} />
-        <Route path="/investigations/:id" element={<Investigations />} />
-        <Route path="/cases" element={<Cases />} />
-        <Route path="/cases/:id" element={<CaseDetail />} />
-        <Route path="/models" element={<Models />} />
-        <Route path="/data" element={<DataPage />} />
-        <Route path="/value" element={<Value />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/obligor/:id" element={<Dossier />} />
-        <Route path="/book" element={<Redirect to="/portfolio" />} />
-        <Route path="/signals" element={<Redirect to="/feed?view=queue" />} />
-        <Route path="/stress" element={<Redirect to="/scenarios" />} />
-        <Route path="/chart" element={<Redirect to="/network" />} />
-        <Route path="*" element={<div className="page"><h1 className="page-title">Not found</h1><p className="lede">This page does not exist. Use Ctrl K to search.</p></div>} />
+        <Route path="markets" element={<Markets />} />
+        <Route path="markets/companies" element={<Companies />} />
+        <Route path="markets/live" element={<Live />} />
+        <Route path="markets/onchain" element={<Onchain />} />
+        <Route path="lenders" element={<Lenders />} />
+        <Route path="borrowers" element={<Borrowers />} />
+        <Route path="borrowers/:key" element={<BorrowerPage />} />
+        <Route path="import" element={<Import />} />
+        <Route path="tables" element={<Tables />} />
+        <Route path="tables/:id" element={<TablePage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
-    </Shell>
+    </Frame>
   );
+}
+
+export function NotFound() {
+  return <div className="page"><h1 className="page-title">Not found</h1><p className="lede">This page does not exist. Use Ctrl K to search.</p></div>;
 }

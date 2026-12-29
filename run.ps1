@@ -8,10 +8,6 @@ $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 $venvPy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $venvPy)) { Write-Host "Not installed yet. Run .\install.ps1 first." -ForegroundColor Yellow; exit 1 }
-if (-not (Test-Path "artifacts\panel.pkl")) {
-    Write-Host "==> No dataset found: generating it (about two minutes)" -ForegroundColor Cyan
-    & $venvPy -W ignore -m undercurrent bootstrap | Out-Null
-}
 if (-not $NoBrowser) {
     Start-Job -ScriptBlock { param($p) Start-Sleep -Seconds 4; Start-Process "http://127.0.0.1:$p" } -ArgumentList $Port | Out-Null
 }

@@ -14,6 +14,13 @@ describe("styles", () => {
     expect([...used].filter((c) => !styled.has(c))).toEqual([]);
   });
 
+  it("has a rule for every other class, apart from names that only mark a place", () => {
+    const marks = ["assume", "changes", "exposures", "positions", "wide"];
+    const styled = new Set([...css.matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]));
+    const used = new Set([...pages.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)));
+    expect([...used].filter((c) => !styled.has(c) && !marks.includes(c))).toEqual([]);
+  });
+
   it("opens and closes every block", () => {
     expect(css.length).toBeGreaterThan(50_000);
     expect((css.match(/\{/g) || []).length).toBe((css.match(/\}/g) || []).length);

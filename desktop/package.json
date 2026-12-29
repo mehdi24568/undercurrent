@@ -1,8 +1,8 @@
 {
   "name": "undercurrent-desktop",
   "productName": "Undercurrent",
-  "version": "0.5.0",
-  "description": "Undercurrent: cross-market financial intelligence (desktop shell).",
+  "version": "1.0.0",
+  "description": "Undercurrent desktop shell: starts the local server and shows it in a window.",
   "author": "Undercurrent contributors",
   "license": "Apache-2.0",
   "private": true,
