@@ -2,16 +2,18 @@
 
 ## Direction
 
-**A dark analytical canvas.** Undercurrent is used for hours, next to other systems, by people who have to defend a figure afterwards. So the surface is quiet and dark, the structure is made of hairlines instead of cards, and colour is kept for meaning. It copies no existing terminal.
+**A precise instrument.** Undercurrent is used for hours, next to other systems, by people who have to defend a figure afterwards. So the surface is quiet, space separates things instead of boxes, and colour appears only where it says something. It copies no existing terminal.
 
 **Principles**
 
-* **Print facts, colour arithmetic, tint estimates.** Observed values are plain ink, calculated values teal, model estimates violet. This is the same on every page.
-* **One question per view.** The title of each view is the question it answers.
-* **Show the path.** Every amount leads to the records behind it, and every company keeps its context from page to page.
-* **Never colour alone.** Kind, severity and status also have a shape, a dash or a word. Every chart has a table view, a legend or direct labels.
-* **Say what is missing.** An empty state names the missing data. An unknown is never drawn as zero.
-* Risk and status colours are never used for anything else.
+* **One question per view.** The title says what the view answers, and one thing on it comes first.
+* **Show detail when it is asked for.** A figure stands alone with a small mark. Its method, inputs, source line and filing open in a drawer.
+* **Ink is reported, teal is calculated, violet is modelled.** The same on every page.
+* **Never colour alone.** Kind, severity and status also have a shape, a dash or a word.
+* **Say what is missing.** An empty state names the missing data. An unknown is never drawn as zero, and a possible match never looks like a fact.
+* **Say which world it is.** The workspace, *real data* or *synthetic sandbox*, stands at the top of the sidebar in words. The sandbox adds a line on every page.
+
+**What was removed in 0.5.** Card frames around every block, rows of equal key figures, badges that repeated a heading, controls on top of the graph, a permanent legend per chart, monospaced figures, two of the seven navigation areas, and most of the figures in the company bar. The full audit found the same cause behind most of the clutter: everything had the same weight.
 
 ## Brand
 
@@ -36,54 +38,55 @@ The brand colours are Deep Fjord `#142B36`, Deep Petrol `#1E5960`, Mineral Teal 
 
 Dark is the default. Light is stepped separately, not inverted. Values: `frontend/src/styles/app.css`.
 
-| Role | Dark | Light |
+| Role | Dark (graphite) | Light (paper) |
 |---|---|---|
-| Page, surface, raised | `#0B0F17`, `#101722`, `#162030` | `#F4F6F9`, `#FFFFFF`, `#EAEEF3` |
-| Ink, secondary, muted | `#F1F5F9`, `#A3B1C4`, `#7E8CA1` | `#0F1A2A`, `#44546A`, `#5C6B80` |
-| Accent | `#2DD4BF` | `#00897B` |
+| Page, surface, raised | `#111315`, `#17191C`, `#1F2226` | `#F8F8F6`, `#FFFFFF`, `#F0F0ED` |
+| Ink, secondary, muted | `#ECEEF0`, `#AEB4BB`, `#8B929A` | `#17191C`, `#4B5158`, `#666D75` |
 
-**Evidence.** Each kind has a colour, a shape and a word.
+**Kinds of figure.** Each has a mark, a colour and a word.
 
 | Kind | Mark | Dark | Light |
 |---|---|---|---|
-| Observed | filled square | `#E2E8F0` | `#16243A` |
-| Calculated | open circle | `#17A893` | `#00897B` |
-| Model | diamond | `#A77BF3` | `#7C4FD8` |
-| Assumption | dashed square | `#94A3B8` | `#6B7A8F` |
+| Reported, normalised | filled square | `#DFE3E7` | `#2B2F34` |
+| Calculated | open circle | `#259C8A` | `#008370` |
+| Inferred | dashed circle | `#259C8A` | `#008370` |
+| Modelled | diamond | `#9A82E0` | `#6D52C4` |
+| Not available | short dash | muted ink | muted ink |
 
-**Exposure.** One hue, because it is one amount at different distances: direct `#2DD4BF`, through funds `#12766C`, connected companies hatched `#17A893` (light: `#00897B`, `#6FBFB6`, `#00897B`).
+**Exposure.** Direct is ink, because it is reported. Everything reached through a fund or the joint venture is teal, because it is calculated. Connected companies are hatched, because the connection is inferred.
 
-**Losses.** Today's book `#2F9FD6`, under stress `#D9812B` (light: `#1677A8`, `#C2600F`).
+**Scenarios.** Baseline blue `#4A93CF`, stressed orange `#D5803A` (light: `#2A6FB0`, `#BB5C14`). Used in scenario views only.
 
-**Status.** Watch `#F59E0B`, high `#F97316`, critical `#EF4444`, settled `#10B981`, each with its own ink for text.
+**Status.** Watch, high and critical, each with a word and its own ink. Red is kept for genuinely critical states.
 
-The pairs that a reader has to tell apart (calculated and model, today and stress, two series) pass a palette check for lightness, chroma, colour-vision deficiency and contrast in both themes.
+Colours that share a chart (calculated and modelled, baseline and stressed) pass a palette check for lightness, chroma, colour-vision deficiency and contrast in both themes. Blue and violet are too close for some readers, so they never form two series of one chart.
+
+**Links** are ink with a quiet underline. They carry no colour, so teal keeps its meaning.
 
 ## Typography
 
-Inter for text and JetBrains Mono for figures, dates and identifiers, with tabular numerals. Both are bundled, so nothing is loaded from the internet.
+Inter for text and figures, with tabular numerals, so columns align. JetBrains Mono only for identifiers, source cells and checksums. Both are bundled, so nothing is loaded from the internet. Titles have one weight. No text is smaller than 11 px. Dates have one form everywhere: *30 Sep 2026*.
 
 ## Layout and navigation
 
-* **Seven areas** in the sidebar: portfolio, intelligence, entities and relationships, financial analysis, scenarios and stress, investigations and decisions, data quality and evidence. Below 1180 px it collapses to icons, on phones it becomes a drawer.
-* **Company bar.** Once a company is chosen, a bar under the top line keeps its exposure, group total and default probability in sight. It leads to the dossier, exposure, relationships, timeline, financials, tail loss and investigation of the same company.
-* **Top line.** Search (Ctrl K), the date up to which data is known, the synthetic-data mark, assistant, theme and user. The synthetic-data mark is on every page.
-* Drawers show a source record without leaving the view.
-* Filters and choices are part of the address, so a view can be linked and reopened.
+* **Workspace switch** at the top of the sidebar: WhiteHorse Finance (real data) or Halvane Bank (synthetic sandbox).
+* **Five areas,** the same in both: Portfolio, Exposure, Relationships, Monitoring, Analysis. The pages of an area appear only while it is open. Sources, data and settings sit quietly below.
+* **Context.** In the real workspace, the top line holds the balance date and *As known on*. Both follow every link. In the sandbox, the chosen company has a bar with links to all its views.
+* **Drawers** show a source record without leaving the view. Filters and choices are part of the address, so a view can be linked and reopened.
+* Below 900 px the sidebar becomes a drawer. On phones, tables keep the columns that decide and the relationship graph starts as a list.
 
 ## Signature views
 
-* **Connected exposure:** a waterfall drawn as a ledger. Each row is a step on one money scale and starts where the last one ended. The 10% threshold and the 25% limit cross all rows.
-* **Relationship graph:** the chosen party in the middle, creditors and owners on the left, dependants and holdings on the right. Branches are named and opened one at a time. Position has a meaning, so the picture is the same each time.
-* **Credit timeline:** a lane for each kind of evidence above the measures, on one time scale. A tail joins the day something happened to the day we could know it. The future is hatched and holds only estimates.
-* **Loss shift:** both distributions on one scale. Arrows show how far expected loss, the 99% loss and the average of the worst 1% of years move.
-* **Contagion map:** the whole book by degree of connection, with contagion from any company.
-* **Exposure ledger:** one row per source record, with the bridge from source amount to exposure in a drawer.
+* **Exposure:** a waterfall drawn as a ledger. Each row is a step on one money scale and starts where the last one ended, with the records behind it beside or below.
+* **Relationships:** the chosen party in the middle or at the left, with direction and distance from left to right. Solid lines are stated in a record, dashed ones are possible matches. The evidence stands beside the graph, never on top of it.
+* **Timeline:** when something happened and when it became public are two marks joined by a line. Events that the filings cannot date say so.
+* **Scenarios:** assumptions on the left, the reported and the changed amount on one scale, then who contributes how much.
+* **Contagion map (sandbox):** the whole book by degree of connection, with contagion from any company.
 
 ## Verification of rendered screens
 
 The documented screens are captured from the running application by `scripts/capture_screenshots.mjs` at 1440 × 900 in the dark theme.
 
-Every page was opened at 1600 × 950 in the dark theme and inspected by eye. The four signature views, the overview, the ledger, the investigations and the models page were also inspected in the light theme, and the main views at 1366, 1180 and 390 px. A script checked each of them for sideways overflow and console errors. That pass fixed crowded scale marks, names running into bars, a figure cut in half, labels crossing a limit line, a missing loading state and two charts that ran past their frame on a phone.
+For version 0.5, all 32 pages of both workspaces were captured at 1440 × 900, 1280 × 800, 1024 × 768 and 390 × 844, in both themes. Each was inspected by eye at 1440, and most of them at the other sizes. A script measured every capture for sideways overflow, text under 11 px, contrast below 4.45, cut-off text without a tooltip, and failed requests. Drawers, menus, search, empty lists, a missing company, a date before the first filing and *As known on* were opened and checked as well. That pass fixed, among others, a cut-off workspace menu, a phone menu under its own shade, a graph with its last row hidden, and squeezed page titles.
 
-On a phone the two widest charts scroll inside their frame and the relationship graph starts as a table. The product is made for a desktop screen. No screen-reader user has tested it.
+On a phone, wide tables scroll inside their frame. The product is made for a desktop screen. No screen-reader user has tested it.

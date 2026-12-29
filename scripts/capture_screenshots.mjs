@@ -5,7 +5,8 @@
 //   node scripts/capture_screenshots.mjs [--url http://127.0.0.1:8000] [--out docs/screenshots]
 //
 // Needs Node.js 22 or later and Edge or Chrome (--browser PATH for another Chromium). It opens a headless browser
-// with an empty profile, signs in as the demonstration personas and saves what each page shows.
+// with an empty profile and saves what each page shows. The real-data pages need no sign-in; the sandbox pages are taken
+// as the demonstration personas. --only NAME[,NAME] takes a part of the list.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,7 +17,16 @@ const base = opt("url", "http://127.0.0.1:8000").replace(/\/$/, "");
 const out = opt("out", "docs/screenshots");
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw new Error("Only a server on this computer can be captured.");
 
+const JUNIPER = "1552198%3AJuniperLandscapingHoldingsLLCMember", TELESTREAM = "1552198%3ATelestream2LlcTelestreamHoldingsCorporationMember";
+// name, persona (none for real data), address, and what to press before the picture is taken
 const PAGES = [
+  ["real-overview", null, "/real"],
+  ["real-exposure", null, `/real/exposure/${JUNIPER}`],
+  ["real-relationships", null, `/real/relationships?focus=${TELESTREAM}`],
+  ["real-changes", null, "/real/changes"],
+  ["real-timeline", null, `/real/timeline?company=${JUNIPER}`],
+  ["real-scenario", null, "/real/scenarios", ".presets button"],
+  ["real-checks", null, "/real/sources", ".filings .rowname"],
   ["connected", "analyst", "/connected/1"],
   ["relationships", "analyst", "/relationships?node=G1"],
   ["timeline", "analyst", "/timeline/1"],
@@ -72,10 +82,12 @@ try {
   fs.mkdirSync(out, { recursive: true });
   const tokens = {};
   let script = null;
-  for (const [name, user, url] of PAGES) {
-    tokens[user] ??= await login(user);
+  const only = opt("only", "").split(",").filter(Boolean);
+  for (const [name, user, url, press] of PAGES) {
+    if (only.length && !only.includes(name)) continue;
+    if (user) tokens[user] ??= await login(user);
     if (script) await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script });
-    script = (await send("Page.addScriptToEvaluateOnNewDocument", { source: `sessionStorage.setItem("uc.token", ${JSON.stringify(tokens[user])})` })).identifier;
+    script = (await send("Page.addScriptToEvaluateOnNewDocument", { source: user ? `sessionStorage.setItem("uc.token", ${JSON.stringify(tokens[user])})` : "sessionStorage.clear()" })).identifier;
     await send("Page.navigate", { url: base + url });
     let settled = 0;
     for (let i = 0; settled < 6; i++) {   // a heading and no placeholder for a second and a half
@@ -85,6 +97,10 @@ try {
     }
     const shown = await evaluate("location.pathname + location.search");
     if (!shown.startsWith(url.split(/[?#]/)[0])) throw new Error(`${url} was redirected to ${shown}`);
+    if (press) {
+      if (!await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(press)}); e?.click(); return !!e; })()`)) throw new Error(`${url} has no ${press}`);
+      await wait(600);
+    }
     const { data } = await send("Page.captureScreenshot", { format: "webp", quality: 88 });
     const file = path.join(out, `${name}.webp`);
     fs.writeFileSync(file, Buffer.from(data, "base64"));

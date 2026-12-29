@@ -2,7 +2,35 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] — not released yet
+## [0.5.0] — not released yet
+
+Undercurrent opens on a real portfolio. The interface was redesigned around five questions, and the synthetic bank moved into a sandbox of its own.
+
+### Added
+- **Real-data workspace:** the investments of WhiteHorse Finance, Inc. from 18 SEC filings over 17 balance dates. Overview, positions, exposure by borrower, relationships, changes, timeline and scenarios, in a store separate from the synthetic data.
+- **Look-through on real records:** loans held by the lender's joint venture are allocated to their borrowers, once.
+- **Evidence behind every figure:** its kind (reported, normalised, calculated, inferred, modelled, not available), its method, the source line and the filing.
+- **As known on:** a past date hides every filing, and every amendment, that was not public yet.
+- **Checks:** each filing is compared with the totals the company reported. 253 results are stored, and differences stay visible.
+- **Refresh:** finds new SEC data sets by itself, reads only the parts it needs, and changes nothing if it fails.
+- `python -m undercurrent real status | refresh | check` and `scripts/real_workflow.py`, a read-only walk through the workspace that recomputes its totals.
+
+### Changed
+- **Navigation:** five areas instead of seven, the same in both workspaces: Portfolio, Exposure, Relationships, Monitoring, Analysis. Pages of an area appear only while it is open.
+- **Visual system:** graphite and paper themes, one typeface for text and figures, and colour only where it carries meaning. Fewer boxes, badges and repeated labels. Evidence and filters open on demand.
+- The start page is the real portfolio. Signing in is needed for the sandbox only.
+- The contagion map has its controls above the graph instead of on top of it. Wide tables scroll inside their frame on small screens.
+
+### Corrected
+- **Audit log:** two actions in the same instant no longer link to the same predecessor. The chain check then reported tampering that had not happened. The entries themselves were always complete. A database that already contains such a fork still shows it, now with the reason instead of an accusation.
+
+### Not included
+- No default model, rating or expected loss is applied to real companies.
+- The real positions have not been compared with the original filing documents yet. That needs a contact line for the SEC.
+
+## [0.4.0] — not released
+
+Merged on 28 December 2026 and never published as a package.
 
 Four connected views, a new visual language and a navigation by question. No new data and no change to the credit model.
 

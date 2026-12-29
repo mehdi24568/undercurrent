@@ -16,10 +16,15 @@ The significant decisions behind Undercurrent, what they cost, and everything th
 | P8 | A difference between outside records and a debt schedule is an open question | The records cannot tell undisclosed debt from another name, timing or another lender | No verdict where a user may expect one |
 | P9 | An empty investigation list offers questions, chosen by rule, instead of sample cases | A sample case would claim work that nobody did | The first screen is less full |
 | P10 | The interface makes no claim that relationships improve the default model | The measured effect is not distinguishable from zero | Their use for exposure and hidden debt has to be shown instead |
+| P11 | The application opens on real filings. The synthetic bank is a sandbox beside it | A product about evidence should start with evidence | Alerts, investigations and default models exist only in the sandbox |
+| P12 | No default probability, rating or expected loss on real companies | The filings give no accounts and no outcomes. A model could not be tested | A thinner analysis than a user may expect |
+| P13 | Five areas instead of seven, the same in both workspaces. Evidence opens from a figure instead of standing beside it | The earlier screens showed everything at once | Two clicks to some details that used to be visible |
+| P14 | One lender, checked, before many | 201 are available, but each tags its schedule differently | No comparison between lenders yet |
+| P15 | Exposure through the joint venture is WhiteHorse's invested amount, spread over the venture's loans | It adds up to the reported investments, so nothing counts twice | The accounting loss could be larger, because the venture borrows. That amount is shown separately |
 
 ## B. Architecture decisions
 
-See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: exposure as a per-record ledger, recorded time on every source, uncertain names linking nothing, merges as a reversible overlay, a public-ledger client that can only read, and a verifier that does not care who wrote the text.
+See [ARCHITECTURE.md](ARCHITECTURE.md#7-decisions). The most consequential: exposure as a per-record ledger, recorded time on every source, uncertain names linking nothing, merges as a reversible overlay, a public-ledger client that can only read, and a verifier that does not care who wrote the text.
 
 ## C. Quantitative decisions
 
@@ -40,6 +45,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 | Q13 | *When did the model see it?* is answered only by a model that never saw the period | Today's model has learned from those quarters and would look better than it was |
 
 ## D. Known limitations
+
+**Real data** (more in [REAL_DATA.md](REAL_DATA.md#11-what-it-cannot-tell))
+* The positions come from the SEC's data sets. No filing has been compared line by line with its original document yet, because the SEC serves the archive only to clients that declare a contact.
+* One cost total is $3,384,000 higher than the positions behind it. The likely loan is known, the reason is not proved.
+* Which schedule a line belongs to follows from the tags it carries. The rule was established for this filer and confirmed by its totals. It would not hold for another one.
+* The filings do not say which loans are on non-accrual, why a loan disappeared, or who owns a borrower.
+* A refresh against the SEC with a declared contact was not run in this version. The bundled records were read with the same reader and a neutral client name. Discovery, errors and retries are covered by tests with simulated answers.
 
 **Data and models**
 * All bank data is synthetic. Results show recovery of a known process, not real performance.
@@ -80,7 +92,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#6-decisions). The most consequential: expo
 * The start-up test on each platform installs the app, waits for the interface, checks that other programs are refused, and checks that closing the app stops the service. It does not click through the product.
 * When the desktop app closes, it ends the service. Saved data is safe, but a request in progress is lost.
 * Elapsed times on the Value page are not effort.
-* The interface was checked in Chromium-based browsers only, at desktop and phone width. Firefox, Safari and assistive technology were not tested.
+* The interface was checked in Chromium-based browsers only, at 1440, 1280, 1024 and 390 pixels. Firefox, Safari and assistive technology were not tested.
 
 ## E. Before use with real institutional data
 

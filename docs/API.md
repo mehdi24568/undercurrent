@@ -2,7 +2,7 @@
 
 The interface uses this HTTP API and nothing else. Interactive documentation with every field is served at `/docs` while the server runs.
 
-* **Base:** `http://127.0.0.1:8000/api`. JSON in and out, amounts in USD millions, ratios as fractions, quarters as `2026Q3`.
+* **Base:** `http://127.0.0.1:8000/api`. JSON in and out, ratios as fractions. Amounts are USD millions and quarters look like `2026Q3`, except under `/api/real`: amounts there are USD as filed, and dates are `2026-09-30`.
 * **Sign in:** `POST /api/auth/login` returns a token. Send it as `Authorization: Bearer <token>`.
 * **Desktop app:** every request must also carry the session token created by the app. Others get `403`.
 * **Errors:** `401` not signed in, `403` not allowed, `404` unknown, `409` conflicts with the current state, `413` file too large, `422` invalid input, `429` live read repeated too soon, `502` public node unreachable.
@@ -20,6 +20,33 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/ledger?limit=5" -Headers @{ Authori
 | `analyst` | read, and: review alerts, investigate, write and submit cases, decide on names and merges, upload, import, run scenarios, read the public ledger |
 | `credit_officer` | everything an analyst may, and approve or return work done by others |
 | `admin` | everything above, and settings, value assumptions, backups, restore, reset, analytics |
+
+## Real data
+
+Public SEC records from their own store. Nothing here reads the sandbox. Details: [REAL_DATA.md](REAL_DATA.md).
+
+* *Reader*: nobody has to sign in while the server runs in demo mode, because the records are public. In password mode, any signed-in role.
+* *Operator*: in demo mode, a request from the application itself, which sends the header `X-Undercurrent`. In password mode, analyst or higher.
+* `period` chooses a balance date. `known` hides every filing that was not public yet on that day.
+* Each figure is an object with `value`, `unit`, `kind`, `how`, `source`, `inputs` and `filing`. `kind` is reported, normalized, calculated, inferred, modelled or unavailable.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /api/real/context` | reader | Lender, balance dates, data sets, retrieval date, last refresh |
+| `GET /api/real/portfolio` | reader | Headline figures, points to look at first, largest borrowers, history |
+| `GET /api/real/positions` | reader | Every position of a balance date, own and in the joint venture |
+| `GET /api/real/positions/{pid}` | reader | One position: each source cell, how it was read, file, line, checksum, history |
+| `GET /api/real/exposures` | reader | Exposure by borrower: direct, through the venture, total |
+| `GET /api/real/exposure` | reader | One borrower (`issuer`): steps, records and history |
+| `GET /api/real/relationships` | reader | Recorded links and possible matches around one entity (`focus`) |
+| `GET /api/real/changes` | reader | A balance date against the one before |
+| `GET /api/real/timeline` | reader | Dated changes with the day each became public, for the lender or one borrower |
+| `GET /api/real/sources` | reader | Filings, checks, data sets and columns |
+| `GET /api/real/library` | reader | Other lenders in the data sets, counts only |
+| `GET /api/real/search` | reader | Find a borrower |
+| `POST /api/real/scenario` | reader | Apply stated markdowns to reported fair values. Nothing is stored |
+| `POST /api/real/refresh` | operator | Look for new data sets and add them. Needs `SEC_USER_AGENT` |
+| `POST /api/real/filings/{accession}/check` | operator | Compare a filing with its original document. Needs `SEC_USER_AGENT` |
 
 ## Session and book
 

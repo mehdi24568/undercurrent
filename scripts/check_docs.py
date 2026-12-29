@@ -2,7 +2,7 @@
 
 * every relative link and image points at a file that exists, and every ``#anchor`` at a heading that exists;
 * every API route in the code is listed in docs/API.md with the right method and permission, and nothing else is;
-* every database table is described in docs/DATA_DICTIONARY.md;
+* every database table, of the sandbox and of the real-data store, is described in docs/DATA_DICTIONARY.md;
 * the version named in the changelog matches the code.
 
 Usage:  python scripts/check_docs.py        (exit code 1 if something is out of step)
@@ -58,7 +58,8 @@ def code_routes() -> dict[str, str]:
         for m in re.finditer(r"@router\.(get|post|put|patch|delete)\(\"([^\"]*)\".*?\)\s*\n(?:async )?def \w+\((.*?)\):\n", src, re.S):
             perm = re.search(r"require\(\"(\w+)\"\)", m[3])
             who = perm[1] if perm else "any" if "current_user" in m[3] else "none"
-            routes[f"{m[1].upper()} {(prefix[1] if prefix else '')}{m[2]}"] = AUDIENCE.get(who, "analyst")
+            real = "operator" if "operator_access" in m[3] else "reader" if "Depends(reader)" in m[3] else None  # routes_real.py
+            routes[f"{m[1].upper()} {(prefix[1] if prefix else '')}{m[2]}"] = real or AUDIENCE.get(who, "analyst")
     return routes
 
 
@@ -72,7 +73,8 @@ def check_api() -> list[str]:
 
 
 def check_tables() -> list[str]:
-    tables = re.findall(r"__tablename__ = \"(\w+)\"", (ROOT / "backend" / "undercurrent" / "db.py").read_text(encoding="utf-8"))
+    pkg = ROOT / "backend" / "undercurrent"
+    tables = [t for f in (pkg / "db.py", pkg / "real" / "store.py") for t in re.findall(r"__tablename__ = \"(\w+)\"", f.read_text(encoding="utf-8"))]
     text = (ROOT / "docs" / "DATA_DICTIONARY.md").read_text(encoding="utf-8")
     return [f"docs/DATA_DICTIONARY.md: table {t} is not described" for t in tables if f"`{t}`" not in text]
 

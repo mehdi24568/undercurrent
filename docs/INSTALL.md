@@ -37,11 +37,11 @@ macOS or Linux:
 ./install.sh && ./run.sh
 ```
 
-Open http://127.0.0.1:8000. The install script creates `.venv`, writes `.env` with a random signing key, builds the interface, generates the sample data and trains the models. The data and model step took about two minutes on the development laptop.
+Open http://127.0.0.1:8000. The real-data workspace opens without signing in. On first use it unpacks the SEC records that ship with the application, which takes a few seconds. The switch at the top of the sidebar leads to the synthetic sandbox. The install script creates `.venv`, writes `.env` with a random signing key, builds the interface, generates the sample data and trains the models. The data and model step took about two minutes on the development laptop.
 
 Add `-Dev` (Windows) for the test tools. On macOS, LightGBM needs OpenMP: `brew install libomp`.
 
-**Personas in demo mode**
+**Personas of the sandbox in demo mode**
 
 | Name | Username | Role |
 |---|---|---|
@@ -71,17 +71,19 @@ Every setting is optional. `.env.example` lists them all.
 | `UC_DATA_DIR`, `UC_ARTIFACT_DIR` | `./data`, `./artifacts` | Where data and models are stored |
 | `UC_SEED`, `UC_N_GROUPS` | `20261122`, `600` | Sample data. 150 to 3,000 groups |
 | `AI_PROVIDER` | `none` | `ollama` for a local model. See [AI_GOVERNANCE.md](AI_GOVERNANCE.md) |
+| `SEC_USER_AGENT` | empty | Your contact line for the SEC, for example `Your organisation contact@example.org`. Needed to look for new data sets and to check filings against their originals. Without it nothing is requested. See [REAL_DATA.md](REAL_DATA.md#10-refresh-and-reproduce) |
 | `UC_CHAIN_LIVE` | `true` | `false` turns off reading public contracts |
 | `UC_CHAIN_RPC_URL` | public node | Your own Ethereum node |
 | `UC_MAX_UPLOAD_MB` | `10` | Upload limit |
 
-Commands: `python -m undercurrent bootstrap | analytics | serve | info | verify-audit | set-password`.
+Commands: `python -m undercurrent bootstrap | analytics | serve | info | verify-audit | set-password | real`. The last one takes `status`, `refresh` or `check <filing>`.
 
 ## 5. Upgrade, back up, reset
 
 * **Upgrade:** install the new version over the old one, or pull and run the install script again. Missing tables and columns are added at start-up. If *Settings* says that a refresh is pending, an administrator presses *Re-run analytics*.
 * **v0.2 to v0.3:** a v0.2 database opens and keeps your records. Press *Re-run analytics* once. The new sources (bonds, guarantees, collateral, derivatives, digital assets) are only there after *Settings → Rebuild dataset*. That replaces the sample data and all workflow records. Make a backup first if you want to keep them.
 * **v0.3 to v0.4:** nothing to convert. Stress runs from v0.3 stay readable and are marked *data or method changed*, because the stress method was corrected. Run the scenario again, or press *Re-run analytics*.
+* **v0.4 to v0.5:** nothing to convert. The sandbox keeps its data. The real workspace creates its own database beside it. Old addresses still open the sandbox pages they named.
 * **Back up and restore:** *Settings → Backups*. A restore is applied at the next start.
 * **Reset:** *Settings → Reset demo workflow* clears cases, investigations and reviews, and keeps data and models.
 
@@ -96,8 +98,11 @@ The same seed gives the same data, models and results.
 .\.venv\Scripts\python -m undercurrent serve
 ```
 
-In a second window, walk through the complete workflow (19 checked steps), then capture the screenshots of the documentation. The second script needs Node.js 22 and Edge or Chrome.
+In a second window, walk through the real workspace (15 checked steps, read-only) and the complete sandbox workflow (19 checked steps). Then capture the screenshots of the documentation, which needs Node.js 22 and Edge or Chrome.
 
+```powershell
+.\.venv\Scripts\python scripts\real_workflow.py
+```
 ```powershell
 .\.venv\Scripts\python scripts\demo_workflow.py --leave-open
 ```
@@ -122,6 +127,8 @@ node scripts\capture_screenshots.mjs
 | *DLL load failed … filename or extension is too long* | Windows path limit. Move the project to a short folder such as `C:\src\undercurrent` |
 | `libomp.dylib` not found (macOS) | `brew install libomp` |
 | Signed out after every restart | Set `UC_SECRET_KEY` in `.env` |
+| *The SEC asks automated clients to identify themselves* | Set `SEC_USER_AGENT` in `.env` to your own contact line and restart. The stored records keep working without it |
+| *The SEC refused this request* | The contact line is missing or not accepted. Check `SEC_USER_AGENT` |
 | *Read the current state* fails with 502 | No network, or the public node is busy. The last stored values stay on screen. Try again later or use your own node |
 | *Try again in … seconds* | The public node is shared, so live reads are at least 15 seconds apart |
 | Ollama is shown as unavailable | Start Ollama, pull a model, then use *Settings → Local AI → Test connection*. Everything else keeps working |

@@ -1,6 +1,6 @@
 # Methodology
 
-How Undercurrent calculates exposure, links names, analyses the network, runs stress tests and raises alerts. Credit models have their own document: [MODEL_CARD.md](MODEL_CARD.md). Measured results: [RESULTS.md](RESULTS.md).
+How the **synthetic sandbox** calculates exposure, links names, analyses the network, runs stress tests and raises alerts. The rules of the real workspace are much simpler and stand in [REAL_DATA.md](REAL_DATA.md): sums of reported positions, one allocation rule and markdowns chosen by the user. None of the models below is applied to real companies. Credit models have their own document: [MODEL_CARD.md](MODEL_CARD.md). Measured results: [RESULTS.md](RESULTS.md).
 
 Amounts are USD millions unless stated. Everything marked *assumption* was chosen by us, not estimated from data.
 

@@ -14,7 +14,7 @@ Please report suspected vulnerabilities privately, using GitHub's **private vuln
 * **No financial action.** The product cannot trade, pay, hold assets, sign transactions or handle private keys, and the assistant has no tool that changes data.
 * **Typed uncertainty.** Claims are observed, calculated, model, inference, hypothesis, recommendation or missing. Hypotheses come with benign alternatives, and the memo never asserts fraud.
 * **Not an AML or financial-crime system.** Investigations are analytical workspaces. Regulated financial-crime processes need dedicated controls, validation and regulatory assessment.
-* **Synthetic data** is labelled on every page and in every export.
+* **Synthetic data** is labelled on every page and in every export of the sandbox. The real workspace holds public SEC records in a separate database, and a missing record is reported, never replaced.
 
 ## Authentication and authorisation
 
@@ -23,6 +23,7 @@ Please report suspected vulnerabilities privately, using GitHub's **private vuln
 | `UC_AUTH_MODE=demo` (default) | Persona sign-in without a password, for local demonstration only. The server binds to `127.0.0.1`. |
 | `UC_AUTH_MODE=password` | Passwords hashed with scrypt (n = 2¹⁴, r = 8, p = 1, 16-byte salt); set them with `python -m undercurrent set-password`. |
 
+* **Real workspace in demo mode:** readable without signing in, because the records are public. Looking for new data and checking a filing need a header that other websites cannot send unasked. In password mode, reading needs a sign-in and both actions need the analyst role.
 * Session tokens are HMAC-SHA256-signed with `UC_SECRET_KEY`, carry user, role, expiry and a random ID, and are compared in constant time. The desktop app generates a persistent secret on first run (`config.json` in the user-data folder, file mode 0600 where supported).
 * **Roles:** `viewer` (read-only), `analyst` (triage, investigations, cases, uploads, imports, entity decisions and merges, scenarios, public-ledger readings), `credit_officer` (also approve and return), `admin` (also AI settings, value baselines, backups, restore, demo reset, analytics re-run). Every mutating endpoint declares its permission, and tests cover refusals. The list is in [docs/API.md](docs/API.md).
 
@@ -50,14 +51,15 @@ Please report suspected vulnerabilities privately, using GitHub's **private vuln
 
 ## Outbound connections
 
-The product makes no connection on its own. There are two that a person can start:
+The product makes no connection on its own. There are three that a person can start:
 
 | Connection | Sent | Controls |
 |---|---|---|
+| SEC (`www.sec.gov`, `data.sec.gov`), on *Look for new data* or a check of a filing | The contact line you set as `SEC_USER_AGENT`, and which public files to read. The SEC also sees your network address | Off until the contact line is set. These two addresses only, HTTPS with certificate checks, at least 0.25 s between requests, four attempts, archive checksums, one refresh at a time |
 | Public Ethereum node, on *Read the current state* | Which public contracts to read. The operator also sees your network address | HTTPS with certificate checks, four read methods allowed in code, reply limit 512 KB, one reading at a time and at most every 15 seconds, audit entry. Off with `UC_CHAIN_LIVE=false` |
 | Language model, if an administrator configured one | The question and the selected evidence | Loopback only, unless remote addresses are explicitly allowed |
 
-Replies from a node are untrusted input: lengths and types are checked, token names are treated as text, and nothing from the ledger is ever executed.
+Files from the SEC are parsed as text or as XML without entities, and are never executed. Replies from a node are untrusted input: lengths and types are checked, token names are treated as text, and nothing from the ledger is ever executed.
 
 ## AI-specific controls
 

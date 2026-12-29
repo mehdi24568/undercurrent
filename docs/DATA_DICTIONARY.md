@@ -160,6 +160,25 @@ A ratio with missing inputs is missing. It is never filled in.
 | `app_setting` | Runtime settings. No secrets |
 | `upload` | Uploaded packages and CSV imports with row results |
 
-## 10. Migration
+## 10. The real-data store
+
+A database file of its own, `real.db`. Meaning and checks: [REAL_DATA.md](REAL_DATA.md). Amounts are USD as filed.
+
+| Table | Content |
+|---|---|
+| `artifact` | A published file or API answer: provider, address, size, checksum, publication date, retrieval date. Cannot be changed |
+| `raw_row` | One source line by column name, with line number and SHA-256. Cannot be changed |
+| `source_column` | Every column seen, when it first and last appeared, and the field it is read into, if any |
+| `filer` | The reporting lender |
+| `filing` | One report: form, balance date, filing date, `accepted`, `available`, and the filing it amends |
+| `issuer` | A portfolio company. The key is the filer's own tag |
+| `position` | One line of a schedule for one date in one filing: `schedule` (own, venture, repeat), terms, amounts, and the lines it was read from |
+| `fact` | A total or ratio the filer reported, used for checks and headline figures |
+| `reconciliation` | Result of one check: expected, found, difference, status, note |
+| `candidate` | A possible identity between two companies or with a register entry. Never used in a total |
+| `coverage` | Which lenders each data set holds, with counts |
+| `refresh` | Each attempt to look for new data, with its result |
+
+## 11. Migration
 
 `db.migrate()` runs at start-up. It creates missing tables, adds missing columns and records the change. It never drops or rewrites data. A test opens a database in the old schema and checks this.

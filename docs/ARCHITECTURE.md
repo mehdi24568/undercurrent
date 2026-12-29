@@ -2,7 +2,33 @@
 
 Undercurrent is a **modular monolith**: one Python service that also serves the web interface, one relational database, and local model files. The desktop edition wraps the same service in an Electron shell. There are no microservices, queue or graph database, because this size does not need them.
 
-## 1. Layers
+## 1. Two workspaces
+
+One service holds two worlds that cannot reach each other.
+
+| | Real data | Synthetic sandbox |
+|---|---|---|
+| Code | `real/`, `api/routes_real.py` | Everything else |
+| Database | `real.db`, 12 tables, always SQLite | `undercurrent.db` or PostgreSQL, 48 tables |
+| Paths | `/api/real/…`, pages under `/real` | All others |
+| Sign-in | None in demo mode, because the data is public. The usual sign-in in password mode | Always |
+
+`real/` does not import the synthetic world, and no route reads from both. A missing real record is an error with a reason. There is no code path that would show a synthetic one in its place.
+
+```mermaid
+flowchart LR
+  S["SEC BDC data sets<br/>EDGAR company facts"] --> C["sec.py<br/>range reads, pauses, checksums"]
+  C --> R[("artifact, raw_row<br/>written once, protected by triggers")]
+  R --> P["reading.py, ingest.py<br/>lines → positions, issuers"]
+  P --> K["checks against<br/>reported totals"]
+  K --> V["views.py<br/>one answer per question"]
+  V --> A["scenario.py<br/>stated assumptions"]
+  V & A --> U["/api/real → frontend/src/real"]
+```
+
+`raw_row` keeps each source line. Everything after it is derived and rebuilt from it when a new data set arrives or a rule changes. Every figure leaves `views.py` with its kind, method, inputs and filing, and the interface only prints it.
+
+## 2. The sandbox in layers
 
 ```mermaid
 flowchart TB
@@ -52,11 +78,12 @@ flowchart TB
 
 Every page reads the same tables, ledger, alerts and evidence. No screen calculates its own version of a figure.
 
-## 2. Backend (`backend/undercurrent/`)
+## 3. Backend (`backend/undercurrent/`)
 
 | Module | Responsibility |
 |---|---|
 | `config.py`, `db.py` | Settings; tables, sessions, additive migration |
+| `real/` | The real workspace: reading published files, positions, checks, views, scenarios, its own store and the bundled records |
 | `synth/` | Generated bank world: raw files plus separate truth files used only for evaluation |
 | `ingest/` | Label mapping, unit scaling, accounting checks, provenance |
 | `entities/` | Normalising, blocking, scoring, benchmarks |
@@ -69,31 +96,32 @@ Every page reads the same tables, ledger, alerts and evidence. No screen calcula
 
 Dependencies point one way: `api → services → analytics → db`. Analytics know nothing about users, HTTP or language models.
 
-## 3. State and refresh
+## 4. State and refresh
 
-`api/state.py` holds the book, ledger, graph and current alerts in memory. A change that affects exposure, such as confirming a name, reloads the book and recalculates the ledger. Loss figures are simulated again with the same seed. PDs and alerts need a longer run, so they are marked as out of date until it finishes. The interface shows that.
+**Real workspace.** Answers are computed from the store at each request. A refresh runs in one transaction: it adds everything or changes nothing.
 
-## 4. Frontend (`frontend/src/`)
+**Sandbox.** `api/state.py` holds the book, ledger, graph and current alerts in memory. A change that affects exposure, such as confirming a name, reloads the book and recalculates the ledger. Loss figures are simulated again with the same seed. PDs and alerts need a longer run, so they are marked as out of date until it finishes. The interface shows that.
 
-React, TypeScript and TanStack Query.
+## 5. Frontend (`frontend/src/`)
 
-| Group | Pages |
-|---|---|
-| Portfolio | Overview, Connected exposure, Positions, Exposure ledger, Cross-market |
-| Intelligence | Intelligence feed |
-| Entities & relationships | Relationship graph, Entity registry, Contagion map |
-| Financial analysis | Financials, Credit timeline |
-| Scenarios & stress | Scenario studio |
-| Investigations & decisions | Investigations, Decision cases |
-| Data quality & evidence | Data & audit, Models & evidence, Value. Settings sits below the menu |
+React, TypeScript and TanStack Query. Both workspaces share the frame (`components/Frame.tsx`), the five areas (`components/nav.ts`) and the styles.
 
-The company dossier and the fund page open from any of them. The chosen company is kept in one place (`lib/entity.tsx`), so its bar and its links are the same on every page.
+| Area | Real data (`real/pages/`) | Sandbox (`pages/`) |
+|---|---|---|
+| Portfolio | Overview, Positions | Overview, Composition |
+| Exposure | Exposure by company, one company | Connected exposure, Ledger, Cross-market |
+| Relationships | Graph and list | Graph, Registry, Contagion map |
+| Monitoring | Changes, Timeline | Alerts, Credit timeline |
+| Analysis | Scenarios | Scenario studio, Financials, Investigations, Decision cases, Models, Value |
+| Below the line | Sources: filings and checks, data sets, other companies | Data, Settings |
 
-The charts are drawn with SVG, using D3 for scales, shapes and the force layout only. They receive finished figures. The interface never adds up exposures or losses itself: `services/connected.py`, `graph.py` and `timeline.py` prepare them, and tests compare what is drawn with what was sent.
+Pages of an area appear in the sidebar only while the area is open. In the sandbox, the company dossier and the fund page open from any of them, and the chosen company is kept in one place (`lib/entity.tsx`). In the real workspace, the balance date and *As known on* are part of the address, and the chosen company is remembered for the session (`real/context.tsx`).
+
+The charts are drawn with SVG, using D3 for scales, shapes and the force layout only. They receive finished figures. The interface never adds up exposures or losses itself: `real/views.py`, `services/connected.py`, `graph.py` and `timeline.py` prepare them, and tests compare what is drawn with what was sent.
 
 Filters live in the address, so a view can be linked, saved and reopened. A failing page shows an error and leaves the rest usable.
 
-## 5. Desktop
+## 6. Desktop
 
 ```
 Electron main process
@@ -109,10 +137,13 @@ Window: sandboxed, no Node access, navigation pinned to the service, permissions
 
 User data lives in the operating system's application-data folder and survives upgrades.
 
-## 6. Decisions
+## 7. Decisions
 
 | Decision | Why | Cost |
 |---|---|---|
+| A separate store for real data | A synthetic record cannot reach a real page, by construction | Some code exists twice, such as the relationship view |
+| Source lines written once | Any figure can be traced and rebuilt | 28,125 lines kept for 8,353 positions |
+| Real records ship with the app | Works offline and on first start, without identifying anyone to the SEC | The copy ages. Its date is always shown |
 | One process | Easy to run, review and package | Long jobs share it, in background threads |
 | SQLite by default | No database server on a desktop | One writer at a time |
 | Exposure as a ledger, not a query | Each figure can be opened down to its record | About 840 lines per quarter to rebuild. Fast at this size |
@@ -127,18 +158,20 @@ User data lives in the operating system's application-data folder and survives u
 
 More, with trade-offs: [DECISIONS_AND_LIMITATIONS.md](DECISIONS_AND_LIMITATIONS.md). API: [API.md](API.md). Tables: [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
 
-## 7. Ways to run
+## 8. Ways to run
 
 Desktop package, local server, development servers (`python -m undercurrent serve --reload` with `npm run dev`), or Docker with PostgreSQL. See [INSTALL.md](INSTALL.md).
 
-## 8. Speed
+## 9. Speed
 
 Measured on 28 December 2026 on the development laptop (Windows 11, 8 logical processors, 16 GB), with the default sample, one user and no network layer. "First" is the first call after start-up, "then" the median of seven more. The connected views were measured the same way for version 0.4, with a second copy of the app running.
+
+**Sandbox**
 
 | Task | First | Then |
 |---|---|---|
 | Overview figures | 4.1 s, because losses are simulated again after a change to the book | 100 ms |
-| Intelligence feed | 172 ms | 137 ms |
+| Alerts | 172 ms | 137 ms |
 | Exposure ledger, 100 lines | 78 ms | 77 ms |
 | Company dossier | 60 ms | 52 ms |
 | Network map of the book | 126 ms | 101 ms |
