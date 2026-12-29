@@ -8,6 +8,7 @@ The first published version with real data. It contains everything listed under 
 
 ### Corrected
 - **The first start could stay invisible.** Seen once, right after an installation on Windows: one of the app's processes did not start, probably held back by the antivirus program. The service ran, but no window came up. The app now notices this and starts itself once more. If that does not help either, it says so.
+- **The markets page was wider than the window** at the size the app opens with, and the live prices in smaller windows. Both now leave out a column when there is no room for it.
 
 ## [1.0.0] — not released
 
