@@ -24,7 +24,7 @@ export function cell(v: string | number | null, c: Pick<TableColumn, "type" | "n
     if (c.percent) return `${(v * 100).toLocaleString("en-US", { maximumFractionDigits: 4 })}%`;
     return v.toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) < 1 ? 8 : 4, useGrouping: !(Number.isInteger(v) && (CODE.test(c.name) || (Number(c.low ?? v) >= 1800 && Number(c.high ?? v) <= 2100))) });
   }
-  return c.type === "date" ? day(v) : v;
+  return c.type !== "date" ? v : v.length > 10 ? `${day(v)}, ${v.slice(11, v.endsWith(":00") ? 16 : 19)}` : day(v);
 }
 
 export function Tables() {
@@ -70,7 +70,7 @@ export function TablePage() {
 function Over({ t, dates, numbers }: { t: TableInfo; dates: TableColumn[]; numbers: TableColumn[] }) {
   const [at, setAt] = useState(dates.reduce((a, b) => ((b.distinct || 0) > (a.distinct || 0) ? b : a)).id), [on, setOn] = useState<string[]>([numbers[0].id]);
   const q = useQuery({ queryKey: ["tables", t.id, "series", t.source.read, at, on], queryFn: () => api.post<{ lines: { id: string; name: string; points: Point[] }[]; count: number; shown: number }>(`/api/tables/${t.id}/series`, { date: at, values: on }), placeholderData: keepPreviousData });
-  const col = numbers.find((c) => c.id === on[0]) || numbers[0];
+  const col = numbers.find((c) => c.id === on[0]) || numbers[0], time = dates.find((c) => c.id === at) || dates[0];
   return (
     <section className="mk-main" aria-label="Over time">
       <div className="bar-row">
@@ -78,7 +78,7 @@ function Over({ t, dates, numbers }: { t: TableInfo; dates: TableColumn[]; numbe
         {numbers.length <= 8 ? numbers.map((c) => <button key={c.id} type="button" className={`tag${on.includes(c.id) ? " on" : ""}`} aria-pressed={on.includes(c.id)} onClick={() => setOn((o) => (o.includes(c.id) ? (o.length > 1 ? o.filter((x) => x !== c.id) : o) : [...o, c.id].slice(-4)))}>{c.name}</button>)
           : <><select className="select" aria-label="Values" value={on[0]} onChange={(e) => setOn([e.target.value, ...on.slice(1)])}>{numbers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><select className="select" aria-label="Second line" value={on[1] || ""} onChange={(e) => setOn(e.target.value ? [on[0], e.target.value] : [on[0]])}><option value="">Add a second line…</option>{numbers.filter((c) => c.id !== on[0]).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></>}
       </div>
-      {q.isError ? <ErrorBox error={q.error} /> : !q.data ? <div style={{ height: 270 }}><Loading lines={3} /></div> : <TimeChart label={`${t.name} over time`} lines={q.data.lines.map((l) => ({ id: l.id, label: l.name, points: l.points }))} format={(v) => cell(v, col)} height={250} />}
+      {q.isError ? <ErrorBox error={q.error} /> : !q.data ? <div style={{ height: 270 }}><Loading lines={3} /></div> : <TimeChart label={`${t.name} over time`} lines={q.data.lines.map((l) => ({ id: l.id, label: l.name, points: l.points }))} format={(v) => cell(v, col)} when={(s) => cell(s, time)} height={250} />}
       {q.data && q.data.shown < q.data.count && <p className="panel-note">{q.data.shown.toLocaleString("en-US")} of {q.data.count.toLocaleString("en-US")} points are drawn, evenly spaced. The table below holds all of them.</p>}
     </section>
   );

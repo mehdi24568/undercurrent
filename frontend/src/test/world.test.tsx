@@ -165,6 +165,7 @@ describe("importing", () => {
     await title("loans.csv");
     await waitFor(() => expect((screen.getByLabelText(/Company or borrower/) as HTMLSelectElement).selectedOptions[0].text).toBe("Borrower"));
     expect((within(screen.getByRole("region", { name: "Which column is what" })).getByLabelText(/^Value/) as HTMLSelectElement).selectedOptions[0].text).toBe("Fair value");
+    expect(screen.getByRole("region", { name: "How the table was read" })).toHaveTextContent(/"Maturity": read as day\/month\/year, the first is \d+ \w+ \d{4}\. "Cost", "Fair value": decimal comma\./);
     expect(button("Import as a portfolio")).toBeDisabled();
     expect(screen.getByText("Give the date of this balance.")).toBeInTheDocument();
     expect(sent("POST", "/api/files/commit")).toHaveLength(0);

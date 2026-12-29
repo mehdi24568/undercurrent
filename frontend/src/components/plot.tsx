@@ -14,7 +14,8 @@ export function ticks(lo: number, hi: number, n = 4): number[] {
   return out;
 }
 
-const T = (s: string) => Date.parse(s);
+/** A time without a zone is drawn as it is written, not moved to this computer's zone. */
+export const T = (s: string) => Date.parse(s.length > 10 && !/(Z|[+-]\d\d:?\d\d)$/.test(s) ? `${s}Z` : s);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Marks on a time axis: hours, days, months or years, whichever leaves room for its labels. */

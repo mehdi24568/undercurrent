@@ -240,6 +240,98 @@ def test_the_company_is_only_guessed_from_a_column_that_names_many():
     assert "company" not in shape.suggest(shape.shape(read.Sheet("x", sparse)).columns)
 
 
+# ------------------------------------------------------------------------------------ tables as public services write them
+def seen_in(name, text):
+    s = max(read._usable(read.read(name, text.encode())), key=lambda s: len(s.rows))
+    return s, shape.shape(s)
+
+
+def test_the_header_is_found_below_a_description_with_two_columns():
+    s, x = seen_in("population.csv", 'Data Source,World Tables,\n\nLast Updated Date,2026-12-15,\n\nCountry Name,Country Code,Indicator,2019,2020,2021\nAlderland,ALD,Population,100,110,121\nBirchland,BIR,Population,50,,52\n')
+    assert s.number(x.header) == 5 and [c.name for c in x.columns] == ["Country Name", "Country Code", "Indicator", "2019", "2020", "2021"] and x.columns[4].values == [110, None]
+    s, x = seen_in("rates.csv", '"CubeId";"rates"\n"PublishingDate";"2026-12-28 14:30"\n\n"Date";"D0";"Value"\n"2026-10";"ON";"0.45"\n"2026-10";"1W";""\n"2026-11";"ON";"0.44"\n"2026-11";"1W";"0.47"\n')
+    assert s.number(x.header) == 4 and [c.type for c in x.columns] == ["date", "text", "number"] and x.columns[0].values[0] == "2026-10-31"
+
+
+def test_a_line_of_repeated_codes_is_never_taken_for_the_header():
+    lines = "".join(f"EXR.D.USD,D,USD,EUR,SP00,A,2026-12-{d:02d},1.1{d}\n" for d in range(1, 9))
+    _, x = seen_in("fx.csv", "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\n" + lines)
+    assert x.header == 0 and len(x.lines) == 8 and [(c.name, c.type) for c in x.columns][-2:] == [("TIME_PERIOD", "date"), ("OBS_VALUE", "number")]
+
+
+def test_years_can_name_columns_but_a_line_of_values_is_not_a_header():
+    _, x = seen_in("jobless.tsv", "freq,geo\\TIME_PERIOD\t2023 \t2024 \t2025 \nA,AL\t7.1 \t6.8 b\t: \nA,BI\t5.5 \t: \t5.1 \nA,CE\t9.0 e\t8.7 \t8.5 \n")
+    assert x.header == 0 and [c.name for c in x.columns][1:] == ["2023", "2024", "2025"] and x.columns[1].values == [7.1, 5.5, 9.0] and x.columns[2].values == [6.8, None, 8.7]
+    assert seen_in("bare.csv", "2023,5\n2024,6\n2025,7\n")[1].header is None
+
+
+@pytest.mark.parametrize(("cells", "want", "remarks"), [
+    (["5.2 b", "5.1", "4.9", "5.0"], [5.2, 5.1, 4.9, 5.0], "b"), (["1.2b", "3.4b", "900m"], [1.2e9, 3.4e9, 9e8], ""), (["1500000", "2.1m", "1800000"], [1.5e6, 2.1e6, 1.8e6], ""), (["7.5", "7.7 ep", "8.0"], [7.5, 7.7, 8.0], "ep")])
+def test_a_letter_behind_a_figure_is_a_remark_or_a_size(cells, want, remarks):
+    style = shape.number_style(cells)
+    assert [shape.number(c, style) for c in cells] == pytest.approx(want) and style.remarks == remarks
+
+
+def test_records_are_found_wherever_json_keeps_them():
+    rows = [{"country": {"id": "AL", "value": "Alderland"}, "date": str(y), "value": 10 * y} for y in (2025, 2024, 2023)]
+    s = read.read("x.json", json.dumps([{"page": 1, "total": 3}, rows]).encode())
+    assert len(s) == 1 and s[0].rows[0] == ["country.id", "country.value", "date", "value"] and len(s[0].rows) == 4
+    quote = {"chart": {"result": [{"meta": {"symbol": "X"}, "timestamp": [1766966400, 1767052800, 1767139200], "indicators": {"quote": [{"open": [1, 2, 3], "close": [2, 3, None]}], "adjclose": [{"adjclose": [2, 3, 4]}]}}], "error": None}}
+    s = read.read("x.json", json.dumps(quote).encode())
+    assert len(s) == 1 and s[0].rows[:2] == [["timestamp", "open", "close", "adjclose"], [1766966400, 1, 2, 2]] and s[0].rows[3][2] is None
+    with pytest.raises(Unreadable, match="no list of records"):
+        read.read("x.json", b"[]")
+
+
+def test_a_time_of_day_is_kept_where_it_tells_lines_apart(home):
+    start = 1_767_225_600  # 1 January 2026, 00:00 in UTC
+    for unit in (1, 1000):
+        x = shape.shape(read.read("candles.json", json.dumps([[(start + 3600 * k) * unit, 100 + k, 7] for k in range(30)]).encode())[0])
+        c = x.columns[0]
+        assert x.header is None and c.type == "date" and c.moments[1] == "2026-01-01T01:00:00" and c.values[25] == "2026-01-02" and "UTC" in c.note
+    assert shape.column(0, "Shares", [1_767_225_600, 1_767_225_660, 1_767_225_720], [1, 2, 3]).type == "number"  # a large amount is not a time
+    assert shape.column(0, "Day", ["2026-01-01 00:00", "2026-01-02 00:00"], [1, 2]).moments is None
+    assert shape.column(0, "Day", ["1/2/2026 3:15 PM", "1/2/2026 12:05 AM", "1/20/2026 9:00 am"], [1, 2, 3]).moments == ["2026-01-02T15:15:00", "2026-01-02T00:05:00", "2026-01-20T09:00:00"]
+
+    rows = [["Time", "Price"], *[[f"2026-01-0{1 + k // 24} {k % 24:02d}:30:00", str(100 + k)] for k in range(30)]]
+    t = take(home, "ticks.csv", csv_of(rows))["table"]
+    assert t["kind"] == "series" and t["columns"][0]["timed"] and importer.series(home, t["id"], "c0", ["c1"])["lines"][0]["points"][1] == ["2026-01-01T01:30:00", 101]
+    assert importer.rows(home, t["id"], [dict(column="c0", op="eq", value="2026-01-02")])["total"] == 6 and importer.rows(home, t["id"], [dict(column="c0", op="le", value="2026-01-01")])["total"] == 24
+    assert [p["count"] for p in importer.group(home, t["id"], "c0", "c1", "avg", [], "day")["points"]] == [24, 6]
+
+
+def test_a_column_of_years_is_a_time_axis_and_accounting_years_are_names():
+    c = shape.column(0, "Year", ["2023", "2024", "2025"], [1, 2, 3])
+    assert c.type == "date" and c.values[0] == "2023-12-31" and "years" in c.note
+    assert shape.column(0, "Year", ["2025", "2023", "2025"], [1, 2, 3]).type == "number"
+    assert shape.column(0, "Period", ["2010-11", "2011-12", "2012-13"], [1, 2, 3]).values == ["2010-11", "2011-12", "2012-13"]
+    assert shape.column(0, "Period", ["2010-10", "2010-11", "2010-12"], [1, 2, 3]).values == ["2010-10-31", "2010-11-30", "2010-12-31"]
+    assert shape.column(0, "TIME_PERIOD", ["2025M11", "2025M12"], [1, 2]).values == ["2025-11-30", "2025-12-31"]
+
+
+def test_a_web_table_keeps_its_columns_when_cells_reach_over_several_lines():
+    page = """<table><tr><th>Date<th>Company<th>Amount<th>Remark
+        <tr><td rowspan=2>2026-09-30<td>Alder<style>.x{color:red}</style><td rowspan="2">1,500.00<td>first
+        <tr><td>Birch<td>second
+        <tr><td>2026-10-01</td><td colspan="2">Cedar</td><td>third</td></tr></table>"""
+    assert read.read("x.html", page.encode())[0].rows == [["Date", "Company", "Amount", "Remark"], ["2026-09-30", "Alder", "1,500.00", "first"], ["2026-09-30", "Birch", None, "second"], ["2026-10-01", "Cedar", None, "third"]]
+
+
+def test_values_deep_inside_an_xml_feed_become_columns():
+    entry = "".join(f'<entry><id>{d}</id><content type="application/xml"><m:properties><d:DAY m:type="Edm.DateTime">2026-12-{d:02d}T00:00:00</d:DAY><d:RATE>4.{d}</d:RATE></m:properties></content></entry>' for d in (21, 22, 23))
+    _, x = seen_in("feed.xml", f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:m="urn:m" xmlns:d="urn:d"><title>Yields</title>{entry}</feed>')
+    by = {c.name: c for c in x.columns}
+    assert by["DAY"].values == ["2026-12-21", "2026-12-22", "2026-12-23"] and by["RATE"].values == [4.21, 4.22, 4.23]
+    assert not any(n.startswith(("DAY.", "RATE.")) for n in by)  # how the feed describes a value is not a value
+
+
+def test_an_address_that_hangs_up_is_explained(tmp_path):
+    def web(r):
+        raise httpx.ReadError("closed", request=r)
+    with pytest.raises(Unreadable, match="gave no answer.*bring it here"):
+        importer.fetch(Settings(UC_DATA_DIR=tmp_path, UC_ONLINE=True), "https://data.example/x.csv", httpx.MockTransport(web))
+
+
 # ------------------------------------------------------------------------------------ portfolios
 @pytest.mark.parametrize(("header", "text", "scale", "currency"), [
     ("Société;Type de prêt;Secteur;Échéance;Prix de revient;Juste valeur;Taux;Marge", "Portefeuille au 30/09/2026, en milliers d'euros (€)", 1e3, "EUR"),

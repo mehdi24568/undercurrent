@@ -392,22 +392,53 @@ def _json(text: str) -> list[Sheet] | None:
         return _records("Table", [r for _, r in rows], [n for n, _ in rows])
     sheets: list[Sheet] = []
     _walk("Table", obj, sheets, 0)
-    if not sheets and isinstance(obj, dict):
+    if not sheets and isinstance(obj, dict) and obj:
         sheets = _records("Table", [obj])
+    if not sheets:
+        raise Unreadable("This JSON holds no list of records.")
     return sheets
+
+
+def _side_by_side(obj: dict) -> dict[str, list]:
+    """Lists of equal length anywhere in an object: the columns of one table, kept apart."""
+    found: dict[str, list] = {}
+
+    def collect(o, path: str, depth: int) -> None:
+        if isinstance(o, dict) and depth < 6:
+            for k, v in o.items():
+                collect(v, f"{path}.{k}" if path else str(k), depth + 1)
+        elif isinstance(o, list) and len(o) == 1 and isinstance(o[0], dict):
+            collect(o[0], path, depth + 1)
+        elif isinstance(o, list) and len(o) > 1 and not any(isinstance(x, (dict, list)) for x in o):
+            found[path] = o
+    collect(obj, "", 0)
+    if not found:
+        return {}
+    size = max(Counter(map(len, found.values())).items(), key=lambda x: (x[1] > 1, x[0] * x[1]))[0]
+    cols = {k: v for k, v in found.items() if len(v) == size}
+    short = {k: k.rsplit(".", 1)[-1] for k in cols}
+    return {short[k] if list(short.values()).count(short[k]) == 1 else k: v for k, v in cols.items()} if len(cols) > 1 else {}
 
 
 def _walk(name: str, obj, out: list[Sheet], depth: int) -> None:
     if isinstance(obj, list) and obj:
+        if len(obj) == 1 and isinstance(obj[0], dict) and depth < 4 and any(isinstance(v, (dict, list)) and v for v in obj[0].values()):
+            before = len(out)
+            _walk(name, obj[0], out, depth + 1)  # a wrapper around the table
+            if len(out) > before:
+                return
         if all(isinstance(x, dict) for x in obj):
             out += _records(name, obj)
         elif all(isinstance(x, list) for x in obj):
             out.append(Sheet(name, [[_plain(c) for c in x] for x in obj], "typed", dict(format="JSON")))
         elif all(not isinstance(x, (dict, list)) for x in obj):
             out.append(Sheet(name, [["value"], *[[_plain(x)] for x in obj]], "typed", dict(format="JSON")))
+        elif depth < 4:  # a description followed by the records, as many services answer
+            for x in obj:
+                if isinstance(x, list) or (isinstance(x, dict) and any(isinstance(v, (dict, list)) and v for v in x.values())):
+                    _walk(name, x, out, depth + 1)
     elif isinstance(obj, dict):
-        cols = {k: v for k, v in obj.items() if isinstance(v, list) and v and not isinstance(v[0], (dict, list))}
-        if len(cols) > 1 and len({len(v) for v in cols.values()}) == 1:  # columns side by side
+        if not any(isinstance(v, list) and v and isinstance(v[0], (dict, list)) and len(v) > 1 for v in obj.values()) and (cols := _side_by_side(obj)):
             out.append(Sheet(name, [list(cols), *[[_plain(c) for c in r] for r in zip(*cols.values(), strict=True)]], "typed", dict(format="JSON")))
             return
         if len(obj) > 1 and all(isinstance(v, dict) for v in obj.values()) and not any(isinstance(x, (dict, list)) for v in obj.values() for x in v.values()):
@@ -424,21 +455,36 @@ def _plain(x) -> Cell:
     return x.strip() or None if isinstance(x, str) else x
 
 
+def _flat(r: dict, path: str, out: dict, depth: int) -> None:
+    for k, v in r.items():
+        if isinstance(v, dict) and v and depth < 4:
+            _flat(v, f"{path}{k}.", out, depth + 1)
+        else:
+            out[f"{path}{k}"] = _plain(v)
+
+
 def _records(name: str, rows: list, numbers: list[int] | None = None) -> list[Sheet]:
     flat = []
     for r in rows:
         if not isinstance(r, dict):
             r = {"value": r}
         o: dict = {}
-        for k, v in r.items():
-            if isinstance(v, dict):
-                for k2, v2 in v.items():
-                    o[f"{k}.{k2}"] = _plain(v2)
-            else:
-                o[str(k)] = _plain(v)
+        _flat(r, "", o, 0)
         flat.append(o)
     cols = list(dict.fromkeys(k for r in flat for k in r))
     return [Sheet(name, [cols, *[[r.get(c) for c in cols] for r in flat]], "typed", dict(format="JSON"), [0, *numbers] if numbers else None)]
+
+
+def _inside(el, path: str, out: dict, tag, depth: int) -> None:
+    """What an element holds, however deep, under the names on the way to it."""
+    for x in el:
+        key = path + tag(x.tag)
+        out.update({f"{key}.{tag(k)}": v for k, v in x.attrib.items() if not k.startswith("{")})  # an attribute of another vocabulary describes the format
+        if len(x) and depth < 8:
+            _inside(x, key + ".", out, tag, depth + 1)
+        else:
+            said = " ".join("".join(x.itertext()).split()) or None
+            out[key] = f"{out[key]}; {said}" if out.get(key) and said else said or out.get(key)
 
 
 def _xml(text: str) -> list[Sheet]:
@@ -458,11 +504,11 @@ def _xml(text: str) -> list[Sheet]:
         if ch.tag != best[1]:
             continue
         r: dict = {tag(k): v for k, v in ch.attrib.items()}
-        for x in ch:
-            r[tag(x.tag)] = (x.text or "").strip() or " ".join("".join(x.itertext()).split()) or None
-            r.update({f"{tag(x.tag)}.{tag(k)}": v for k, v in x.attrib.items()})
+        _inside(ch, "", r, tag, 0)
         rows.append(r)
-    out = _records(tag(best[1]), rows)
+    short = {k: k.rsplit(".", 1)[-1] for r in rows for k in r}  # content.properties.RATE is called RATE when nothing else is
+    twice = {n for n, c in Counter(short.values()).items() if c > 1}
+    out = _records(tag(best[1]), [{k if short[k] in twice else short[k]: v for k, v in r.items()} for r in rows])
     out[0].kind, out[0].detail = "text", dict(format="XML")
     return out
 
@@ -473,30 +519,65 @@ class _Tables(HTMLParser):
         self.tables: list[list[list[Cell]]] = []
         self.stack: list[list[list[Cell]]] = []
         self.cell: list[str] | None = None
-        self.span = 1
+        self.span = self.down = 1
+        self.reach: list[dict[int, tuple[int, Cell]]] = []  # for each open table: cells that reach into the rows below, by column
+        self.silent = 0  # inside a style sheet or a script
+
+    def _fill(self) -> None:
+        """Put the cells that reach down from the rows above into the places they cover."""
+        row, reach = self.stack[-1][-1], self.reach[-1]
+        while (at := reach.get(len(row))) is not None:
+            left, value = at
+            if left > 1:
+                reach[len(row)] = (left - 1, value)
+            else:
+                del reach[len(row)]
+            row.append(value)
+
+    def _cell_ends(self) -> None:
+        if self.cell is None or not self.stack:
+            return
+        text = " ".join("".join(self.cell).split()) or None
+        self._fill()
+        row, wide = self.stack[-1][-1], min(self.span, 100)
+        if self.down > 1:  # an amount is not repeated, or it would count twice; a name or a date holds for every row it covers
+            amount = text is not None and re.search(r"[.,$€£¥%]|\d{5}", text) and re.fullmatch(r"[-+(]?[\d.,'\s$€£¥%]+\)?", text)
+            self.reach[-1].update({len(row) + i: (min(self.down, 5000) - 1, text if not i and not amount else None) for i in range(wide)})
+        row += [text, *[None] * (wide - 1)]
+        self.cell = None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "table":
+        if tag in ("style", "script"):
+            self.silent += 1
+        elif tag == "table":
             self.stack.append([])
+            self.reach.append({})
         elif tag == "tr" and self.stack:
+            self._cell_ends()
+            if self.stack[-1]:
+                self._fill()
             self.stack[-1].append([])
         elif tag in ("td", "th") and self.stack:
+            self._cell_ends()  # many pages leave the end of a cell out
             if not self.stack[-1]:
                 self.stack[-1].append([])
-            self.cell, self.span = [], int(v) if (v := dict(attrs).get("colspan") or "1").isdigit() else 1
+            size = {k: int(v) if v and v.isdigit() and int(v) else 1 for k, v in attrs if k in ("colspan", "rowspan")}
+            self.cell, self.span, self.down = [], size.get("colspan", 1), size.get("rowspan", 1)
         elif tag == "br" and self.cell is not None:
             self.cell.append(" ")
 
     def handle_endtag(self, tag):
-        if tag in ("td", "th") and self.cell is not None and self.stack:
-            text = " ".join("".join(self.cell).split()) or None
-            self.stack[-1][-1] += [text, *[None] * (min(self.span, 100) - 1)]
-            self.cell = None
+        if tag in ("style", "script"):
+            self.silent = max(0, self.silent - 1)
+        elif tag in ("td", "th"):
+            self._cell_ends()
         elif tag == "table" and self.stack:
+            self._cell_ends()
             self.tables.append(self.stack.pop())
+            self.reach.pop()
 
     def handle_data(self, data):
-        if self.cell is not None:
+        if self.cell is not None and not self.silent:
             self.cell.append(data)
 
 

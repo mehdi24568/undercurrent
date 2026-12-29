@@ -34,7 +34,7 @@ It does not click through the product, and it does not see the warning a person 
 | Workflow | Runs on | Does |
 |---|---|---|
 | `ci.yml` | pushes to `main` and `feat/` branches, pull requests | Lint, document check and tests on Ubuntu and Windows, dependency audit (advisory), interface checks and build, desktop syntax check, Docker image build |
-| `release.yml` | tags `v*` | Builds each platform's package, runs the start-up test, writes `SHA256SUMS.txt` and creates a **draft** release |
+| `release.yml` | tags `v*`, or by hand on any branch | Builds each platform's package, runs the start-up test, writes `SHA256SUMS.txt` and creates a **draft** release |
 
 A person reviews and publishes the draft. A platform whose build or start-up test fails is left out; without Windows there is no draft. A tag with `-rc` builds and tests everything without a draft.
 
@@ -43,8 +43,9 @@ A person reviews and publishes the draft. A platform whose build or start-up tes
 1. Set the version in `backend/undercurrent/__init__.py`, `backend/pyproject.toml`, `frontend/package.json` and `desktop/package.json` with their lock files, and add the `CHANGELOG.md` entry. `scripts/check_docs.py` compares them.
 2. If a newer month should ship: `python scripts/build_library.py`, then `python scripts/record_ui_answers.py`. Update the figures in [DATA.md](DATA.md) and the [README](../README.md).
 3. Run all checks ([CONTRIBUTING.md](../CONTRIBUTING.md#checks-before-a-pull-request)) and `scripts/walkthrough.py`.
-4. Push the tag, for example `v1.0.0`. Never move a published tag.
-5. When the draft appears, compare its files with the workflow results and publish it.
+4. Push the branch. When CI passes, start *Actions → Release → Run workflow* on it. That builds, installs and starts the packages on all three systems without a tag or a draft. Then merge.
+5. Push the tag, for example `v1.0.0`. Never move a published tag.
+6. When the draft appears, compare its files with the workflow results and publish it.
 
 ## 5. Signing
 

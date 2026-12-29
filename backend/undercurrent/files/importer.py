@@ -105,7 +105,7 @@ def fetch(settings: Settings, url: str, transport: httpx.BaseTransport | None = 
     if not settings.online:
         raise Unreadable("This installation is set to stay offline (UC_ONLINE=false).")
     limit = settings.max_upload_mb * 1_000_000
-    with httpx.Client(timeout=60, verify=service._tls(), headers={"User-Agent": "undercurrent"}, transport=transport) as c:
+    with httpx.Client(timeout=30, verify=service._tls(), headers={"User-Agent": "undercurrent"}, transport=transport) as c:
         for _ in range(6):
             _public(url, check=transport is None)
             try:
@@ -114,7 +114,7 @@ def fetch(settings: Settings, url: str, transport: httpx.BaseTransport | None = 
                         url = urljoin(url, r.headers.get("location", ""))
                         continue
                     if r.status_code != 200:
-                        raise Unreadable(f"The address answered with status {r.status_code}." + (" It may ask for a sign-in; download the file and choose it here instead." if r.status_code in (401, 403) else ""))
+                        raise Unreadable(f"The address answered with status {r.status_code}." + (" It wants a sign-in or only answers browsers. Open it in yours, then save the file or copy the table and bring it here." if r.status_code in (401, 403, 406, 429) else ""))
                     data = bytearray()
                     for chunk in r.iter_bytes():
                         data += chunk
@@ -123,7 +123,7 @@ def fetch(settings: Settings, url: str, transport: httpx.BaseTransport | None = 
                     m = re.search(r'filename="?([^";]+)', r.headers.get("content-disposition", ""))
                     return m[1] if m else Path(urlsplit(url).path).name or urlsplit(url).hostname or "file", bytes(data)
             except httpx.HTTPError as e:
-                raise Unreadable(f"The address could not be reached: {type(e).__name__}.") from e
+                raise Unreadable("The address gave no answer that could be read. If it opens in your browser, save the file or copy the table there and bring it here.") from e
     raise Unreadable("The address keeps redirecting.")
 
 
@@ -182,7 +182,7 @@ def look(settings: Settings, sha: str, index: int, options: dict | None = None) 
                 top=[dict(row=i, line=s.number(i), cells=[sh.text_of(c)[:60] for c in r[:12]]) for i, r in enumerate(s.rows[:15])],
                 columns=[c.view() for c in x.columns], rows=len(x.lines), first=first, above=x.above[:6], beside=[*x.beside, *[t for _, t in x.below]][:6], roles=roles, destination=dest, scale=sh.suggest_scale(x, roles.get("value")),
                 currency=(next(iter(said)) if len(said) == 1 else None) or symbol or "", currencies=sorted(said)[:20], as_of=_date_near(x, _name_of(settings, sha)),
-                date_column=max(dates, key=lambda c: (len(set(c.values)), -c.index)).index if dates else None, ask=ask,
+                date_column=max(dates, key=lambda c: (len(set(c.moments or c.values)), -c.index)).index if dates else None, ask=ask,
                 choices={k: dict(label=v[0], type=v[1], required=v[2]) for k, v in sh.ROLES.items()})
 
 
@@ -517,7 +517,7 @@ def commit_table(settings: Settings, sha: str, index: int, o: dict, replace: str
         try:
             kinds = ["REAL" if k.type == "number" else "TEXT" for k in x.columns]
             c.execute("CREATE TABLE rows (line INTEGER, " + ", ".join(f"c{i} {k}" for i, k in enumerate(kinds)) + ")")
-            c.executemany(f"INSERT INTO rows VALUES ({','.join('?' * (len(kinds) + 1))})", zip(x.lines, *[k.values for k in x.columns], strict=True))
+            c.executemany(f"INSERT INTO rows VALUES ({','.join('?' * (len(kinds) + 1))})", zip(x.lines, *[k.moments or k.values for k in x.columns], strict=True))
             c.commit()
         finally:
             c.close()
@@ -618,7 +618,7 @@ def sweep(settings: Settings, hours: float = 1) -> None:
 
 OPS = {"eq": "=", "ne": "<>", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
 SUMS = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX", "count": "COUNT"}
-STEPS = {"day": "{0}", "month": "substr({0},1,7)", "year": "substr({0},1,4)"}
+STEPS = {"day": "substr({0},1,10)", "month": "substr({0},1,7)", "year": "substr({0},1,4)"}
 
 
 def _where_sql(t: dict, filters: list[dict]) -> tuple[str, list]:
@@ -639,14 +639,15 @@ def _where_sql(t: dict, filters: list[dict]) -> tuple[str, list]:
         elif f["op"] == "empty":
             parts.append(f"{c['id']} IS NULL")
         elif f["op"] in OPS:
-            v = f["value"]
+            v, where = f["value"], c["id"]
             if c["type"] == "number":
                 v = sh.number(str(v), sh.Numbers())
                 if v is None:
                     raise Unreadable(f"\"{f['value']}\" is not a number.")
             elif c["type"] == "date":
                 v = sh.a_date(str(v), sh.Dates()) or str(v)
-            parts.append(f"{c['id']} {OPS[f['op']]} ?")
+                where = f"substr({where},1,10)"  # a day means all of its hours
+            parts.append(f"{where} {OPS[f['op']]} ?")
             args.append(v)
         else:
             raise Unreadable("Unknown comparison.")

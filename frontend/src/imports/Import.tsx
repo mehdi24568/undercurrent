@@ -7,6 +7,7 @@ import { api, useAppState, type Book } from "../api";
 import { day, exact, plural } from "../book/model";
 import { PageHead, Seg } from "../book/parts";
 import { ErrorBox, Loading } from "../components/ui";
+import { cell } from "./Tables";
 
 export interface Kept { file: string; name: string; size: number; url: string; best: number; sheets: { index: number; name: string; rows: number; columns: number; format: string }[] }
 type ColType = "number" | "date" | "text";
@@ -169,6 +170,7 @@ function Confirm({ kept, target, onBack, onDone }: { kept: Kept; target?: Book; 
             <tbody>{d.first.map((r) => <tr key={r.line}><td className="lineno num">{r.line}</td>{r.cells.map((c, i) => <td key={i} className={d.columns[i]?.type === "number" ? "r num" : ""} title={c.length > 40 ? c : undefined}>{c.length > 40 ? `${c.slice(0, 38)}…` : c}</td>)}</tr>)}</tbody>
           </table>
         </div>
+        <Assumed columns={d.columns} />
         {d.columns.filter((c) => c.bad > 0).map((c) => <p key={c.index} className="small ink2">{plural(c.bad, "cell")} in "{c.name}" {c.bad === 1 ? "is" : "are"} not a {TYPE[c.type].toLowerCase()} and stay{c.bad === 1 ? "s" : ""} empty: {c.bad_examples.slice(0, 3).map((b) => `"${b.text}" on line ${b.line}`).join(", ")}.</p>)}
         {(d.above.length > 0 || d.beside.length > 0) && <p className="small muted">Printed around the table and not imported: {[...d.above, ...d.beside].slice(0, 4).map((x) => `"${x.slice(0, 80)}"`).join(", ")}.</p>}
       </section>
@@ -176,6 +178,15 @@ function Confirm({ kept, target, onBack, onDone }: { kept: Kept; target?: Book; 
       <div className="commitbar"><button type="button" className="btn primary" disabled={!!missing || run.isPending || q.isPlaceholderData} onClick={() => run.mutate(form)}>{run.isPending ? "Importing…" : target ? `Add to ${target.short}` : port ? "Import as a portfolio" : "Import the table"}</button>{missing && <span className="muted">{missing}</span>}</div>
     </>
   );
+}
+
+/** What was assumed about whole columns, in words. What a column leaves open is asked further up and not repeated here. */
+function Assumed({ columns }: { columns: LookColumn[] }) {
+  const by = new Map<string, LookColumn[]>();
+  for (const c of columns) if (c.note && !c.note.includes("does not settle")) by.set(c.note, [...(by.get(c.note) || []), c]);
+  if (!by.size) return null;
+  const names = (cs: LookColumn[]) => cs.slice(0, 4).map((c) => `"${c.name}"`).join(", ") + (cs.length > 4 ? ` and ${cs.length - 4} more` : "");
+  return <p className="small muted">{[...by].map(([note, cs]) => `${names(cs)}: ${note}${cs.length === 1 && cs[0].type === "date" && cs[0].samples[0] ? `, the first is ${cell(cs[0].samples[0], cs[0])}` : ""}.`).join(" ")}</p>;
 }
 
 function Done({ r, again }: { r: Report; again: () => void }) {

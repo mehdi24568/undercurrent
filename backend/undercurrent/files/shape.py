@@ -12,12 +12,12 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from .read import Cell, Sheet
 
-NOTHING = {"", "-", "--", "—", "–", "n/a", "na", "n.a.", "n.a", "nan", "null", "none", "nil", "#n/a", "#value!", "#ref!", "#div/0!", "#name?", ".", "…", "?", "tbd", "n/m", "nm"}
-_CUR = r"(?:US\$|C\$|A\$|R\$|[$€£¥₹]|USD|EUR|GBP|CHF|JPY|CAD|AUD|SEK|NOK|DKK|kr\.?)"
+NOTHING = {"", "-", "--", "—", "–", "n/a", "na", "n.a.", "n.a", "nan", "null", "none", "nil", "#n/a", "#value!", "#ref!", "#div/0!", "#name?", ".", "…", "?", "tbd", "n/m", "nm", ":", ".."}
+_CUR = r"(?:US\$|C\$|A\$|R\$|[$€£¥₹]|USD|EUR|GBP|CHF|JPY|CAD|AUD|SEK|NOK|DKK|NZD|PLN|CZK|HUF|RON|TRY|ZAR|INR|CNY|HKD|SGD|KRW|MXN|BRL|ILS|kr\.?|zł)"
 _NUM = re.compile(rf"^\(?\s*(?P<s1>[-+−–]?)\s*{_CUR}?\s*\(?\s*(?P<s2>[-+−–]?)\s*{_CUR}?\s*(?P<n>\d[\d.,'’\s\u00a0\u202f]*|[.,]\d+)(?:[eE](?P<e>[-+]?\d+))?\s*(?P<u>%|bps?|bp|x|k|m|mm|mn|mio|bn|b|million|billion|thousand)?\s*{_CUR}?\s*(?P<s3>-?)\s*\)?\s*(?:\*+|\(\d{{1,2}}\)|\[\d{{1,2}}\])*$", re.I)
 _UNIT = {"%": 0.01, "bps": 1e-4, "bp": 1e-4, "k": 1e3, "thousand": 1e3, "m": 1e6, "mm": 1e6, "mn": 1e6, "mio": 1e6, "million": 1e6, "bn": 1e9, "b": 1e9, "billion": 1e9, "x": 1.0}
 MONTHS = {m: i for i, ms in enumerate((("jan", "january", "janvier", "januar", "enero", "gennaio"), ("feb", "february", "février", "fevrier", "fév", "februar", "febrero", "febbraio"), ("mar", "march", "mars", "märz", "marzo"),
@@ -46,6 +46,10 @@ class Numbers:
     comma_decimal: bool = False
     sure: bool = True
     percent: bool = False
+    remarks: str = ""  # letters behind figures that are remarks and not units
+
+
+_REMARK = re.compile(r"^(.*\d)\s*([A-Za-z]{1,3})$")
 
 
 def _digits(c: Cell) -> re.Match | None:
@@ -81,7 +85,36 @@ def number_style(cells: list[Cell]) -> Numbers:
         style.comma_decimal, style.sure = False, False  # 1.234 alone reads as a decimal; ask
     elif groups[","]:
         style.sure = groups[","] > 2 or not groups["."]
+    style.remarks = _remarks(cells, style)
     return style
+
+
+def _remarks(cells: list[Cell], style: Numbers) -> str:
+    """Statistics offices put letters behind a figure: "5.2 b" is a break in the series and not five billion.
+    Where at least half of the figures stand alone, the size of the others says which of the two was meant."""
+    alone, bare, scaled, letters, other = [], [], [], set(), 0
+    for c in cells:
+        if isinstance(c, (int, float)) and not isinstance(c, bool):
+            alone.append(abs(float(c)))
+        elif isinstance(c, str):
+            m, r = _digits(c), _REMARK.match(c.strip())
+            if m and (m["u"] or "%") == "%":
+                alone.append(abs(number(c, style) or 0.0))
+            elif r and _digits(r[1]):
+                letters.add(r[2])
+                if m:
+                    scaled.append(abs(number(c, style) or 0.0))
+                    bare.append(abs(number(r[1], style) or 0.0))
+                else:
+                    other += 1
+    if not letters or len(alone) < len(scaled) + other:
+        return ""
+    if scaled:
+        def middle(v: list[float]) -> float:
+            return math.log10(sorted(v)[len(v) // 2] or 1e-9)
+        if abs(middle(scaled) - middle(alone)) <= abs(middle(bare) - middle(alone)):
+            return ""
+    return ", ".join(sorted(letters)[:6])
 
 
 def number(c: Cell, style: Numbers) -> float | None:
@@ -90,6 +123,8 @@ def number(c: Cell, style: Numbers) -> float | None:
         return None
     if isinstance(c, (int, float)):
         return float(c) if not (isinstance(c, float) and math.isnan(c)) else None
+    if style.remarks and isinstance(c, str) and (r := _REMARK.match(c.strip())) and _digits(r[1]):
+        c = r[1]
     m = _digits(c)
     if not m or not isinstance(c, str):
         return None
@@ -118,7 +153,10 @@ _YMD = re.compile(r"^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})(?:[ T].*)?$")
 _D_MON_Y = re.compile(r"^(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})(?:st|nd|rd|th)?[\s\-./]*([a-zéûôäü]{3,10})\.?[\s\-./,]*(\d{4}|\d{2})(?:[ T,]+\d{1,2}:\d\d.*)?$", re.I)
 _MON_D_Y = re.compile(r"^(?:[a-z]{3,9}\.?,\s+)?([a-zéûôäü]{3,10})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:[ T,]+\d{1,2}:\d\d.*)?$", re.I)
 _MON_Y = re.compile(r"^([a-zéûôäü]{3,10})\.?[\s\-./']+(\d{4}|\d{2})$", re.I)
+_Y_MON = re.compile(r"^(\d{4})[\s\-./]+([a-zéûôäü]{3,10})\.?$", re.I)
+_Y_M = re.compile(r"^(\d{4})(?:[\-/]M?|M)(\d{1,2})$")
 _QUARTER = re.compile(r"^(?:Q([1-4])[\s\-/']*(\d{4})|(\d{4})[\s\-/]*Q([1-4]))$", re.I)
+_CLOCK = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?::(\d\d))?(?:[.,]\d+)?\s*([ap])?\.?(?:m\b)?", re.I)
 _MON_YEAR_NUM = re.compile(r"^(\d{1,2})[/\-](\d{4})$")
 
 
@@ -187,6 +225,10 @@ def a_date(c: Cell, style: Dates, serial: bool = False) -> str | None:
         return _make(int(m[3]), MONTHS[m[1].lower()], int(m[2]))
     if (m := _MON_Y.match(s)) and m[1].lower() in MONTHS:
         return _end(_year(m[2]), MONTHS[m[1].lower()])
+    if (m := _Y_MON.match(s)) and m[2].lower() in MONTHS:
+        return _end(int(m[1]), MONTHS[m[2].lower()])
+    if (m := _Y_M.match(s)) and 1 <= int(m[2]) <= 12:
+        return _end(int(m[1]), int(m[2]))
     if m := _QUARTER.match(s):
         return _end(int(m[2] or m[3]), int(m[1] or m[4]) * 3)
     if (m := _MON_YEAR_NUM.match(s)) and 1 <= int(m[1]) <= 12:
@@ -194,6 +236,32 @@ def a_date(c: Cell, style: Dates, serial: bool = False) -> str | None:
     if serial and re.fullmatch(r"[1-9]\d{4}(?:\.0+)?", s):
         return a_date(float(s), style, True)
     return None
+
+
+def _clock(c: Cell) -> str:
+    """The time of day a cell carries, as HH:MM:SS, or nothing."""
+    if isinstance(c, datetime):
+        return f"{c:%H:%M:%S}"
+    if isinstance(c, str) and (m := _CLOCK.search(c)):
+        h = int(m[1]) % 12 + (12 if m[4].lower() == "p" else 0) if m[4] else int(m[1])
+        if h < 24 and int(m[2]) < 60 and int(m[3] or 0) < 60:
+            return f"{h:02d}:{m[2]}:{m[3] or '00'}"
+    return "00:00:00"
+
+
+STAMP_NAME = re.compile(r"time|date|stamp|epoch|unix|^ts?$|updated|created|\bat$")
+
+
+def _stamps(cells: list[Cell], name: str) -> int:
+    """1 or 1000 when a column counts the seconds or milliseconds since 1970, as programs write a time."""
+    v = [int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) and float(c).is_integer() else int(c) if isinstance(c, str) and re.fullmatch(r"\d{10}|\d{13}", c.strip()) else 0 for c in cells]
+    for unit in (1, 1000):
+        if min(v) >= 631_152_000 * unit and max(v) < 4_102_444_800 * unit:  # 1990 to 2100
+            steps = [b - a for a, b in zip(v, v[1:], strict=False)]
+            running = len(v) > 3 and (min(steps) > 0 or max(steps) < 0) and (unit == 1000 or 2 * sum(s % 60 == 0 for s in steps) > len(steps))
+            if STAMP_NAME.search(name) or (running and re.fullmatch(r"column \d+", name)):
+                return unit
+    return 0
 
 
 # ---------------------------------------------------------------------------------------------- columns
@@ -213,10 +281,11 @@ class Column:
     percent: bool = False
     day_first: bool = False
     comma_decimal: bool = False
+    moments: list | None = None  # the dates with their time of day, where the time tells lines apart
 
     def view(self) -> dict:
-        vs = [v for v in self.values if v is not None]
-        out = dict(index=self.index, name=self.name, type=self.type, filled=self.filled, empty=len(self.values) - self.filled, bad=len(self.bad), bad_examples=[dict(line=n, text=t[:60]) for n, t in self.bad[:3]],
+        vs = [v for v in self.moments or self.values if v is not None]
+        out = dict(index=self.index, name=self.name, type=self.type, timed=self.moments is not None, filled=self.filled, empty=len(self.values) - self.filled, bad=len(self.bad), bad_examples=[dict(line=n, text=t[:60]) for n, t in self.bad[:3]],
                    note=self.note, sure=self.sure, percent=self.percent, day_first=self.day_first, comma_decimal=self.comma_decimal, samples=[text_of(v)[:80] for v in list(dict.fromkeys(map(text_of, vs)))[:4]])
         if self.type in ("number", "date") and vs:
             out.update(low=min(vs), high=max(vs))
@@ -249,12 +318,34 @@ def _looks(c: Cell) -> str:
     return "number" if _digits(s) else "text"
 
 
+_PERIOD = re.compile(r"^(?:FY ?)?(?:19|20|21)\d\d(?:[/\-]\d\d)?(?:[ \-]?(?:Q[1-4]|[HS][12]|M\d\d))?[ *]?[a-z]?$", re.I)
+
+
+def _period(c: Cell) -> bool:
+    """A year, a quarter, a month or a day, as it may stand at the head of a column."""
+    if isinstance(c, (int, float)) and not isinstance(c, bool):
+        return 1900 <= c <= 2150 and float(c).is_integer()
+    return isinstance(c, (date, datetime)) or bool(_PERIOD.match(text_of(c)) or a_date(c, Dates()))
+
+
+def _headed_by_periods(rows: list[list[Cell]], kinds: list[list[str]], i: int) -> bool:
+    """Whether the numbers and dates of a row name its columns: different periods, above cells that are none."""
+    at = [j for j, k in enumerate(kinds[i]) if k in ("number", "date")]
+    if not at or (len(at) == 1 and i) or not all(_period(rows[i][j]) for j in at) or len({text_of(rows[i][j]) for j in at}) < len(at):
+        return False
+    below = [r[j] for r in rows[i + 1:i + 25] for j in at if j < len(r) and not absent(r[j])]
+    return bool(below) and sum(map(_period, below)) < 0.5 * len(below)
+
+
 def find_header(rows: list[list[Cell]]) -> int | None:
     """The row whose cells name the columns: text above cells of another kind, as wide as the rows below it."""
     best, score = None, 0.0
     top = rows[:80]
     kinds = [[_looks(c) for c in r] for r in rows[:140]]
     widths = [sum(k != "" for k in r) for r in kinds]
+    for i in range(len(top)):
+        if _headed_by_periods(rows, kinds, i):
+            kinds[i] = ["text" if k else "" for k in kinds[i]]
     for i in range(len(top)):
         filled = widths[i]
         if not filled or i + 1 >= len(rows):
@@ -267,10 +358,17 @@ def find_header(rows: list[list[Cell]]) -> int | None:
         typical = sorted(below)[len(below) // 2]
         if filled == 1 and typical > 1:
             continue
-        turn = sum(1 for j, k in enumerate(kinds[i]) if k == "text" and any(j < len(r) and r[j] in ("number", "date") for r in kinds[i + 1:i + 25]))
-        cover = min(filled, typical) / max(filled, typical)
+        turn = again = 0
+        for j, k in enumerate(kinds[i]):
+            if k != "text":
+                continue
+            under = [r[j] for r in kinds[i + 1:i + 25] if j < len(r) and r[j]]
+            turn += bool(under) and 2 * sum(u in ("number", "date") for u in under) >= len(under)
+            own = text_of(rows[i][j])  # a name does not come again below itself, an entry does
+            again += sum(j < len(r) and text_of(r[j]) == own for r in rows[i + 1:i + 13]) > 1
+        cover = filled / typical if filled < typical else 0.5 + 0.5 * typical / filled  # columns may be named and empty
         length = sum(len(n) for n in names) / len(names)
-        s = cover * 2 + 2.5 * turn / filled + (len(set(names)) / len(names)) + min(filled, 12) / 12 - i * 0.02 - (0.8 if length > 45 else 0)
+        s = cover * 2 + 2.5 * turn / filled + (len(set(names)) / len(names)) + min(filled, 12) / 12 - i * 0.02 - (0.8 if length > 45 else 0) - 3 * again / filled
         if s > score + 1e-9:
             best, score = i, s
     if best is None:
@@ -347,6 +445,17 @@ def column(j: int, name: str, cells: list[Cell], lines: list[int], want: str | N
     sample = here if len(here) <= 3000 else here[:: len(here) // 3000 + 1]
     named = bool(DATE_NAME.search(plain(name)))
     serial = named and all(isinstance(c, (int, float)) or (isinstance(c, str) and re.fullmatch(r"\d{5}(?:\.0+)?", c.strip())) for c in sample)
+    stamps = _stamps(sample, plain(name)) if want != "number" else 0
+    if stamps:
+        cells = [None if absent(c) else datetime.fromtimestamp(int(c) / stamps, UTC).replace(tzinfo=None, microsecond=0) if text_of(c).isdigit() else c for c in cells]
+        here = [c for c in cells if not absent(c)]
+        sample = here if len(here) <= 3000 else here[:: len(here) // 3000 + 1]
+    years = want in (None, "date") and _years(here, plain(name))
+    if years:
+        cells = [None if absent(c) else date(int(float(c)), 12, 31) for c in cells]
+        sample = [c for c in cells if c]
+    if len(here) > 1 and not want and all(isinstance(c, str) and (m := _Y_M.match(c.strip())) and int(m[2]) == (int(m[1]) + 1) % 100 for c in sample):
+        want = "text"  # 2010-11, 2011-12: the years of an accounting period, not months
     as_date = sum(a_date(c, dates, serial) is not None for c in sample) / len(sample)
     as_num = sum(number(c, nums) is not None for c in sample) / len(sample)
     # a code with leading zeros is a name, not an amount
@@ -360,6 +469,14 @@ def column(j: int, name: str, cells: list[Cell], lines: list[int], want: str | N
         out.values = [None if absent(c) else a_date(c, dates, serial) for c in cells]
         if any(isinstance(c, str) and _DMY.match(c.strip()) for c in sample):
             out.note = f"read as {'day/month/year' if dates.day_first else 'month/day/year'}" + ("" if dates.sure else ", which this column does not settle")
+        clocks = [None if v is None else _clock(c) for v, c in zip(out.values, cells, strict=True)]
+        days = [v for v in out.values if v]
+        # the same time on every day, or two of them around the change to summer time, belongs to the source and not to the data
+        if len(set(clocks) - {None}) > 1 and (len(set(days)) < len(days) or len(set(clocks) - {None}) > 2):
+            out.moments = [f"{v}T{k}" if v else None for v, k in zip(out.values, clocks, strict=True)]
+            out.note = (out.note + "; " if out.note else "") + ("times in UTC" if stamps else "times as the file states them")
+        elif years:
+            out.note = "years, shown by their last day"
     else:
         out.comma_decimal, out.sure, out.percent = nums.comma_decimal, nums.sure, nums.percent
         out.values = [None if absent(c) else number(c, nums) for c in cells]
@@ -368,9 +485,19 @@ def column(j: int, name: str, cells: list[Cell], lines: list[int], want: str | N
             out.note += "" if nums.sure else ", which this column does not settle"
         if nums.percent:
             out.note = (out.note + "; " if out.note else "") + "percentages"
+        if nums.remarks:
+            out.note = (out.note + "; " if out.note else "") + f"letters behind figures ({nums.remarks}) taken as remarks"
     out.filled = sum(v is not None for v in out.values)
     out.bad = [(lines[i], text_of(c)) for i, c in enumerate(cells) if out.values[i] is None and not absent(c)]
     return out
+
+
+def _years(cells: list[Cell], name: str) -> bool:
+    """A column of years that runs in one direction is the time axis of its table."""
+    if len(cells) < 3 or not re.fullmatch(r"(?:fiscal |calendar )?(?:year|years|yr|annee|jahr|ano|anno|jaar|date|period|time)", name):
+        return False
+    v = [int(float(text_of(c))) if re.fullmatch(r"\d{4}(?:\.0)?", text_of(c)) else 0 for c in cells]
+    return min(v) >= 1500 and max(v) <= 2200 and (all(a < b for a, b in zip(v, v[1:], strict=False)) or all(a > b for a, b in zip(v, v[1:], strict=False)))
 
 
 # ---------------------------------------------------------------------------------------------- what a column stands for
@@ -469,7 +596,7 @@ def destination(sh: Shaped, roles: dict[str, int]) -> str:
     if "company" in roles and "value" in roles and credit:
         return "portfolio"
     for d in dates:
-        distinct = len(set(d.values))
+        distinct = len(set(d.moments or d.values))
         if nums and distinct >= 3 and (distinct >= 0.9 * len(sh.lines) or not roles.get("company")) and len(sh.lines) >= 3 and distinct > 0.5 * len(sh.lines):
             return "series"
     if "company" in roles and "value" in roles and by[roles["company"]].name and (_BUSINESS.search(n := normal(by[roles["company"]].name)) or re.search(r"holding|security", n)):

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { exact, money, setCurrency, symbol } from "../book/model";
 import { moved } from "../book/parts";
-import { thin, ticks, TimeChart, timeTicks, type Point } from "../components/plot";
+import { T, thin, ticks, TimeChart, timeTicks, type Point } from "../components/plot";
 import { Confirm, Progress } from "../components/ui";
 import { cell } from "../imports/Tables";
 import { typed } from "../imports/Import";
@@ -38,6 +38,10 @@ describe("amounts and values", () => {
     expect(cell(1552198, { type: "number", name: "Shares" })).toBe("1,552,198");
     expect(cell(0.085, { type: "number", name: "Coupon", percent: true })).toBe("8.5%");
     expect(cell("2026-09-30", { type: "date", name: "Day" })).toBe("30 Sep 2026");
+    expect(cell("2026-09-30T14:05:00", { type: "date", name: "Time" })).toBe("30 Sep 2026, 14:05");
+    expect(cell("2026-09-30T14:05:09", { type: "date", name: "Time" })).toBe("30 Sep 2026, 14:05:09");
+    expect(T("2026-09-30T14:00:00")).toBe(T("2026-09-30T14:00:00Z"));
+    expect(T("2026-09-30T14:00:00+02:00")).toBe(T("2026-09-30T12:00:00Z"));
     expect(cell(null, { type: "number", name: "x" })).toBe("");
   });
   it.each([["1,250,000.50", 1250000.5], ["1.250.000,50", 1250000.5], ["1 250 000", 1250000], ["1,250", 1250], ["12,5", 12.5], ["$ 3.75", 3.75], ["-4", -4], ["", null], ["unknown", null]])("reads the typed amount %s", (text, value) => {

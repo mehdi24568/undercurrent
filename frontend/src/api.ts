@@ -46,7 +46,7 @@ export interface Book {
   id: string; kind: "sec" | "file"; name: string; short: string; period: string; form: string; periods: number; first: string; investments: number | null; net_assets: number | null;
   positions: number; companies: number; currency: string; updated: string; reconciled: Reconciled;
 }
-export interface TableColumn { id: string; name: string; type: "number" | "date" | "text"; filled: number; empty: number; bad: number; note: string; distinct: number; percent?: boolean }
+export interface TableColumn { id: string; name: string; type: "number" | "date" | "text"; filled: number; empty: number; bad: number; note: string; distinct: number; percent?: boolean; timed?: boolean }
 export interface TableInfo { id: string; name: string; kind: "series" | "table"; rows: number; columns: TableColumn[]; source: { name: string; url: string; sheet: string; read: string; header: number | null }; created: string }
 export type TableEntry = Omit<TableInfo, "columns"> & { columns: number };
 export interface Job { id: string; kind: string; title: string; status: "running" | "done" | "failed"; step: string; done: number; of: number; result: { message?: string }; error: string }
