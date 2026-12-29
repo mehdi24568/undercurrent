@@ -112,7 +112,7 @@ flowchart LR
 
 ## Tests
 
-317 backend tests and 81 interface tests. They cover damaged and hostile files, seven languages of headers and totals, changed columns, amendments, publication dates, look-through, every check, failing sources and access rules. Real source lines and recorded answers are used, and no test needs a network. CI runs them on Ubuntu and Windows. The release workflow installs and starts the application on Windows, macOS and Linux before it drafts a release.
+319 backend tests and 81 interface tests. They cover damaged and hostile files, seven languages of headers and totals, changed columns, amendments, publication dates, look-through, every check, failing sources and access rules. Real source lines and recorded answers are used, and no test needs a network. CI runs them on Ubuntu and Windows. The release workflow installs and starts the application on Windows, macOS and Linux before it drafts a release.
 
 ```powershell
 cd backend; ..\.venv\Scripts\python -m ruff check .; ..\.venv\Scripts\python -m pytest

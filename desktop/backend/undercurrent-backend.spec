@@ -4,7 +4,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 here = os.path.abspath(SPECPATH)  # noqa: F821 - provided by PyInstaller
 backend_src = os.path.normpath(os.path.join(here, "..", "..", "backend"))
@@ -13,7 +13,7 @@ hidden = (
     collect_submodules("undercurrent")
     + collect_submodules("uvicorn")
     + collect_submodules("sqlalchemy.dialects.sqlite")
-    + ["multipart", "python_multipart", "openpyxl", "xlrd"]
+    + ["multipart", "python_multipart", "openpyxl", "xlrd", "tzdata"]
 )
 
 a = Analysis(  # noqa: F821
@@ -21,7 +21,8 @@ a = Analysis(  # noqa: F821
     pathex=[backend_src],
     # SEC records and a reading of public token contracts, which work without a network connection
     datas=[(os.path.join(backend_src, "undercurrent", "chain", "snapshots"), os.path.join("undercurrent", "chain", "snapshots")),
-           (os.path.join(backend_src, "undercurrent", "credit", "bundled"), os.path.join("undercurrent", "credit", "bundled"))],
+           (os.path.join(backend_src, "undercurrent", "credit", "bundled"), os.path.join("undercurrent", "credit", "bundled")),
+           *collect_data_files("tzdata")],  # Windows has no time zones of its own
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],
