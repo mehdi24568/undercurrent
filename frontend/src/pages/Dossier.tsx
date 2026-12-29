@@ -9,7 +9,7 @@ import { MeasureTable, TraceTables } from "../components/ExposureTrace";
 import { LedgerLine } from "../components/LedgerLine";
 import { SignalAnswers } from "../components/SignalAnswers";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, RiskDot, Sev } from "../components/ui";
-import { FAMILY_LABELS, isNum, money, mult, num, pct, pdPct, periodLabel, signed } from "../lib/format";
+import { FAMILY_LABELS, isNum, money, mult, num, pct, pdPct, periodLabel, signed, stamp } from "../lib/format";
 import { useOpenCase } from "../lib/useOpenCase";
 
 const TABS = ["overview", "financials", "exposure", "network", "evidence"] as const;
@@ -49,7 +49,7 @@ export function Dossier() {
   return (
     <div className="page">
       <div className="dossier-head">
-        <div className="eyebrow"><Link to="/feed" className="muted">Intelligence feed</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
+        <div className="eyebrow"><Link to="/feed" className="muted">Alerts</Link> / Obligor group · {d.data_basis === "borrower package" ? "direct borrower" : "look-through only"}{c.rank ? ` · queue rank ${c.rank}` : ""}</div>
         <div className="between">
           <h1 className="dossier-title">{c.name}</h1>
           <div className="head-actions">
@@ -65,8 +65,8 @@ export function Dossier() {
           <span className="mono tiny">{d.legal_entities.length} legal entities{d.obligor_ids.length ? ` · ${d.obligor_ids.join(", ")}` : ""}</span>
           {c.status === "default" && <Sev s="critical" label={`Defaulted ${periodLabel(c.default_period)}`} />}
           {crit > 0 && <Sev s="critical" label={`${crit} critical signal${crit > 1 ? "s" : ""}`} />}
-          {d.info_basis?.reported_period && <span className={`pill${d.info_basis.reported_period < d.as_of ? " warn" : ""}`} title={`Information as received by ${d.info_basis.knowledge_date}`}>
-            figures from {periodLabel(d.info_basis.reported_period)}{d.info_basis.reported_at ? `, received ${d.info_basis.reported_at}` : ""}</span>}
+          {d.info_basis?.reported_period && <span className={`pill${d.info_basis.reported_period < d.as_of ? " warn" : ""}`} title={`Information as received by ${stamp(d.info_basis.knowledge_date, false)}`}>
+            figures from {periodLabel(d.info_basis.reported_period)}{d.info_basis.reported_at ? `, received ${stamp(d.info_basis.reported_at, false)}` : ""}</span>}
         </div>
       </div>
       <PendingNames gid={gid} />
@@ -123,9 +123,9 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
         <PanelHead label="02" title="Probability of default" tools={m && <span className="muted tiny mono">{m.version}</span>} />
         {!m ? <Empty title="Not scored">No borrower package or fund metrics this quarter.</Empty> : (
           <>
-            <LineChart height={170} series={[{ key: "pd", label: "12-month PD", color: "var(--s1)", points: d.pd_history.map((p: any) => ({ x: p.period, y: p.pd_12m })) }]} yFormat={(v) => pct(v, 0)} xFormat={periodLabel} refLines={[{ y: 0.05, label: "5% alert" }]} />
+            <LineChart height={170} series={[{ key: "pd", label: "12-month PD", color: "var(--k-model)", points: d.pd_history.map((p: any) => ({ x: p.period, y: p.pd_12m })) }]} yFormat={(v) => pct(v, 0)} xFormat={periodLabel} refLines={[{ y: 0.05, label: "5% alert" }]} />
             <div className="eyebrow mt16">Term structure (cumulative)</div>
-            <LineChart height={120} series={[{ key: "term", label: "Cumulative PD", color: "var(--s1)", points: m.pd_term.map((v: number, i: number) => ({ x: `Q+${i + 1}`, y: v })) }]} yFormat={(v) => pct(v, 0)} />
+            <LineChart height={120} series={[{ key: "term", label: "Cumulative PD", color: "var(--k-model)", points: m.pd_term.map((v: number, i: number) => ({ x: `Q+${i + 1}`, y: v })) }]} yFormat={(v) => pct(v, 0)} />
             <p className="panel-note">An estimate from a discrete-time hazard model whose level was set on the 2025 quarters. Earlier points are re-scored with today's model. <Link to="/models">How accurate is it?</Link></p>
           </>
         )}
@@ -140,11 +140,11 @@ function Overview({ d, onOpen }: { d: any; onOpen: (g: number) => void }) {
         <PanelHead label="04" title="Debt reconciliation" tools={d.debt_schedule.period && <span className="muted tiny">schedule {periodLabel(d.debt_schedule.period)}</span>} />
         {!d.debt_schedule.lines.length ? <Empty title="No debt schedule on file">Look-through-only obligor: reconciliation needs the borrower's instrument-level schedule.</Empty> : (
           <>
-            <table className="t compact">
+            <div className="tablewrap"><table className="t compact">
               <thead><tr><th>Borrower schedule</th><th>Lender / agent</th><th className="r">Outstanding</th></tr></thead>
               <tbody>{d.debt_schedule.lines.map((l: any, i: number) => <tr key={i}><td>{l.instrument}<span className="sub">{l.borrower_entity}</span></td><td className="small">{l.lender_or_agent}</td><td className="r num">{money(l.outstanding)}</td></tr>)}</tbody>
               <tfoot><tr><td colSpan={2}>Scheduled debt</td><td className="r num">{money(d.debt_schedule.lines.reduce((a: number, l: any) => a + l.outstanding, 0))}</td></tr></tfoot>
-            </table>
+            </table></div>
             {rec?.unreported?.length > 0 && (
               <div className="callout mt16"><b>Observed elsewhere, missing from the schedule</b>
                 <ul style={{ margin: "6px 0 0", paddingLeft: 16 }}>{rec.unreported.map((u: any) => <li key={u.holding_id}>{u.fund}: {u.instrument} to <b>{u.borrower}</b>, {money(u.amount)}</li>)}</ul></div>
@@ -196,7 +196,7 @@ function Financials({ gid }: { gid: number }) {
   const hasStmt = f.periods.length > 0;
   const recent = f.periods.slice(-8);
   const idx = recent.map((p: string) => f.periods.indexOf(p));
-  const markSeries: Series[] = Object.entries(f.marks).slice(0, 4).map(([k, pts]: [string, any], i) => ({ key: k, label: k, color: ["var(--s1)", "var(--s2)", "var(--ink-2)", "var(--muted)"][i], dashed: i >= 2, points: pts.map((p: any) => ({ x: p.period, y: p.mark })) }));
+  const markSeries: Series[] = Object.entries(f.marks).slice(0, 4).map(([k, pts]: [string, any], i) => ({ key: k, label: k, color: ["var(--s1)", "var(--s2)", "var(--base)", "var(--muted)"][i], dashed: i >= 2, points: pts.map((p: any) => ({ x: p.period, y: p.mark })) }));
   const directPts = (f.ratios.direct_ead || []) as any[];
   const ltMap = new Map((f.ratios.lt_ead || []).map((p: any) => [p.period, p.value]));
   return (
@@ -224,8 +224,8 @@ function Financials({ gid }: { gid: number }) {
           {f.latest_mapping && (
             <details className="mt8">
               <summary className="small">How the latest package ({periodLabel(f.latest_mapping.period)}, reported in {f.latest_mapping.unit}) was mapped</summary>
-              <table className="t compact mt8"><thead><tr><th>Borrower label</th><th>Canonical item</th><th>Method</th><th className="r">Confidence</th></tr></thead>
-                <tbody>{f.latest_mapping.items.map((mm: any, i: number) => <tr key={i}><td>{mm.label}</td><td>{ITEM_LABELS[mm.item] || <span className="sev high"><i />unmapped</span>}</td><td className="mono tiny">{mm.method}</td><td className="r num">{pct(mm.confidence, 0)}</td></tr>)}</tbody></table>
+              <div className="tablewrap"><table className="t compact mt8"><thead><tr><th>Borrower label</th><th>Canonical item</th><th>Method</th><th className="r">Confidence</th></tr></thead>
+                <tbody>{f.latest_mapping.items.map((mm: any, i: number) => <tr key={i}><td>{mm.label}</td><td>{ITEM_LABELS[mm.item] || <span className="sev high"><i />unmapped</span>}</td><td className="mono tiny">{mm.method}</td><td className="r num">{pct(mm.confidence, 0)}</td></tr>)}</tbody></table></div>
             </details>
           )}
         </section>
@@ -308,13 +308,13 @@ function NetworkTab({ gid, d }: { gid: number; d: any }) {
               <Fig label="Borrowers stressed" value={sim.data.affected_in_book} sub={`${sim.data.affected_count} incl. outside book`} />
               <Fig label="Exposure at stress" value={money(sim.data.contagion_exposure_at_stress)} sub={`+ ${money(sim.data.direct_loss_estimate)} on this obligor`} />
             </div>
-            <table className="t compact">
+            <div className="tablewrap"><table className="t compact">
               <thead><tr><th>Stressed borrower</th><th className="r">Round</th><th className="r">Stress</th><th className="r">EAD</th></tr></thead>
               <tbody>{sim.data.affected.slice(0, 12).map((a: any) => <tr key={a.group_id} className="click" onClick={() => nav(`/obligor/${a.group_id}`)}><td className="name">{a.name}<span className="sub">via {a.via_name}</span></td><td className="r num">{a.round}</td><td className="r num">{a.stress.toFixed(2)}</td><td className="r num">{a.in_book ? money(a.total_ead) : <span className="muted">—</span>}</td></tr>)}</tbody>
-            </table>
+            </table></div>
             {sim.data.funds.length > 0 && <>
               <div className="eyebrow mt16">Fund equity cushions</div>
-              <table className="t compact mt8"><tbody>{sim.data.funds.map((f: any) => <tr key={f.fund_entity_id}><td className="small">{f.fund}</td><td className="r num">{pct(f.cushion_used, 1)} used</td><td className="r num">{money(f.bank_loss)} to us</td></tr>)}</tbody></table>
+              <div className="tablewrap"><table className="t compact mt8"><tbody>{sim.data.funds.map((f: any) => <tr key={f.fund_entity_id}><td className="small">{f.fund}</td><td className="r num">{pct(f.cushion_used, 1)} used</td><td className="r num">{money(f.bank_loss)} to us</td></tr>)}</tbody></table></div>
             </>}
             <p className="panel-note">{sim.data.note}</p>
           </div>
@@ -329,25 +329,25 @@ function EvidenceTab({ d }: { d: any }) {
     <div className="grid">
       <section className="panel c6">
         <PanelHead title="Legal entities" tools={<span className="muted tiny">corporate registry</span>} />
-        <table className="t compact"><thead><tr><th>Entity</th><th>Type</th><th>Registration</th><th className="r">Owned</th></tr></thead>
-          <tbody>{d.legal_entities.map((e: any) => <tr key={e.entity_id}><td className="name" style={{ paddingLeft: e.parent_id ? 22 : 8 }}>{e.parent_id ? "└ " : ""}{e.name} {e.legal_form}<span className="sub">{e.city}, {e.country}</span></td><td className="small">{e.kind === "spv" ? <span className="sev high"><i />SPV</span> : e.kind}</td><td className="mono tiny">{e.ref}</td><td className="r num">{e.ownership_pct ? `${e.ownership_pct}%` : "—"}</td></tr>)}</tbody></table>
+        <div className="tablewrap"><table className="t compact"><thead><tr><th>Entity</th><th>Type</th><th>Registration</th><th className="r">Owned</th></tr></thead>
+          <tbody>{d.legal_entities.map((e: any) => <tr key={e.entity_id}><td className="name" style={{ paddingLeft: e.parent_id ? 22 : 8 }}>{e.parent_id ? "└ " : ""}{e.name} {e.legal_form}<span className="sub">{e.city}, {e.country}</span></td><td className="small">{e.kind === "spv" ? <span className="sev high"><i />SPV</span> : e.kind}</td><td className="mono tiny">{e.ref}</td><td className="r num">{e.ownership_pct ? `${e.ownership_pct}%` : "—"}</td></tr>)}</tbody></table></div>
       </section>
       <section className="panel c6">
         <PanelHead title="Collateral registry filings" />
-        <table className="t compact"><thead><tr><th>Filing</th><th>Secured party</th><th>Collateral</th></tr></thead>
-          <tbody>{d.claims.map((c: any) => <tr key={c.id}><td className="mono tiny">{c.filing_no}<span className="sub">{c.filed}</span></td><td className="small">{c.secured_party}<span className="sub">on {c.debtor}</span></td><td className="small">{c.collateral}</td></tr>)}</tbody></table>
+        <div className="tablewrap"><table className="t compact"><thead><tr><th>Filing</th><th>Secured party</th><th>Collateral</th></tr></thead>
+          <tbody>{d.claims.map((c: any) => <tr key={c.id}><td className="mono tiny">{c.filing_no}<span className="sub">{c.filed}</span></td><td className="small">{c.secured_party}<span className="sub">on {c.debtor}</span></td><td className="small">{c.collateral}</td></tr>)}</tbody></table></div>
       </section>
       <section className="panel c6">
         <PanelHead title="Credit events" />
-        <table className="t compact"><thead><tr><th>Date</th><th>Event</th><th>Source</th></tr></thead>
-          <tbody>{[...d.events].reverse().map((e: any) => <tr key={e.id}><td className="mono tiny">{e.date}</td><td className="small"><b>{e.type.replace(/_/g, " ")}</b> · {e.description}</td><td className="tiny muted">{e.source}</td></tr>)}</tbody></table>
+        <div className="tablewrap"><table className="t compact"><thead><tr><th>Date</th><th>Event</th><th>Source</th></tr></thead>
+          <tbody>{[...d.events].reverse().map((e: any) => <tr key={e.id}><td className="mono tiny">{e.date}</td><td className="small"><b>{e.type.replace(/_/g, " ")}</b> · {e.description}</td><td className="tiny muted">{e.source}</td></tr>)}</tbody></table></div>
         {!d.events.length && <Empty title="No events" />}
       </section>
       <section className="panel c6">
         <PanelHead title="Data quality" />
         {!d.data_issues.length ? <Empty title="No open data issues" /> : (
-          <table className="t compact"><thead><tr><th>Period</th><th>Issue</th><th>Status</th></tr></thead>
-            <tbody>{d.data_issues.map((i: any) => <tr key={i.id}><td className="mono tiny">{i.period}</td><td className="small"><Sev s={i.severity === "high" ? "high" : "watch"} label={i.type.replace(/_/g, " ")} /><span className="sub">{i.detail}</span></td><td className="tiny">{i.status.replace("_", " ")}</td></tr>)}</tbody></table>
+          <div className="tablewrap"><table className="t compact"><thead><tr><th>Period</th><th>Issue</th><th>Status</th></tr></thead>
+            <tbody>{d.data_issues.map((i: any) => <tr key={i.id}><td className="mono tiny">{i.period}</td><td className="small"><Sev s={i.severity === "high" ? "high" : "watch"} label={i.type.replace(/_/g, " ")} /><span className="sub">{i.detail}</span></td><td className="tiny">{i.status.replace("_", " ")}</td></tr>)}</tbody></table></div>
         )}
       </section>
     </div>

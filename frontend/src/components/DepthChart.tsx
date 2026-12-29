@@ -13,7 +13,7 @@ const EDGE_STYLE: Record<string, { color: string; dash?: string; label: string }
   holds: { color: "var(--s2)", label: "Fund position (look-through)" },
   finances: { color: "var(--s1)", dash: "2 3", label: "Our fund finance" },
   sponsors: { color: "var(--muted)", dash: "1 3", label: "Sponsor ownership" },
-  claims: { color: "var(--accent)", dash: "5 3", label: "Registry claim" },
+  claims: { color: "var(--g-claim)", dash: "5 3", label: "Registry claim" },
 };
 
 function relationOf(center: string, n: GNode, edges: GEdge[]): string {

@@ -27,6 +27,7 @@ async function request<T>(method: string, path: string, body?: unknown, isForm =
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
+  if (method !== "GET") headers["X-Undercurrent"] = "1"; // another website cannot send this without the browser asking first
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   if (res.status === 401 && onUnauthorized) onUnauthorized();
   if (!res.ok) {

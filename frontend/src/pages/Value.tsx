@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ErrorBox, Loading, PanelHead } from "../components/ui";
-import { isNum, money, num, pct } from "../lib/format";
+import { isNum, money, num, pct, stamp } from "../lib/format";
 
 const SECTIONS: [string, string][] = [["reconciliation", "Exposure reconciled"], ["intelligence", "Found by the analysis"], ["signals", "Alert quality"], ["workflow", "Investigations and decisions"],
   ["evidence", "Evidence coverage"], ["data", "Data work"], ["adoption", "Use"], ["economics", "What it could be worth"]];
@@ -26,7 +26,7 @@ function Comparison({ c, kinds }: { c: any; kinds: Record<string, string> }) {
     <>
       <span className={color === "var(--s1)" ? "" : "ink2"}>{r.label}</span>
       <span className="bar" aria-hidden="true"><i style={{ width: `${((r.value || 0) / hi) * 100}%`, background: color }} /></span>
-      <span className="num"><b>{f(r.value)}</b>{r.errors != null && <span className="muted"> · {num(r.errors, 0)} {c.error_label || "errors"}</span>}</span>
+      <span className="num"><b>{f(r.value)}</b>{r.errors != null && <span className="muted"> · {num(r.errors, 0)} {r.errors === 1 ? (c.error_label || "errors").replace(/s$/, "") : c.error_label || "errors"}</span>}</span>
     </>
   );
   return (
@@ -47,7 +47,6 @@ export function Value() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Value realisation</div>
           <h1 className="page-title">What the platform measurably did, <em>and what that may be worth</em></h1>
           <p className="lede">Every figure says what kind it is: observed in the records of work done here, calculated from source data, estimated on test data, predicted by a model, confirmed by a person, or hypothetical. Different kinds are never added together, and an alert or an exposure found is never counted as a loss avoided.</p>
         </div>
@@ -110,7 +109,7 @@ function Assumptions({ rows, editable }: { rows: any[]; editable: boolean }) {
         <tbody>{rows.map((a) => (
           <tr key={a.key}><td><span className="name">{a.label}</span><span className="sub">{a.description}</span></td>
             <td className="r num">{editable ? <input className="input" style={{ width: 90, textAlign: "right" }} value={edit[a.key] ?? String(a.value)} onChange={(e) => setEdit((s) => ({ ...s, [a.key]: e.target.value }))} aria-label={a.label} /> : num(a.value, 0)}</td>
-            <td>{a.unit}</td><td><span className={`pill${a.source === "illustrative default" ? " warn" : ""}`}>{a.source}</span></td><td className="num">{a.updated_by} · {(a.updated_at || "").slice(0, 10)}</td>
+            <td>{a.unit}</td><td><span className={`pill${a.source === "illustrative default" ? " warn" : ""}`}>{a.source}</span></td><td className="num">{a.updated_by} · {a.updated_at ? stamp(a.updated_at, false) : ""}</td>
             {editable && <td><button className="btn sm" disabled={edit[a.key] === undefined || isNaN(Number(edit[a.key])) || m.isPending} onClick={() => m.mutate({ key: a.key, value: Number(edit[a.key]) })}>Save</button></td>}</tr>
         ))}</tbody>
       </table></div>

@@ -10,7 +10,7 @@ import { LedgerLine } from "../components/LedgerLine";
 import { useMeta } from "../components/Shell";
 import { ClaimClass, Empty, ErrorBox, Kind, Loading, Sev } from "../components/ui";
 import { useEntity } from "../lib/entity";
-import { isNum, money, mult, num, pct, pdPct, periodLabel } from "../lib/format";
+import { isNum, money, mult, num, pct, pdPct, periodLabel, stamp } from "../lib/format";
 import { emptyTree, FIRST, layout, MAX_NODES, NEXT, type PlacedNode, type TreeState } from "../lib/graphLayout";
 import type { GraphBranch, GraphLink, GraphPayload, LinkRecord, NodeDetail } from "../types";
 
@@ -54,7 +54,7 @@ function Evidence({ link, branch, owner, classes }: { link: GraphLink; branch?: 
               <div><dt>Evidence</dt><dd>{VERIFIED[r.verification] || r.verification.replace(/_/g, " ")}</dd></div>
               <div><dt>Confidence</dt><dd>{r.confidence != null ? <><span className="num">{pct(r.confidence, 0)}</span><span className="sub">{r.confidence_basis}</span></> : <span className="muted">not scored: it is a record, not a match</span>}</dd></div>
               {(r.valid_from || r.valid_to) && <div><dt>Valid</dt><dd className="num">{periodLabel(r.valid_from)}{r.valid_to ? ` to ${periodLabel(r.valid_to)}` : " to today"}</dd></div>}
-              {r.observed_at && <div><dt>Last seen</dt><dd className="num">{r.observed_at.slice(0, 10)}</dd></div>}
+              {r.observed_at && <div><dt>Last seen</dt><dd className="num">{stamp(r.observed_at, false)}</dd></div>}
             </dl>
             <div className="row" style={{ gap: 6 }}>{led && !r.ended && r.our_amount ? <button className="btn sm" onClick={() => setLine(led)}>Exposure record</button> : null}{r.record?.source_document_id ? <button className="btn sm ghost" onClick={() => setSrc(r.record!.source_document_id!)}>Source file{r.record.ref ? ` · ${r.record.ref}` : ""}</button> : <span className="tiny muted">{r.record?.ref || "Held in our reference data"}</span>}</div>
           </article>
@@ -106,15 +106,17 @@ function Panel({ p, owner, classes, onCentre, isRoot }: { p: PlacedNode; owner: 
             <section className="gp-sec">
               <h3>Risk</h3>
               {n.pd != null && <div className="small">12-month default probability <b className="num">{n.default ? "in default" : pdPct(n.pd)}</b> <Kind k="model" /></div>}
-              <ul className="mini" style={{ margin: "4px 0 0" }}>{d.signals.slice(0, 5).map((s) => <li key={s.code}><span>{s.title}<span className="sub">{s.basis} · dated {s.observed_at}</span></span><Sev s={s.severity} /></li>)}</ul>
-              {d.signals.length > 5 && gid && <Link className="small ext" to={`/obligor/${gid}`}>All {d.signals.length} alerts</Link>}
+              <ul className="mini" style={{ margin: "4px 0 0" }}>{d.signals.slice(0, 3).map((s) => <li key={s.code}><span>{s.title}<span className="sub">{s.basis} · dated {stamp(s.observed_at, false)}</span></span><Sev s={s.severity} /></li>)}</ul>
+              {d.signals.length > 3 && gid && <Link className="small ext" to={`/obligor/${gid}`}>All {d.signals.length} alerts</Link>}
               {d.reconciliation && (d.reconciliation.unreported > 0 || d.reconciliation.filings > 0) && <p className="panel-note">Outside records show {money(d.reconciliation.unreported)} of claims{d.reconciliation.filings ? ` and ${d.reconciliation.filings} filings` : ""} that its debt schedule does not list. <Link to={`/analysis/${gid}`}>Read the comparison</Link></p>}
             </section>
           )}
+          <details className="more gp-more"><summary>Ownership, connected parties and work</summary>
           {d.tail && <section className="gp-sec"><h3>Under stress</h3>{d.tail.rank === null || d.tail.contribution === null || d.tail.share === null ? <p className="small" style={{ margin: 0 }}>Not in the simulation: we have no performing exposure to it.</p> : <p className="small" style={{ margin: 0 }}>No. {d.tail.rank} of {d.tail.companies} in the worst {pct(1 - d.tail.confidence, 0)} of simulated years: <b className="num">{money(d.tail.contribution)}</b> of loss, {pct(d.tail.share)} of the total. <Link to={`/scenarios?key=${d.tail.key}&focus=${gid}`}>{d.tail.scenario}</Link></p>}</section>}
           {d.owners.length > 0 && <section className="gp-sec"><h3>Ownership</h3><ul className="mini" style={{ margin: 0 }}>{d.owners.map((o) => <li key={o.id + o.role}><button className="linkbtn" onClick={() => onCentre(o.id)}>{o.label}<span className="sub">{o.role}{o.size ? ` · ${sizeText({ size: o.size as GraphLink["size"] })}` : ""}</span></button><ClaimClass c={o.claim_class} /></li>)}</ul></section>}
           {d.counterparties.length > 0 && <section className="gp-sec"><h3>Connected parties</h3><ul className="mini" style={{ margin: 0 }}>{d.counterparties.map((c) => <li key={c.branch}><span>{c.label}<span className="sub">{c.top.slice(0, 3).map((t) => t.label).join(", ")}{c.count > 3 ? ` and ${c.count - 3} more` : ""}</span></span><span className="num">{c.our_amount ? money(c.our_amount) : c.count}</span></li>)}</ul></section>}
           {gid && <section className="gp-sec"><h3>Investigations</h3>{d.investigations.length ? <ul className="mini" style={{ margin: 0 }}>{d.investigations.map((i) => <li key={i.id}><Link to={`/investigations/${i.id}`}>#{i.id} {i.title}</Link><span className="pill">{i.status}</span></li>)}</ul> : <p className="panel-note" style={{ margin: 0 }}>None. <Link to={`/investigations?subject=${gid}`}>Prepare one</Link></p>}</section>}
+          </details>
         </>
       )}
     </div>
@@ -218,28 +220,30 @@ export function Relationships() {
   // A phone is too narrow for both sides of the graph, so it starts with the table.
   const table = sp.get("view") ? sp.get("view") === "table" : window.innerWidth < 700;
   const filtered = !!filters || !!families;
+  const narrowed = ["min", "evidence", "conf", "risk", "ended"].filter((k) => sp.get(k)).length;
   return (
     <div className="relwrap">
-      <h1 className="sr-only">Relationship graph{d ? `: ${d.node.label}` : ""}</h1>
+      <header className="relhead">
+        <h1 className="page-title">{d ? `How is ${d.node.label} connected?` : "Relationships"}</h1>
+        <div className="head-actions">
+          <div className="seg" role="group" aria-label="View"><button className={table ? "" : "on"} aria-pressed={!table} onClick={() => patch({ view: "graph" })}>Graph</button><button className={table ? "on" : ""} aria-pressed={table} onClick={() => patch({ view: "table" })}>Table</button></div>
+          <CompanySearch source="graph" placeholder="Company, fund or owner" width={230} onPick={(h) => goTo(h.id)} />
+        </div>
+      </header>
       <div className="reltop">
-        <CompanySearch source="graph" placeholder="Company, fund, owner or instrument" width={250} onPick={(h) => goTo(h.id)} />
         <nav className="trail" aria-label="Path so far">
           {trail.length > 1 && <button className="iconbtn" aria-label={`Back to ${trail[trail.length - 2].label}`} title={`Back to ${trail[trail.length - 2].label}`} onClick={() => goTo(trail[trail.length - 2].id)}><ArrowLeft size={14} /></button>}
           {trail.map((t, i) => (i === trail.length - 1 ? <b key={t.id}>{t.label}</b> : <span key={t.id}><button className="linkbtn" onClick={() => goTo(t.id)}>{t.label}</button> ›</span>))}
         </nav>
-        <div className="seg" role="group" aria-label="View"><button className={table ? "" : "on"} aria-pressed={!table} onClick={() => patch({ view: "graph" })}>Graph</button><button className={table ? "on" : ""} aria-pressed={table} onClick={() => patch({ view: "table" })}>Table</button></div>
-      </div>
-      <div className="relfilters" role="toolbar" aria-label="Filters">
         {present.map((f) => <button key={f} className={`tag${families?.has(f) ? " on" : ""}`} aria-pressed={!!families?.has(f)} onClick={() => toggleFamily(f)}><i style={{ background: FAMILY_COLOR[f] }} aria-hidden="true" />{d!.families[f]}</button>)}
-        
-        <span className="fgroup">
+        <details className="filterpop"><summary>Filters{narrowed ? ` (${narrowed})` : ""}</summary><div className="fgroup">
         <select className="select" value={get("min", "0")} onChange={(e) => patch({ min: e.target.value === "0" ? null : e.target.value })} aria-label="Smallest exposure">{[["0", "Any exposure"], ["1", "Over 1m"], ["10", "Over 10m"], ["50", "Over 50m"], ["100", "Over 100m"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <select className="select" value={get("evidence", "all")} onChange={(e) => patch({ evidence: e.target.value === "all" ? null : e.target.value })} aria-label="Evidence">{EVIDENCE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <select className="select" value={get("conf", "0")} onChange={(e) => patch({ conf: e.target.value === "0" ? null : e.target.value })} aria-label="Lowest confidence">{[["0", "Any confidence"], ["0.6", "Scored 60% or more"], ["0.8", "Scored 80% or more"], ["0.95", "Scored 95% or more"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <select className="select" value={get("risk", "all")} onChange={(e) => patch({ risk: e.target.value === "all" ? null : e.target.value })} aria-label="Risk status">{RISK.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <label className="row small" style={{ gap: 5 }}><input type="checkbox" checked={!!sp.get("ended")} onChange={(e) => patch({ ended: e.target.checked ? "1" : null })} />Include ended{ended ? ` (${ended})` : ""}</label>
         {filtered && <button className="btn sm ghost" onClick={() => patch({ min: null, evidence: null, conf: null, risk: null, ended: null, show: null })}>Clear</button>}
-        </span>
+        </div></details>
       </div>
       <div className="relbody">
         <div className="relmain">
@@ -250,7 +254,7 @@ export function Relationships() {
                   onSelect={(p) => setSel(p.path)} onToggleNode={toggleNode} onToggleBranch={(path) => setTree((t) => ({ ...t, closed: { ...t.closed, [path]: !t.closed[path] } }))} onMore={more} />}
           {d && !table && <Key families={present} classes={d.claim_classes} />}
           {(note || (filtered && hidden > 0)) && <div className="gnote" role="status">{note || `${hidden} relationship${hidden === 1 ? " is" : "s are"} hidden by the filters.`}</div>}
-          {d && <div className="gstamp">As known on {d.knowledge_date} · {periodLabel(d.as_of)}</div>}
+          {d && <div className="gstamp">{periodLabel(d.as_of)}</div>}
         </div>
         <aside className="gpanel" aria-label="Details">{picked && d ? <Panel key={picked.path} p={picked} owner={owner} classes={d.claim_classes} onCentre={goTo} isRoot={picked.depth === 0} /> : !main.isError && <Loading lines={6} />}</aside>
       </div>

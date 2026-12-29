@@ -8,7 +8,7 @@ import { useMeta } from "../components/Shell";
 import { Empty, ErrorBox, Fig, Kind, Loading, PanelHead, Sev } from "../components/ui";
 import { useEntity } from "../lib/entity";
 import { useHashScroll } from "../lib/useHashScroll";
-import { isNum, money, mult, num, pct, pdPct, periodLabel } from "../lib/format";
+import { isNum, money, mult, num, pct, pdPct, periodLabel, stamp } from "../lib/format";
 
 function fmt(unit: string | undefined, v: number | null | undefined): string {
   if (!isNum(v)) return "—";
@@ -59,7 +59,7 @@ export function Analysis() {
       {a.isError ? <ErrorBox error={a.error} /> : !d ? <Loading /> : (
         <>
           <div className="strip">
-            <Fig label="Information basis" value={d.basis.reported_period ? periodLabel(d.basis.reported_period) : "—"} sub={`${d.basis.source}${d.basis.reported_at ? `, received ${d.basis.reported_at}` : ""}`} alert={(d.basis.info_age_q ?? 0) > 0 && d.basis.reported_period < d.basis.as_of} />
+            <Fig label="Information basis" value={d.basis.reported_period ? periodLabel(d.basis.reported_period) : "—"} sub={`${d.basis.source}${d.basis.reported_at ? `, received ${stamp(d.basis.reported_at, false)}` : ""}`} alert={(d.basis.info_age_q ?? 0) > 0 && d.basis.reported_period < d.basis.as_of} />
             <Fig label={<>12-month PD <Kind k="model" /></>} value={pdPct(d.pd_12m.value)} sub={d.pd_12m.version} />
             <Fig label="Covenant headroom" value={pct(d.covenant?.headroom)} sub={d.covenant ? `max ${mult(d.covenant.max_leverage)} · now ${mult(d.covenant.leverage)}` : "no maintenance covenant"} alert={(d.covenant?.headroom ?? 1) < 0.1} />
             <Fig label="EBITDA fall to breach" value={pct(d.covenant?.ebitda_decline_to_breach)} sub="debt and interest held constant" alert={(d.covenant?.ebitda_decline_to_breach ?? 1) < 0.1} />
@@ -81,11 +81,11 @@ export function Analysis() {
               {!d.covenant ? <Empty title="No maintenance covenant">This obligor has no tested maintenance covenant in our facilities.</Empty> : (
                 <>
                   <div className="formula">{d.covenant.formula}</div>
-                  <table className="t compact"><thead><tr><th>EBITDA change</th><th className="r">Leverage</th><th className="r">Cover</th><th className="r">Headroom</th><th>Result</th></tr></thead>
+                  <div className="tablewrap"><table className="t compact"><thead><tr><th>EBITDA change</th><th className="r">Leverage</th><th className="r">Cover</th><th className="r">Headroom</th><th>Result</th></tr></thead>
                     <tbody>{d.sensitivity.map((s: any) => (
                       <tr key={s.ebitda_change}><td className="num">{s.ebitda_change === 0 ? "as reported" : pct(s.ebitda_change, 0)}</td><td className="r num">{mult(s.leverage)}</td><td className="r num">{mult(s.interest_cover)}</td>
                         <td className="r num">{pct(s.headroom)}</td><td>{s.breach ? <Sev s="critical" label="Breach" /> : <Sev s="good" label="Passes" />}</td></tr>
-                    ))}</tbody></table>
+                    ))}</tbody></table></div>
                   <p className="panel-note">{d.covenant.note}</p>
                 </>
               )}
@@ -107,12 +107,12 @@ export function Analysis() {
             </section>
             <section className="panel c5">
               <PanelHead label="05" title="Debt structure" />
-              <table className="t compact"><thead><tr><th>Our facility</th><th>Maturity</th><th className="r">Drawn</th><th className="r">Commitment</th></tr></thead>
+              <div className="tablewrap"><table className="t compact"><thead><tr><th>Our facility</th><th>Maturity</th><th className="r">Drawn</th><th className="r">Commitment</th></tr></thead>
                 <tbody>{d.facilities.map((f: any) => <tr key={f.facility_ref}><td>{f.facility_ref}<span className="sub">{f.type} · {f.seniority}</span></td><td className="num">{f.maturity}</td><td className="r num">{money(f.drawn)}</td><td className="r num">{money(f.commitment)}</td></tr>)}
-                  {!d.facilities.length && <tr><td colSpan={4} className="muted">No direct facilities.</td></tr>}</tbody></table>
+                  {!d.facilities.length && <tr><td colSpan={4} className="muted">No direct facilities.</td></tr>}</tbody></table></div>
               {d.debt_schedule.lines.length > 0 && <>
                 <p className="panel-note" style={{ marginTop: 12 }}>Borrower's own debt schedule ({periodLabel(d.debt_schedule.period)}), total {money(d.debt_schedule.total)}:</p>
-                <table className="t compact"><tbody>{d.debt_schedule.lines.map((l: any, i: number) => <tr key={i}><td>{l.instrument}<span className="sub">{l.lender_or_agent} · {l.borrower_entity}</span></td><td className="r num">{money(l.outstanding)}</td></tr>)}</tbody></table>
+                <div className="tablewrap"><table className="t compact"><tbody>{d.debt_schedule.lines.map((l: any, i: number) => <tr key={i}><td>{l.instrument}<span className="sub">{l.lender_or_agent} · {l.borrower_entity}</span></td><td className="r num">{money(l.outstanding)}</td></tr>)}</tbody></table></div>
               </>}
             </section>
             <section className="panel c12">

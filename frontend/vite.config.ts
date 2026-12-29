@@ -9,5 +9,5 @@ export default defineConfig({
     proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },
   },
   build: { outDir: "dist", sourcemap: false, chunkSizeWarningLimit: 900 },
-  test: { environment: "jsdom", globals: true, setupFiles: ["./src/test/setup.ts"], css: false, testTimeout: 30_000 },
+  test: { environment: "jsdom", globals: true, setupFiles: ["./src/test/setup.ts"], css: { include: [/src\/styles\//] }, testTimeout: 30_000 },
 });

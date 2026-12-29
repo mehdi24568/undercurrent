@@ -88,12 +88,13 @@ export function titleCase(code: string): string {
   return code.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-12-27T20:45:11Z" → "27 Dec 2026, 20:45 UTC". Backend timestamps without a zone are UTC. */
 export function stamp(iso: string | null | undefined, withTime = true): string {
   if (!iso) return "—";
   const d = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) || iso.length <= 10 ? iso : `${iso}Z`);
   if (Number.isNaN(d.getTime())) return iso;
-  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const day = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
   return withTime && iso.length > 10 ? `${day}, ${d.toISOString().slice(11, 16)} UTC` : day;
 }
 

@@ -344,3 +344,19 @@ def test_results_of_an_older_engine_are_recognised_and_not_shown_as_current(clie
     finally:
         state.evaluation, state._loss = kept, loss
     assert client.get("/api/models", headers=analyst).json()["outdated"] is False
+
+
+def test_the_two_workspaces_share_no_company(client, analyst):
+    """Every borrower, fund and sponsor of the sandbox against every company in the stored SEC filings."""
+    from sqlalchemy import select
+
+    from undercurrent import db
+    with db.session_scope() as s:
+        invented = {n.casefold() for m in (db.Entity, db.ObligorGroup) for n in s.execute(select(m.name)).scalars()}
+    known = set()
+    for period in [p["period"] for p in client.get("/api/real/context").json()["periods"]]:
+        known |= {r["name"].casefold() for r in client.get("/api/real/positions", params={"period": period}).json()["rows"]}
+    assert len(invented) > 300 and len(known) > 150
+    assert not known & invented
+    name = client.get("/api/signals/queue", headers=analyst).json()["rows"][0]["name"]
+    assert client.get("/api/real/exposure", params={"issuer": name}).status_code == 404  # an error, never the sandbox's record

@@ -195,8 +195,10 @@ describe("credit timeline", () => {
     fireEvent.click(await screen.findByRole("button", { name: "When we knew" }));
     await waitFor(() => expect(where.current).toContain("basis=known"));
     const table = within(screen.getByRole("heading", { name: /Every event, in order/ }).closest("section")!).getAllByRole("row").slice(1);
-    const known = table.map((r) => within(r).getAllByRole("cell")[1].textContent!);
-    expect(known).toEqual([...known].sort().reverse());
+    const known = table.map((r) => Date.parse(within(r).getAllByRole("cell")[1].textContent!));
+    expect(known.length).toBeGreaterThan(1);
+    expect(known.every(Number.isFinite)).toBe(true);
+    expect(known).toEqual([...known].sort((a, b) => b - a));
   });
 
   it("puts marks that share a date on separate lines", () => {

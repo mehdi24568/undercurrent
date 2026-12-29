@@ -3,18 +3,18 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Empty, ErrorBox, Loading, PanelHead, RiskDot, Sev } from "../components/ui";
-import { FAMILY_LABELS, money, pdPct, periodLabel } from "../lib/format";
+import { Empty, ErrorBox, Loading, RiskDot, Sev } from "../components/ui";
+import { FAMILY_LABELS, money, pdPct, periodLabel, stamp } from "../lib/format";
 import { SignalAnswers } from "../components/SignalAnswers";
 import { Signals } from "./Signals";
 
 const SEV_RANK: Record<string, number> = { critical: 3, high: 2, watch: 1 };
 
-export function FeedItem({ it, rank, compact = false }: { it: any; rank: number; compact?: boolean }) {
+export function FeedItem({ it }: { it: any }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const { can } = useAuth();
-  const [open, setOpen] = useState(!compact);
+  const [open, setOpen] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
   const review = useMutation({
     mutationFn: async (b: { status: string; usefulness: string | null }) => {
@@ -32,13 +32,11 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
   const allReviewed = it.unreviewed === 0;
   return (
     <article className={`feeditem${allReviewed ? " reviewed" : ""}`}>
-      <div className="rank">{String(rank).padStart(2, "0")}</div>
       <div>
         <h3>
           <Link to={`/obligor/${it.group_id}`}>{it.name}</Link>
           <Sev s={it.max_severity} />
-          {it.new > 0 && <span className="pill new">{it.new} new</span>}
-          {it.continuing > 0 && <span className="pill">{it.continuing} continuing</span>}
+          <span className="muted small">{[it.new > 0 && `${it.new} new`, it.continuing > 0 && `${it.continuing} continuing`].filter(Boolean).join(", ")}</span>
           {allReviewed && <span className="pill done">reviewed</span>}
           {it.watch && <span className="pill brass">watchlist</span>}
         </h3>
@@ -46,9 +44,8 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
         <div className="next">{it.next}</div>
         <div className="facts">
           <span><RiskDot pd={it.pd_12m} /> PD <b>{pdPct(it.pd_12m)}</b>{it.pd_prev_quarter != null && <> ({pdPct(it.pd_prev_quarter)} last quarter)</>}</span>
-          <span>Exposure <b>{money(it.total_ead)}</b> · direct {money(it.direct_ead)} · through funds {money(it.lt_ead)}</span>
+          <span>Exposure <b>{money(it.total_ead)}</b>{it.lt_ead > 0 && <>, {money(it.lt_ead)} through funds</>}</span>
           <span>{it.sector_name}</span>
-          <span>Last observed <b>{it.last_observed}</b></span>
         </div>
         {open ? (
           <ul className="siglines">
@@ -56,19 +53,19 @@ export function FeedItem({ it, rank, compact = false }: { it: any; rank: number;
               <li key={s.code}>
                 <Sev s={s.severity} /><button className="linkbtn" aria-expanded={why === s.code} onClick={() => setWhy(why === s.code ? null : s.code)}>{s.title}</button>
                 {s.change === "new" ? <span className="pill new">new</span> : <span className="obs">since {periodLabel(s.first_seen)}</span>}
-                <span className="obs">{FAMILY_LABELS[s.family] || s.family} · {s.basis} · dated {s.observed_at}</span>
+                <span className="obs">{FAMILY_LABELS[s.family] || s.family} · {s.basis} · dated {stamp(s.observed_at, false)}</span>
                 {s.review && <span className="pill done">{s.review.status}{s.review.usefulness ? ` · ${s.review.usefulness.replace("_", " ")}` : ""}</span>}
                 {why === s.code && <div style={{ flexBasis: "100%" }}><SignalAnswers s={s} gid={it.group_id} who={it.name} ead={it.total_ead} /></div>}
               </li>
             ))}
           </ul>
-        ) : <button className="tableview-toggle" onClick={() => setOpen(true)}>Show {it.signals.length} signals</button>}
+        ) : <button className="more-btn" aria-expanded={false} onClick={() => setOpen(true)}>{it.signals.length} alert{it.signals.length === 1 ? "" : "s"}, the last observed {stamp(it.last_observed, false)}</button>}
       </div>
       <div className="acts">
         {it.investigation_id ? <Link className="btn sm" to={`/investigations/${it.investigation_id}`}>Investigation #{it.investigation_id}</Link>
-          : can("investigate") && <button className="btn sm primary" disabled={openInv.isPending} onClick={() => openInv.mutate()}>Investigate</button>}
+          : can("investigate") && <button className="btn sm" disabled={openInv.isPending} onClick={() => openInv.mutate()}>Investigate</button>}
         {!allReviewed && can("write_case") && <>
-          <button className="btn sm" onClick={() => ackAll("acknowledged", "useful")} disabled={review.isPending}>Useful</button>
+          <button className="btn sm ghost" onClick={() => ackAll("acknowledged", "useful")} disabled={review.isPending}>Useful</button>
           <button className="btn sm ghost" onClick={() => ackAll("dismissed", "not_useful")} disabled={review.isPending}>Dismiss</button>
         </>}
         {openInv.isError && <span className="muted" style={{ fontSize: 11 }}>{(openInv.error as Error).message}</span>}
@@ -93,9 +90,8 @@ export function Feed() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Intelligence feed{S ? ` · ${periodLabel(S.as_of)} as known on ${S.knowledge_date}` : ""}</div>
-          <h1 className="page-title">What changed, <em>and what to do about it</em></h1>
-          <p className="lede">Select an alert to see what changed, when, the evidence, how often this kind of alert was right in the backtest, and what to look into. Rate it when you are done: your rating is how the usefulness of alerts is measured.</p>
+          <h1 className="page-title">What changed, and what to do about it</h1>
+          <p className="lede">{S ? `${periodLabel(S.as_of)}, as known on ${stamp(S.knowledge_date, false)}. ` : ""}Open an alert for its evidence and its record in the backtest. Your rating is how the usefulness of alerts is measured.</p>
         </div>
         <div className="seg" role="tablist" aria-label="View">
           <button className={view === "changes" ? "on" : ""} onClick={() => setSp({ view: "changes" })}>What changed</button>
@@ -113,11 +109,11 @@ export function Feed() {
             <select className="select" value={sev} onChange={(e) => setSev(e.target.value)} aria-label="Minimum severity">
               <option value="">Any severity</option><option value="watch">Watch and above</option><option value="high">High and above</option><option value="critical">Critical</option>
             </select>
-            <span className="muted" style={{ marginLeft: "auto", fontSize: 12 }}>{items.length} obligors</span>
+            <span className="muted small push">{items.length} companies</span>
           </div>
           {feed.isError ? <ErrorBox error={feed.error} retry={() => feed.refetch()} /> : !feed.data ? <Loading /> :
             items.length === 0 ? <Empty title="Nothing to review">Every signal in this view has been reviewed. Switch to “All” to see them again.</Empty> :
-              <section className="panel"><PanelHead title={`${items.length} obligors`} />{items.map((it: any, i: number) => <FeedItem key={it.group_id} it={it} rank={i + 1} />)}</section>}
+              <section aria-label="Alerts by company">{items.map((it: any) => <FeedItem key={it.group_id} it={it} />)}</section>}
         </>
       )}
     </div>

@@ -11,7 +11,8 @@ import { useEntity } from "../lib/entity";
 import { isNum, pdPct, pct, periodLabel, stamp } from "../lib/format";
 import type { EventKind, Timeline, TimelineEvent } from "../types";
 
-const DEFAULT_ROWS = ["pd", "unlisted_debt", "mark_min", "leverage", "ebitda"];
+const DEFAULT_ROWS = ["pd", "unlisted_debt", "mark_min"];
+const FIRST = 10;
 const d8 = (s: string | null | undefined) => stamp(s || null, false);
 
 /** First and last reading of the measures that moved the wrong way. Comparison only: no figure is derived here. */
@@ -27,17 +28,14 @@ function moved(t: Timeline): { label: string; from: string; to: string }[] {
 }
 
 function Answers({ t, onSelect }: { t: Timeline; onSelect: (id: string) => void }) {
-  const dt = t.detection;
-  const m = moved(t);
+  const dt = t.detection, m = moved(t);
   const strong = (dt.crossings || []).filter((c) => c.level >= 0.1);
   return (
     <div className="answers4">
-      <section><h2>What changed</h2>{m.length ? <ul>{m.map((x) => <li key={x.label}>{x.label} <span className="num">{x.from} → {x.to}</span></li>)}</ul> : <p>None of the measures shown ended this window worse than it began.</p>}</section>
-      <section><h2>First evidence on record</h2>{dt.first_evidence ? <><p><button className="linkbtn" onClick={() => onSelect(dt.first_evidence!.id)}>{dt.first_evidence.title}</button></p><p className="s"><Kind k={dt.first_evidence.kind} /> known {d8(dt.first_evidence.on)}</p></> : <p>No high or critical event is on record in this window.</p>}</section>
-      <section><h2>When the model moved</h2>{!dt.available ? <p>{dt.note}</p> : <>
-        <p>{dt.starts && <>It stood at <b className="num">{pdPct(dt.starts.value)}</b> when scoring began ({d8(dt.starts.on)}). </>}{strong.length ? <>It passed {strong.map((c, i) => <span key={c.period + c.level}>{i ? ", and " : ""}{i && c.level === strong[i - 1].level ? "again" : <span className="num">{pct(c.level, 0)}</span>} on {d8(c.on)}{c.held ? "" : ", fell back"}</span>)}.</> : "It never passed 10%."}</p>
-        {dt.latest && <p className="s"><Kind k="model" /> now {pdPct(dt.latest.value)}, by the model of the time</p>}</>}</section>
-      <section><h2>What came of it</h2>{dt.outcome ? <p><b>{dt.outcome.title}</b>, {d8(dt.outcome.on)}.</p> : <p>No credit event is on record. The outcome is not known.</p>}{t.prediction && <p className="s"><Kind k="model" /> {pdPct(t.prediction.value)} for the 12 months to {d8(t.prediction.horizon_ends)}, an estimate</p>}</section>
+      <section><h2>Largest change</h2>{m.length ? <><p><b>{m[0].label}: <span className="num">{m[0].from} to {m[0].to}</span></b></p><p className="s">{m.slice(1).map((x) => `${x.label} ${x.from} to ${x.to}`).join(", ") || "No other measure ended worse than it began"}</p></> : <p>None of the measures ended this window worse than it began.</p>}</section>
+      <section><h2>First evidence on record</h2>{dt.first_evidence ? <><p><button className="linkbtn" onClick={() => onSelect(dt.first_evidence!.id)}>{dt.first_evidence.title}</button></p><p className="s">Known {d8(dt.first_evidence.on)}</p></> : <p>No high or critical event is on record in this window.</p>}</section>
+      <section><h2>What the model said</h2>{!dt.available ? <p>{dt.note}</p> : <><p><b>{dt.latest ? <span className="num">{pdPct(dt.latest.value)}</span> : "—"}{dt.starts && <> from <span className="num">{pdPct(dt.starts.value)}</span></>}</b> <Kind k="model" /></p><p className="s">{strong.length ? <>Above {strong.map((c, i) => <span key={c.period + c.level}>{i ? ", and " : ""}{i && c.level === strong[i - 1].level ? "again" : pct(c.level, 0)} on {d8(c.on)}{c.held ? "" : ", then below"}</span>)}</> : "Never above 10%"}, by the model of the time</p></>}</section>
+      <section><h2>What came of it</h2>{dt.outcome ? <p><b>{dt.outcome.title}</b>, {d8(dt.outcome.on)}.</p> : <><p><b>No credit event on record</b></p><p className="s">The outcome is not known.</p></>}{t.prediction && <p className="s"><span className="num">{pdPct(t.prediction.value)}</span> for the 12 months to {d8(t.prediction.horizon_ends)}, an estimate</p>}</section>
     </div>
   );
 }
@@ -83,6 +81,7 @@ export function TimelinePage() {
   const only = sp.get("kind") as EventKind | null;
   const patch = (o: Record<string, string | null>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(o)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace: true }); };
   const [rows, setRows] = useState(DEFAULT_ROWS);
+  const [every, setEvery] = useState(false);
   const [src, setSrc] = useState<number | null>(null);
   const q = useQuery({ queryKey: ["timeline", id, quarters], queryFn: () => api.get<Timeline>(`/api/groups/${id}/timeline?quarters=${quarters}`), enabled: !!id });
   const t = q.data;
@@ -95,8 +94,8 @@ export function TimelinePage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Credit timeline{t ? ` · as known ${t.knowledge_date}` : ""}</div>
-          <h1 className="page-title">What changed at {t?.name || "…"}, <em>and when it could be known</em></h1>
+          <h1 className="page-title">What changed at {t?.name || "…"}</h1>
+          {t && <p className="lede">Every event keeps two dates: when it happened, and when we could first know. As known on {d8(t.knowledge_date)}.</p>}
         </div>
         <div className="head-actions">
           <div className="seg" role="group" aria-label="Place events by"><button className={basis === "happened" ? "on" : ""} aria-pressed={basis === "happened"} onClick={() => patch({ basis: null })}>When it happened</button><button className={basis === "known" ? "on" : ""} aria-pressed={basis === "known"} onClick={() => patch({ basis: "known" })}>When we knew</button></div>
@@ -108,27 +107,26 @@ export function TimelinePage() {
         <>
           <Answers t={t} onSelect={pick} />
           <div className="tlgrid">
-            <section className="surface" aria-label="Timeline">
+            <section aria-label="Timeline">
               <div className="between"><KindKey /><span className="muted tiny">{basis === "happened" ? "A tail runs to the day we could know it" : "A tail runs back to the day it happened"}</span></div>
               <TimelineChart t={t} basis={basis} selected={cur?.id || null} onSelect={pick} shown={rows} />
-              <div className="rowpick"><span>Measures</span>{all.map((p) => <button key={p.key} className={`tag${rows.includes(p.key) ? " on" : ""}`} aria-pressed={rows.includes(p.key)} onClick={() => setRows(rows.includes(p.key) ? rows.filter((r) => r !== p.key) : [...rows, p.key])}>{p.label}</button>)}</div>
+              <details className="more"><summary>Measures: {all.filter((p) => rows.includes(p.key)).length} of {all.length} shown</summary><div className="rowpick">{all.map((p) => <button key={p.key} className={`tag${rows.includes(p.key) ? " on" : ""}`} aria-pressed={rows.includes(p.key)} onClick={() => setRows(rows.includes(p.key) ? rows.filter((r) => r !== p.key) : [...rows, p.key])}>{p.label}</button>)}</div></details>
             </section>
-            <aside className="surface">{cur ? <EventPanel e={cur} gid={t.group_id} onSource={setSrc} /> : <Empty title="No events in this window">Nothing crossed a rule and no record is on file. That is not proof that nothing happened.</Empty>}</aside>
+            <aside className="sidepane">{cur ? <EventPanel e={cur} gid={t.group_id} onSource={setSrc} /> : <Empty title="No events in this window">Nothing crossed a rule and no record is on file. That is not proof that nothing happened.</Empty>}</aside>
           </div>
-          <div className="grid mt24">
-            <section className="panel c8">
+            <section className="mt40">
               <PanelHead title="Every event, in order" tools={<div className="seg" role="group" aria-label="Kind of event"><button className={only ? "" : "on"} aria-pressed={!only} onClick={() => patch({ kind: null })}>All {t.events.length}</button>{(["observed", "calculated", "model"] as EventKind[]).map((k) => <button key={k} className={only === k ? "on" : ""} aria-pressed={only === k} onClick={() => patch({ kind: k })}>{KIND_LABEL[k]} {t.counts[k]}</button>)}</div>} />
               <div className="tablewrap"><table className="t compact">
                 <thead><tr><th>Happened</th><th>We knew</th><th>Kind</th><th>Event</th><th>Weight</th></tr></thead>
-                <tbody>{table.map((e) => <tr key={e.id} className={`click${cur?.id === e.id ? " sel" : ""}`} onClick={() => pick(e.id)}><td className="num nowrap">{e.happened_on}</td><td className="num nowrap">{e.known_on}</td><td><Kind k={e.kind} /></td><td><button className="linkbtn name" onClick={(k) => { k.stopPropagation(); pick(e.id); }}>{e.title}</button></td><td>{e.severity ? <Sev s={e.severity} /> : "—"}</td></tr>)}</tbody>
+                <tbody>{(every ? table : table.slice(0, FIRST)).map((e) => <tr key={e.id} className={`click${cur?.id === e.id ? " sel" : ""}`} onClick={() => pick(e.id)}><td className="num nowrap"><time dateTime={e.happened_on}>{d8(e.happened_on)}</time></td><td className="num nowrap"><time dateTime={e.known_on}>{d8(e.known_on)}</time></td><td><Kind k={e.kind} /></td><td><button className="linkbtn name" onClick={(k) => { k.stopPropagation(); pick(e.id); }}>{e.title}</button></td><td>{e.severity ? <Sev s={e.severity} /> : "—"}</td></tr>)}</tbody>
               </table></div>
               {!table.length && <p className="panel-note">No event of this kind.</p>}
+              {table.length > FIRST && <button className="more-btn" aria-expanded={every} onClick={() => setEvery((v) => !v)}>{every ? "Show fewer" : `All ${table.length} events`}</button>}
             </section>
-            <aside className="c4 stack" style={{ gap: 20 }}>
-              <MissingList items={t.gaps} title="Limits of this record" />
-              <section className="panel"><PanelHead title="Two readings of the same model" /><p className="small ink2" style={{ marginTop: 0 }}>{t.detection.note}</p>{t.series.find((s) => s.key === "pd_now")?.note && <p className="small ink2"><b>Today's model, looking back.</b> {t.series.find((s) => s.key === "pd_now")!.note}</p>}<p className="panel-note">Only the model of the time can show when risk was detected. <Link to="/models">How good the models are</Link></p></section>
-            </aside>
-          </div>
+            <details className="fold mt24"><summary>What this record cannot show</summary><div className="two">
+              <MissingList items={t.gaps} title="Gaps in the record" />
+              <section><h3 className="subhead" style={{ marginTop: 0 }}>Two readings of the same model</h3><p className="small ink2" style={{ marginTop: 0 }}>{t.detection.note}</p>{t.series.find((s) => s.key === "pd_now")?.note && <p className="small ink2"><b>Today's model, looking back.</b> {t.series.find((s) => s.key === "pd_now")!.note}</p>}<p className="panel-note">Only the model of the time can show when risk was detected. <Link to="/models">How good the models are</Link></p></section>
+            </div></details>
         </>
       )}
       {src !== null && <SourceDrawer id={src} onClose={() => setSrc(null)} />}

@@ -23,6 +23,7 @@ import { Scenarios } from "./pages/Scenarios";
 import { SettingsPage } from "./pages/Settings";
 import { TimelinePage } from "./pages/Timeline";
 import { Value } from "./pages/Value";
+import { RealWorkspace } from "./real/RealWorkspace";
 
 // v0.1 paths kept as redirects so bookmarks and exported links still work
 function Redirect({ to }: { to: string }) {
@@ -30,14 +31,21 @@ function Redirect({ to }: { to: string }) {
   return <Navigate to={`${to}${loc.search}`} replace />;
 }
 
+/** Two workspaces that share a frame and nothing else. The real one opens first; no address leads from one's data to the other's. */
 export function App() {
+  const { pathname } = useLocation();
+  if (pathname === "/") return <Navigate to="/real" replace />;
+  if (/^\/real(\/|$)/.test(pathname)) return <Routes><Route path="/real/*" element={<RealWorkspace />} /></Routes>;
+  return <Sandbox />;
+}
+
+function Sandbox() {
   const { user, ready } = useAuth();
   if (!ready) return <div className="page"><Loading /></div>;
   if (!user) return <Login />;
   return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Navigate to="/overview" replace />} />
         <Route path="/overview" element={<Overview />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/portfolio" element={<Portfolio />} />

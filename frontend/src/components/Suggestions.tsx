@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { money } from "../lib/format";
+import { money, stamp } from "../lib/format";
 import { Empty, ErrorBox, Loading, Sev } from "./ui";
 
 interface Suggestion {
@@ -42,7 +42,7 @@ export function Suggestions() {
               <h3>{s.question}</h3>
               <div className="small"><Link className="linkbtn name" to={`/obligor/${s.group_id}`}>{s.name}</Link> <span className="num muted">{money(s.exposure)} exposure</span></div>
             </div>
-            <ul>{s.facts.map((f) => <li key={f.code}><b>{f.title}</b><span className="sub">{f.detail}</span><span className="sub">{f.basis} · dated {f.observed_at} · {f.evidence} record{f.evidence === 1 ? "" : "s"}</span></li>)}</ul>
+            <ul>{s.facts.map((f) => <li key={f.code}><b>{f.title}</b><span className="sub">{f.detail}</span><span className="sub">{f.basis} · dated {stamp(f.observed_at, false)} · {f.evidence} record{f.evidence === 1 ? "" : "s"}</span></li>)}</ul>
             <div className="sugg-act">
               <p className="small ink2">{s.next_step}</p>
               <div className="row" style={{ gap: 6 }}>

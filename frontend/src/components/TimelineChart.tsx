@@ -3,7 +3,7 @@
 import { scaleLinear, scaleUtc } from "d3-scale";
 import { line } from "d3-shape";
 import { useMemo, useState } from "react";
-import { isNum, money, mult, num, pct, pdPct, periodLabel } from "../lib/format";
+import { isNum, money, mult, num, pct, pdPct, periodLabel, stamp } from "../lib/format";
 import type { EventKind, Timeline, TimelineEvent, TimelineSeries } from "../types";
 import { useWidth } from "./charts";
 import { KindGlyph } from "./evidence";
@@ -102,7 +102,7 @@ export function TimelineChart({ t, basis, selected, onSelect, shown }: { t: Time
         ))}
         <g>
           <text className="lane" x={22} y={recY + 14}>Accounts</text><text className="lanesub" x={22} y={recY + 26}>quarter end to receipt</text>
-          {t.receipts.map((r) => (r.received_on ? <g key={r.period}><title>{`${periodLabel(r.period)} accounts, received ${r.received_on}${r.quality !== "ok" ? `, ${r.quality}` : ""}`}</title><line x1={px(r.period_end)} x2={px(r.received_on)} y1={recY + 14} y2={recY + 14} stroke="var(--ink-2)" strokeWidth={2} /><line x1={px(r.received_on)} x2={px(r.received_on)} y1={recY + 9} y2={recY + 19} stroke="var(--ink-2)" strokeWidth={2} /></g> : null))}
+          {t.receipts.map((r) => (r.received_on ? <g key={r.period}><title>{`${periodLabel(r.period)} accounts, received ${stamp(r.received_on, false)}${r.quality !== "ok" ? `, ${r.quality}` : ""}`}</title><line x1={px(r.period_end)} x2={px(r.received_on)} y1={recY + 14} y2={recY + 14} stroke="var(--ink-2)" strokeWidth={2} /><line x1={px(r.received_on)} x2={px(r.received_on)} y1={recY + 9} y2={recY + 19} stroke="var(--ink-2)" strokeWidth={2} /></g> : null))}
           {!t.receipts.length && <text className="lanesub" x={L + 10} y={recY + 18}>no borrower accounts on file: figures come from fund reports</text>}
           <line x1={0} x2={width - R} y1={recY + REC + 2} y2={recY + REC + 2} stroke="var(--rule-strong)" />
         </g>
@@ -121,7 +121,7 @@ export function TimelineChart({ t, basis, selected, onSelect, shown }: { t: Time
               <KindGlyph kind={p.main.kind} x={8} y={p.y + 12} r={4} />
               <text className="lane" x={22} y={p.y + 16}>{p.label}</text>
               <text className="lanesub" x={22} y={p.y + 29}>{p.key === "pd" ? "next 12 months, estimated" : p.main.worse_when === "higher" ? "higher is worse" : "lower is worse"}</text>
-              {p.ghost && <><line x1={22} x2={38} y1={p.y + 46} y2={p.y + 46} stroke="var(--k-model)" strokeWidth={2} /><text className="lanesub" x={43} y={p.y + 49}>model of the time</text><line x1={22} x2={38} y1={p.y + 61} y2={p.y + 61} stroke="var(--k-model)" strokeWidth={1.5} strokeDasharray="3 3" opacity={0.7} /><text className="lanesub" x={43} y={p.y + 64}>today's model, looking back</text></>}
+              {p.ghost && <><line x1={22} x2={38} y1={p.y + 46} y2={p.y + 46} stroke="var(--k-model)" strokeWidth={2} /><text className="lanesub" x={43} y={p.y + 49}>model of the time</text><line x1={22} x2={38} y1={p.y + 61} y2={p.y + 61} stroke="var(--k-model)" strokeWidth={1.5} strokeDasharray="3 3" opacity={0.7} /><text className="lanesub" x={43} y={p.y + 64}>today's model</text></>}
               <line x1={L} x2={width - R} y1={p.y + p.h} y2={p.y + p.h} stroke="var(--rule)" />
               {p.key === "pd" && [0.05, 0.1, 0.2].filter((v) => v <= hi).map((v) => <g key={v}><line x1={L} x2={width - R} y1={sy(v)} y2={sy(v)} stroke="var(--rule-2)" strokeDasharray="2 3" /><text className="tick" x={L - 5} y={sy(v) + 3} textAnchor="end">{pct(v, 0)}</text></g>)}
               {near && <g><line x1={L} x2={width - R} y1={sy(near.value)} y2={sy(near.value)} stroke="var(--st-watch)" strokeDasharray="5 3" /><text className="tick" x={L + 4} y={sy(near.value) - 3}>{near.label} {seriesValue(p.main, near.value)}</text></g>}

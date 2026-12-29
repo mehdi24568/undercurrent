@@ -103,10 +103,10 @@ export function Models() {
             <section className="panel c6">
               <PanelHead label="08" title="Finding hidden debt (planted cases)" />
               {an ? (
-                <table className="t compact">
+                <div className="tablewrap"><table className="t compact">
                   <thead><tr><th>Detector</th><th className="r">AUC</th><th className="r">PR-AUC</th><th className="r">Recall @top 5%</th></tr></thead>
                   <tbody>{["isolation_forest", "robust_z_max", "reconciliation_rule", "combined"].filter((k) => an[k]).map((k) => <tr key={k}><td>{k.replace(/_/g, " ")}</td><td className="r num">{an[k].auc.toFixed(3)}</td><td className="r num">{an[k].pr_auc.toFixed(3)}</td><td className="r num">{pct(an[k].recall_top5pct, 0)}</td></tr>)}</tbody>
-                </table>
+                </table></div>
               ) : <p className="small muted">Unavailable.</p>}
               {an?.group_detection && <p className="panel-note">{an.group_detection.detected} of {an.group_detection.groups} hidden-leverage borrowers detected; median {an.group_detection.median_quarters_after_start} quarters after the off-balance-sheet financing started.</p>}
               <div className="callout mt8"><b>Read as a functional test, not an accuracy estimate.</b> Near-perfect scores reflect the synthetic design: injected cases are deliberately strong, and the reconciliation rule observes the very claims the generator plants. Real off-balance-sheet structures often leave no trace in data a lender can see.</div>
@@ -246,12 +246,12 @@ function ModelIntegrity({ ev }: { ev: any }) {
       <section className="panel c6">
         <PanelHead label="12" title="Information timing: what the look-ahead was worth" />
         <p className="panel-note" style={{ marginTop: 0 }}>{ev.information_design}</p>
-        {la && <table className="t compact" style={{ marginTop: 8 }}>
+        {la && <div className="tablewrap"><table className="t compact" style={{ marginTop: 8 }}>
           <thead><tr><th>Design</th><th className="r">Test AUC</th><th className="r">PR-AUC</th><th className="r">Brier</th><th className="r">Rows</th></tr></thead>
           <tbody>
             <tr style={{ fontWeight: 600 }}><td>As received (this release)</td><td className="r num">{la.knowledge_frame.auc.toFixed(3)}</td><td className="r num">{la.knowledge_frame.pr_auc.toFixed(3)}</td><td className="r num">{la.knowledge_frame.brier.toFixed(4)}</td><td className="r num">{la.knowledge_frame.rows}</td></tr>
             <tr><td>Contemporaneous (v0.1 assumption)</td><td className="r num">{la.contemporaneous.auc.toFixed(3)}</td><td className="r num">{la.contemporaneous.pr_auc.toFixed(3)}</td><td className="r num">{la.contemporaneous.brier.toFixed(4)}</td><td className="r num">{la.contemporaneous.rows}</td></tr>
-          </tbody></table>}
+          </tbody></table></div>}
         <p className="panel-note">{la?.description}</p>
         {dq && <p className="panel-note">Data-quality stress: {dq.description}. AUC {dq.baseline.auc.toFixed(3)} → {dq.degraded.auc.toFixed(3)} ({dq.rows_degraded} rows degraded).</p>}
       </section>

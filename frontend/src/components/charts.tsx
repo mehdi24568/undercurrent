@@ -203,7 +203,7 @@ export function BarList({ rows, aLabel, bLabel, format, refs = [], max, labelWid
                 <foreignObject x={0} y={0} width={lw - 10} height={rowH - 4}><div className="small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "18px" }}>{r.label}</div></foreignObject>
                 <rect x={lw} y={4} width={Math.max(0, wa)} height={10} fill={tones[0]} rx={wb > 0 ? 0 : 2} />
                 {wb > 0 && <rect x={lw + wa + 2} y={4} width={Math.max(0, wb - 2)} height={10} fill={tones[1]} rx={2} />}
-                <text className="dlabel" x={lw + wa + wb + 6} y={13} style={{ font: "500 11px var(--font-mono)", paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 5 }}>{format(total(r))}</text>
+                <text className="dlabel" x={lw + wa + wb + 6} y={13} style={{ font: "500 11.5px var(--font-sans)", paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 5 }}>{format(total(r))}</text>
                 {r.note && <foreignObject x={lw + wa + wb + 64} y={0} width={Math.max(0, width - (lw + wa + wb + 64))} height={rowH - 4}><div className="tiny" style={{ lineHeight: "18px", whiteSpace: "nowrap" }}>{r.note}</div></foreignObject>}
               </g>
             );
@@ -247,7 +247,7 @@ export function Waterfall({ rows, format, title }: { rows: WaterfallRow[]; forma
                 <foreignObject x={0} y={3} width={lw - 12} height={rowH - 4}><div className="small" title={b.label} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "18px", fontWeight: b.total ? 600 : 400 }}>{b.label}</div></foreignObject>
                 <rect x={a} y={6} width={Math.max(1.5, z - a)} height={12} fill={b.total ? "var(--s1)" : "var(--s2)"} rx={2} />
                 {i < bars.length - 1 && <line x1={x(b.to)} x2={x(b.to)} y1={18} y2={rowH + 6} stroke="var(--axis)" strokeWidth={1} />}
-                <text className="dlabel" x={z + 6} y={16} style={{ font: `${b.total ? 600 : 500} 11px var(--font-mono)` }}>{show(b)}</text>
+                <text className="dlabel" x={z + 6} y={16} style={{ font: `${b.total ? 600 : 500} 11.5px var(--font-sans)` }}>{show(b)}</text>
               </g>
             );
           })}
@@ -319,18 +319,18 @@ export function LossChart({ a, b, aLabel, bLabel, markers = [], height = 200, fo
   const fill = (ds: typeof da) => area<(typeof da)[number]>().x((d) => x(d.x0)).y0(height - m.b).y1((d) => y(d.d)).curve(curveStepAfter)([...ds, { ...ds[ds.length - 1], x0: ds[ds.length - 1].x1 }]) || "";
   return (
     <div className="chart" ref={ref}>
-      <Legend items={[{ label: aLabel, color: "var(--s1)" }, ...(b && bLabel ? [{ label: bLabel, color: "var(--s2)" }] : [])]} />
+      <Legend items={[{ label: aLabel, color: "var(--ink-2)" }, ...(b && bLabel ? [{ label: bLabel, color: "var(--k-model)" }] : [])]} />
       <svg width={width} height={height} role="img" aria-label={`Simulated loss distribution: ${aLabel}${bLabel ? " vs " + bLabel : ""}`}
            onMouseMove={(e) => {
              const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
              const v = x.invert(e.clientX - rect.left);
              const fa = da.find((d) => v >= d.x0 && v < d.x1), fb = db.find((d) => v >= d.x0 && v < d.x1);
-             setTip({ x: e.clientX - rect.left, y: height / 2, title: `Loss ≈ ${format(v)}`, rows: [{ label: aLabel, value: fa ? `${(fa.d * 100).toFixed(2)}%` : "—", color: "var(--s1)" }, ...(b && bLabel ? [{ label: bLabel, value: fb ? `${(fb.d * 100).toFixed(2)}%` : "—", color: "var(--s2)" }] : [])] });
+             setTip({ x: e.clientX - rect.left, y: height / 2, title: `Loss ≈ ${format(v)}`, rows: [{ label: aLabel, value: fa ? `${(fa.d * 100).toFixed(2)}%` : "—", color: "var(--ink-2)" }, ...(b && bLabel ? [{ label: bLabel, value: fb ? `${(fb.d * 100).toFixed(2)}%` : "—", color: "var(--k-model)" }] : [])] });
            }} onMouseLeave={() => setTip(null)}>
         {y.ticks(3).map((t) => <g key={t}><line className="gridline" x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} /><text className="tick" x={m.l - 6} y={y(t) + 3} textAnchor="end">{(t * 100).toFixed(0)}%</text></g>)}
-        <path d={fill(da)} fill="var(--s1)" opacity={0.12} />
-        <path d={step(da)} stroke="var(--s1)" strokeWidth={2} fill="none" />
-        {b && <path d={step(db)} stroke="var(--s2)" strokeWidth={2} fill="none" />}
+        <path d={fill(da)} fill="var(--ink-2)" opacity={0.12} />
+        <path d={step(da)} stroke="var(--ink-2)" strokeWidth={1.5} fill="none" />
+        {b && <path d={step(db)} stroke="var(--k-model)" strokeWidth={2} fill="none" />}
         {markers.map((mk, i) => (
           <g key={mk.label}>
             <line className="refline" x1={x(mk.v)} x2={x(mk.v)} y1={m.t - 2 + (i % 2) * 10} y2={height - m.b} />

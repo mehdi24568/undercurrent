@@ -37,15 +37,15 @@ export function ExposureWaterfall({ w, picked, onPick, compact = false }: { w: W
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [tip, setTip] = useState<{ x: number; y: number; c: WaterfallComponent; s: WaterfallStep } | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const total = w.headline.total;
+  const total = w.headline.total, one = w.scope === "company";
   const { max, lines } = scaleEnd(total, w.limits, w.scope);
   const x = (v: number) => `${(v / max) * 100}%`;
   const hover = (e: React.MouseEvent, c: WaterfallComponent, s: WaterfallStep) => { const r = box.current!.getBoundingClientRect(); setTip({ x: Math.min(e.clientX - r.left, r.width - 260), y: e.clientY - r.top, c, s }); };
   const offLimit = w.scope === "company" && !lines.some((l) => l.kind === "limit");
   return (
-    <div className={`wf${compact ? " compact" : ""}`} ref={box} onMouseLeave={() => setTip(null)}>
+    <div className={`wf ${w.scope}${compact ? " compact" : ""}`} ref={box} onMouseLeave={() => setTip(null)}>
       <div className="wf-row wf-head">
-        <span>Step</span><Axis max={max} lines={lines} /><span className="r">Amount, USD</span><span className="r">of Tier 1</span><span className="r">Records</span>
+        <span>Step</span><Axis max={max} lines={lines} /><span className="r">Amount</span>{one && <span className="r">of Tier 1</span>}<span className="r">Records</span>
       </div>
       {w.steps.map((s, k) => {
         const flat = s.kind === "subtotal" || s.kind === "total";
@@ -73,7 +73,7 @@ export function ExposureWaterfall({ w, picked, onPick, compact = false }: { w: W
                 {!flat && s.attention.amount > 0 && <div className="att" style={{ left: x(s.start), width: x(s.attention.amount) }} title={`${money(s.attention.amount)} on ${s.attention.records} records that need a check`} />}
               </div>
               <span className="r num"><b>{s.kind === "add" ? "+" : ""}{money(s.amount)}</b></span>
-              <span className="r num">{pct(s.pct_tier1)}</span>
+              {one && <span className="r num">{pct(s.pct_tier1)}</span>}
               <span className="r num">{s.records.toLocaleString("en-US")}{!flat && s.attention.records > 0 && <span className="flagged" title={`${s.attention.records} records need a check`}><TriangleAlert size={11} aria-hidden="true" />{s.attention.records}<span className="sr-only"> need a check</span></span>}</span>
             </div>
             {isOpen && (() => { let c0 = s.start; return s.components.map((c) => {
@@ -82,7 +82,7 @@ export function ExposureWaterfall({ w, picked, onPick, compact = false }: { w: W
                 <div key={c.key} className={`wf-row part${picked?.component === c.key ? " on" : ""}`}>
                   <div className="wf-label"><button className="linkbtn" onClick={() => onPick?.({ step: s.key, component: c.key })}>{c.label}</button></div>
                   <div className="wf-cell"><Guides max={max} lines={lines} /><div className={`bar ${FILL[s.key] || "fund"}`} style={{ left: x(left), width: `max(2px, ${x(c.amount)})` }} onMouseMove={(e) => hover(e, c, s)} onMouseLeave={() => setTip(null)} onClick={() => onPick?.({ step: s.key, component: c.key })} /></div>
-                  <span className="r num">{money(c.amount)}</span><span className="r num muted">{s.amount ? pct(c.amount / s.amount, 0) : "—"} of step</span>
+                  <span className="r num">{money(c.amount)}</span>{one && <span className="r num muted">{s.amount ? pct(c.amount / s.amount, 0) : "—"} of step</span>}
                   <span className="r num">{c.records}{c.attention.records > 0 && <span className="flagged"><TriangleAlert size={11} aria-hidden="true" />{c.attention.records}<span className="sr-only"> need a check</span></span>}</span>
                 </div>
               );
@@ -91,7 +91,7 @@ export function ExposureWaterfall({ w, picked, onPick, compact = false }: { w: W
         );
       })}
       <div className="wf-foot">
-        <span><i className="sw direct" />Direct</span><span><i className="sw fund" />Through funds</span>{w.scope === "company" && <span><i className="sw conn" />Connected companies</span>}<span><i className="sw att" />Records that need a check</span>
+        <span><i className="sw direct" />Direct</span><span><i className="sw fund" />Through funds</span>{w.scope === "company" && <span><i className="sw conn" />Connected companies</span>}<span><i className="sw att" />Records that need a check</span>{onPick && <span className="muted">Select a step to open the records behind it.</span>}
         {offLimit && <span className="muted">The {pct(w.limits.limit.pct, 0)} limit, {money(w.limits.limit.amount, 0)}, lies beyond this scale.</span>}
       </div>
       {tip && (
@@ -113,10 +113,10 @@ export function GroupLimits({ groups, limits, onOpen, max: rows, compact = false
   const lines = [{ at: limits.threshold.amount, label: `${pct(limits.threshold.pct, 0)} threshold`, kind: "threshold" }, { at: limits.limit.amount, label: `${pct(limits.limit.pct, 0)} limit`, kind: "limit" }];
   return (
     <div className={`wf groups${compact ? " tight" : ""}`}>
-      <div className="wf-row wf-head"><span>Connected group</span><Axis max={max} lines={lines} /><span className="r">Amount, USD</span>{!compact && <><span className="r">of Tier 1</span><span className="r">Status</span></>}</div>
+      <div className="wf-row wf-head"><span>Connected group</span><Axis max={max} lines={lines} /><span className="r">Amount</span>{!compact && <><span className="r">of Tier 1</span><span className="r">Status</span></>}</div>
       {groups.slice(0, rows).map((g) => (
         <div key={g.lead_group_id} className="wf-step"><div className="wf-row">
-          <div className="wf-label"><span><button className="linkbtn name" onClick={() => onOpen(g.lead_group_id)}>{g.members[0].name}</button><span className="sub">{g.members.length > 1 ? `with ${g.members.slice(1).map((m) => m.name).join(", ")}` : "on its own"}</span></span></div>
+          <div className="wf-label"><span><button className="linkbtn name" onClick={() => onOpen(g.lead_group_id)}>{g.members[0].name}</button><span className="sub" title={g.members.length > 1 ? g.members.map((m) => m.name).join(", ") : undefined}>{g.members.length > 1 ? `with ${g.members.slice(1).map((m) => m.name).join(", ")}` : "on its own"}</span></span></div>
           <div className="wf-cell" role="img" aria-label={`${g.name}: ${money(g.direct)} direct, ${money(g.through_funds)} through funds`}>
             <Guides max={max} lines={lines} />
             {g.direct > 0 && <div className="bar direct" style={{ left: 0, width: `calc(${(g.direct / max) * 100}% - 1px)` }} title={`Direct ${money(g.direct)}`} />}

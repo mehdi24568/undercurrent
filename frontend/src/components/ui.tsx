@@ -45,7 +45,7 @@ export function Loading({ lines = 4, height = 14 }: { lines?: number; height?: n
 }
 
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
-  const msg = error instanceof ApiError ? `${error.message}` : error instanceof Error ? error.message : "Something went wrong.";
+  const said = error instanceof ApiError || error instanceof Error ? error.message : "Something went wrong.", msg = /[.!?]$/.test(said) ? said : `${said}.`;
   const hint = error instanceof ApiError && error.status === 503 ? " The dataset may not be initialised — run the install script." : "";
   return (
     <div className="errorbox" role="alert">
@@ -58,6 +58,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><b>{title}</b>{children}</div>;
 }
 
+/** Open drawers, the front one last, so Escape closes one at a time. */
+const stack: symbol[] = [];
+
 /** Side panel used for traces and record details. Closes on Escape and returns focus to where it was. */
 export function Drawer({ eyebrow, title, onClose, children, label }: { eyebrow?: ReactNode; title: ReactNode; onClose: () => void; children: ReactNode; label: string }) {
   const box = useRef<HTMLElement>(null);
@@ -65,10 +68,12 @@ export function Drawer({ eyebrow, title, onClose, children, label }: { eyebrow?:
   close.current = onClose;
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
+    const me = Symbol("drawer");
+    stack.push(me);
     box.current?.focus();
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && stack[stack.length - 1] === me) { e.stopImmediatePropagation(); close.current(); } };
     window.addEventListener("keydown", k);
-    return () => { window.removeEventListener("keydown", k); before?.focus?.(); };
+    return () => { stack.splice(stack.indexOf(me), 1); window.removeEventListener("keydown", k); before?.focus?.(); };
   }, []);
   return (
     <>

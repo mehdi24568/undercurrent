@@ -389,16 +389,17 @@ class Reader:
                           "Direct positions plus the ownership share of the venture's loans. Losses of the venture reach its owners in full, before its bank.", filing=f,
                           inputs=[["Direct", total(own), "USD"], ["Venture loans to this company", total(jv), "USD"], ["Ownership share", r.ownership.value, "ratio"]],
                           note="An upper bound on the accounting loss at the reported values, not a forecast.")
-        return dict(filing=self._filing(f), key=key, name=name, industry=e["industry"] if e else None, held=e is not None, steps=steps,
+        return dict(filing=self._filing(f), key=key, name=name, industry=e["industry"] if e else None, held=e is not None, steps=steps, share=self._share(r),
                     total=fig(e["total"] if e else None, "USD", CALCULATED, "Connected exposure", "Sum of the parts above, each counted once", filing=f, inputs=[[x["value"]["label"], x["value"]["value"], "USD"] for x in steps]),
                     pct_net_assets=fig(e["pct_net_assets"] if e else None, "ratio", CALCULATED, "Share of net assets", "Connected exposure divided by net assets", filing=f, inputs=[["Connected exposure", e["total"] if e else None, "USD"], ["Net assets", r.nav, "USD"]]),
                     worst=maximum, positions=[self._position(r, p) for p in own + jv], candidates=cands, history=self._history(key), rank=next((i for i, x in enumerate(r.issuers(), 1) if x["key"] == key), None),
                     not_included=[c for c in cands["issuers"] if c["exposure"]])
 
-    def _history(self, key: str) -> list[dict]:
+    def _history(self, key: str, first: bool = False) -> list[dict]:
+        """Exposure at every balance date: as it stands today, or as the first version of each report had it."""
         out = []
         for p in self.periods():
-            r = self.report(p)
+            r = self.report(accession=self.versions(p)[0].accession) if first else self.report(p)
             own, jv = [x for x in r.own_direct if x.issuer_key == key], [x for x in r.jv if x.issuer_key == key]
             if own or jv:
                 both = [x for x in own + jv if x.fair_value is not None and x.cost]
@@ -588,9 +589,9 @@ class Reader:
                 if q and bool(x.pik_rate) != bool(q.pik_rate):
                     out.append(dict(kind="terms", title="In-kind interest now stated" if x.pik_rate else "In-kind interest no longer stated", occurred=None, occurred_label=f"Between {prev.filing.period} and {p}", text=x.identifier, positions=[x.id], **base))
         out.sort(key=lambda e: (e["available"], e["occurred"] or ""), reverse=True)
-        lags = [(f.available.date() - date.fromisoformat(f.period)).days for f in self.visible]
+        lags = [(f.available.date() - date.fromisoformat(f.period)).days for f in self.visible if not f.amends]
         return dict(key=key, name=self.names.get(key) if key else self.filer.name, events=out, lag=dict(shortest=min(lags), longest=max(lags), median=sorted(lags)[len(lags) // 2]) if lags else None,
-                    history=self._history(key) if key else None)
+                    history=self._history(key, first=True) if key else None)
 
     # ------------------------------------------------------------------ sources
     def sources(self) -> dict:

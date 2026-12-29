@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, download } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorBox, Fig, Loading, PanelHead, Sev } from "../components/ui";
-import { num, pct } from "../lib/format";
+import { num, pct, stamp } from "../lib/format";
 import { Resolution } from "./Resolution";
 
 const TABS = [["sources", "Files & checksums"], ["registry", "Sources & connectors"], ["quality", "Data quality"], ["resolution", "Identity resolution"],
@@ -18,12 +18,12 @@ function Registry() {
   return (
     <div className="grid">
       <section className="panel c8">
-        <PanelHead label="01" title="Sources in use" tools={<span className="muted" style={{ fontSize: 12 }}>data received to {d.knowledge_date}</span>} />
+        <PanelHead label="01" title="Sources in use" tools={<span className="muted" style={{ fontSize: 12 }}>data received to {stamp(d.knowledge_date, false)}</span>} />
         <div className="tablewrap"><table className="t compact">
           <thead><tr><th>Source</th><th>Kind</th><th className="r">Rows</th><th>Latest record</th><th>Cadence</th><th>Terms</th><th>SHA-256</th></tr></thead>
           <tbody>{d.sources.map((s: any) => (
             <tr key={s.id}><td><span className="name">{s.label}</span><span className="sub">{s.path}</span></td><td>{s.kind}{s.synthetic ? " · synthetic" : ""}</td>
-              <td className="r num">{num(s.rows, 0)}</td><td className="num">{s.latest_record || "—"}</td><td className="muted">{s.cadence}</td><td className="muted" style={{ maxWidth: 220 }}>{s.licence}</td><td className="num muted">{s.sha256.slice(0, 10)}</td></tr>
+              <td className="r num">{num(s.rows, 0)}</td><td className="num">{s.latest_record ? stamp(s.latest_record, false) : "—"}</td><td className="muted">{s.cadence}</td><td className="muted" style={{ maxWidth: 220 }}>{s.licence}</td><td className="num muted">{s.sha256.slice(0, 10)}</td></tr>
           ))}</tbody>
         </table></div>
         <p className="panel-note">{d.note}</p>
@@ -97,7 +97,6 @@ export function DataPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Data</div>
           <h1 className="page-title">Where every number <em>comes from</em></h1>
           <p className="lede">Loan, treasury, trade-finance, derivative, collateral, guarantee, fund, registry, borrower and digital-asset files are checked, mapped to one data model and linked to companies before any analysis runs. Every stored row keeps its source file and checksum.</p>
         </div>
@@ -119,12 +118,12 @@ function Sources() {
   if (q.isError) return <ErrorBox error={q.error} />;
   if (!q.data) return <Loading />;
   return (
-    <table className="t">
+    <div className="tablewrap"><table className="t">
       <thead><tr><th>#</th><th>Source</th><th>Type</th><th>Path</th><th className="r">Rows</th><th>SHA-256</th><th>Ingested</th></tr></thead>
       <tbody>{q.data.sources.map((s: any) => (
         <tr key={s.id}><td className="num muted">{s.id}</td><td><span className="name">{s.description}</span>{s.synthetic && <span className="sub">synthetic</span>}</td><td className="mono tiny">{s.type}</td><td className="mono tiny">{s.path}</td><td className="r num">{s.rows.toLocaleString()}</td><td className="mono tiny" title={s.sha256}>{s.sha256.slice(0, 16)}…</td><td className="mono tiny">{s.ingested_at.slice(0, 16).replace("T", " ")}</td></tr>
       ))}</tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -154,8 +153,8 @@ function Quality() {
       </section>
       <section className="panel c4">
         <PanelHead title="Name resolution by source" />
-        <table className="t compact"><thead><tr><th>Source</th><th>Status</th><th className="r">Names</th></tr></thead>
-          <tbody>{d.aliases_by_source.map((r: any, i: number) => <tr key={i}><td className="mono tiny">{r.source}</td><td className="small">{r.status}</td><td className="r num">{r.n}</td></tr>)}</tbody></table>
+        <div className="tablewrap"><table className="t compact"><thead><tr><th>Source</th><th>Status</th><th className="r">Names</th></tr></thead>
+          <tbody>{d.aliases_by_source.map((r: any, i: number) => <tr key={i}><td className="mono tiny">{r.source}</td><td className="small">{r.status}</td><td className="r num">{r.n}</td></tr>)}</tbody></table></div>
         <p className="panel-note">Accuracy is measured against the generator's ground truth and is shown for transparency; real data will be noisier.</p>
       </section>
     </div>
@@ -207,8 +206,8 @@ function Uploads() {
         {!p ? <Empty title="Nothing to preview">Labels are mapped to the canonical chart of accounts by synonym, normalised match or fuzzy match, scaled to USD m, and checked against accounting identities and the prior quarter.</Empty> : (
           <>
             {p.issues.length > 0 && <div className="stack" style={{ gap: 4, marginBottom: 10 }}>{p.issues.map((i: any, k: number) => <div key={k} className="small"><Sev s={i.severity === "high" ? "high" : "watch"} label={i.issue_type.replace(/_/g, " ")} /> {i.detail}</div>)}</div>}
-            <table className="t compact"><thead><tr><th>Borrower label</th><th>Mapped to</th><th>Method</th><th className="r">Confidence</th><th className="r">Value (USD m)</th></tr></thead>
-              <tbody>{p.mapping.map((m: any, i: number) => <tr key={i}><td>{m.label}</td><td>{m.item || <span className="sev high"><i />unmapped</span>}</td><td className="mono tiny">{m.method}</td><td className="r num">{pct(m.confidence, 0)}</td><td className="r num">{m.item ? num(p.values.values[m.item], 2) : "—"}</td></tr>)}</tbody></table>
+            <div className="tablewrap"><table className="t compact"><thead><tr><th>Borrower label</th><th>Mapped to</th><th>Method</th><th className="r">Confidence</th><th className="r">Value (USD m)</th></tr></thead>
+              <tbody>{p.mapping.map((m: any, i: number) => <tr key={i}><td>{m.label}</td><td>{m.item || <span className="sev high"><i />unmapped</span>}</td><td className="mono tiny">{m.method}</td><td className="r num">{pct(m.confidence, 0)}</td><td className="r num">{m.item ? num(p.values.values[m.item], 2) : "—"}</td></tr>)}</tbody></table></div>
             <div className="row mt16">
               <button className="btn primary" disabled={commit.isPending || commit.data?.id === p.id} onClick={() => commit.mutate({ id: p.id, override: !!high })}>{high ? "Commit despite high-severity issues" : "Commit statement"}</button>
               {commit.data?.id === p.id && <span className="sev good"><i />{commit.data.note}</span>}
@@ -220,8 +219,8 @@ function Uploads() {
       <section className="panel c12">
         <PanelHead title="Recent uploads" />
         {!list.data?.uploads?.length ? <p className="small muted">None yet.</p> : (
-          <table className="t compact"><thead><tr><th>#</th><th>File</th><th>Obligor</th><th>Period</th><th>Status</th><th className="r">Issues</th><th>By</th><th>SHA-256</th></tr></thead>
-            <tbody>{list.data.uploads.map((u: any) => <tr key={u.id}><td className="num">{u.id}</td><td className="small">{u.filename}</td><td className="small">{u.group_name}</td><td className="mono tiny">{u.period}</td><td className="small">{u.status}</td><td className="r num">{u.issues}</td><td className="small">{u.created_by}</td><td className="mono tiny">{u.sha256}</td></tr>)}</tbody></table>
+          <div className="tablewrap"><table className="t compact"><thead><tr><th>#</th><th>File</th><th>Obligor</th><th>Period</th><th>Status</th><th className="r">Issues</th><th>By</th><th>SHA-256</th></tr></thead>
+            <tbody>{list.data.uploads.map((u: any) => <tr key={u.id}><td className="num">{u.id}</td><td className="small">{u.filename}</td><td className="small">{u.group_name}</td><td className="mono tiny">{u.period}</td><td className="small">{u.status}</td><td className="r num">{u.issues}</td><td className="small">{u.created_by}</td><td className="mono tiny">{u.sha256}</td></tr>)}</tbody></table></div>
         )}
       </section>
     </div>
@@ -236,12 +235,12 @@ function Audit() {
   return (
     <>
       <div className={ch.ok ? "callout info" : "errorbox"} style={{ marginBottom: 12 }}>
-        {ch.ok ? <>Hash chain intact: {ch.entries} entries verified; head <span className="mono">{ch.head?.slice(0, 16)}…</span></> : <>Hash chain broken at entry {ch.broken_at}. The log has been altered outside the application.</>}
+        {ch.ok ? <>Hash chain intact: {ch.entries} entries verified; head <span className="mono">{ch.head?.slice(0, 16)}…</span></> : ch.reason === "parallel" ? <>The chain forks at entry {ch.broken_at}: it links to an earlier entry than the one before it, and its own content is intact. Versions before 0.5 wrote this when two actions happened in the same instant. The entries after it are not verified.</> : <>Hash chain broken at entry {ch.broken_at}. An entry was changed or removed outside the application.</>}
       </div>
-      <table className="t compact">
+      <div className="tablewrap"><table className="t compact">
         <thead><tr><th>#</th><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Object</th><th>Details</th><th>Hash</th></tr></thead>
         <tbody>{q.data.entries.map((a: any) => <tr key={a.id}><td className="num muted">{a.id}</td><td className="mono tiny">{a.ts.slice(0, 19).replace("T", " ")}</td><td className="small">{a.actor}</td><td className="mono tiny">{a.action}</td><td className="mono tiny">{a.object_type} {a.object_id}</td><td className="tiny muted" style={{ maxWidth: 380 }}><span className="clamp2" style={{ overflowWrap: "anywhere" }} title={JSON.stringify(a.details)}>{detailText(a.details)}</span></td><td className="mono tiny">{a.hash}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </>
   );
 }

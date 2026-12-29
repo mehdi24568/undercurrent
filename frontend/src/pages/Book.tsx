@@ -3,8 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { BarList, EXPOSURE_TONES, LineChart, LossChart, StackedColumns } from "../components/charts";
 import { ErrorBox, Fig, Loading, PanelHead, RiskDot, SECTOR_SHORT, Sev } from "../components/ui";
-import { BUCKET_LABELS, money, pct, pdPct, periodEnd, periodLabel } from "../lib/format";
-import { useMeta } from "../components/Shell";
+import { BUCKET_LABELS, money, pct, pdPct, periodLabel } from "../lib/format";
 
 function HeatMatrix({ rows, onPick }: { rows: { sector: string; label: string; values: number[]; total: number }[]; onPick: (s: string) => void }) {
   const max = Math.max(1, ...rows.flatMap((r) => r.values));
@@ -33,21 +32,16 @@ function HeatMatrix({ rows, onPick }: { rows: { sector: string; label: string; v
 
 export function Book() {
   const nav = useNavigate();
-  const meta = useMeta();
   const q = useQuery({ queryKey: ["portfolio"], queryFn: () => api.get("/api/portfolio/summary") });
   if (q.isError) return <div className="page"><ErrorBox error={q.error} retry={() => q.refetch()} /></div>;
   const d = q.data;
   const s = d?.summary;
   const mc = d?.portfolio_mc;
   const large = (d?.large_exposures || []).filter((g: any) => g.pct_tier1 >= 0.05).slice(0, 10);
-  const hiddenLarge = (d?.large_exposures || []).filter((g: any) => g.hidden_by_direct_view).length;
-  const nLarge = (d?.large_exposures || []).filter((g: any) => g.pct_tier1 >= 0.1).length;
-  const crit = Object.values(d?.signal_families || {}).reduce((a: number, f: any) => a + (f.critical || 0), 0) as number;
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />The book · {meta.data?.our_lender} · as of {meta.data ? periodEnd(meta.data.as_of) : "…"}</div>
           <h1 className="page-title">What we are exposed to, <em>directly and through the funds we finance</em></h1>
           <p className="lede">Every loan, bond, guarantee, derivative, fund position and token is linked to a company, then companies that would fall together are added up and compared with Tier 1 capital.</p>
         </div>
@@ -63,11 +57,6 @@ export function Book() {
             <Fig label="Direct" value={money(s.direct_ead)} sub={`${s.direct_obligors} companies · loans, bonds, guarantees, derivatives`} />
             <Fig label="Look-through" value={money(s.lt_ead)} sub={`${pct(s.lt_ead / s.total_ead, 0)} of total · ${s.funds_financed} funds`} hint="Back-leverage EAD allocated to each fund's underlying borrowers pro rata to par" />
             <Fig label="Exposed both ways" value={s.overlap_obligors} sub="direct and via funds" />
-            <Fig label="12-month EL" value={mc ? money(mc.with_contagion.el) : money(s.expected_loss_12m)} sub={`after fund cushions · pro-rata ${money(s.expected_loss_12m)}`}
-              hint={`Simulated expected loss with fund equity cushions absorbing first losses. Pro-rata view (look-through allocated without cushion): ${money(s.expected_loss_12m)}. EAD-weighted PD ${pdPct(s.ewpd)}.`} />
-            <Fig label="ES 99% (sim.)" value={mc ? money(mc.with_contagion.es_99) : "—"} sub={mc ? <><span className="up">+{pct(mc.contagion_addon.es_99_pct, 0)}</span> from contagion</> : ""} hint="Expected shortfall at 99%, correlated-default Monte Carlo with supplier contagion" />
-            <Fig label="Large exposures" value={nLarge} sub={`${hiddenLarge} visible only with look-through`} alert={hiddenLarge > 0} />
-            <Fig label="Critical signals" value={crit} sub="across the book" alert={crit > 0} />
           </div>
 
           <div className="grid">
@@ -128,7 +117,7 @@ export function Book() {
             <section className="panel c5">
               <PanelHead label="06" title="Book over time" />
               <StackedColumns data={d.trend.map((t: any) => ({ x: t.period, a: t.direct_ead, b: t.lt_ead }))} aLabel="Direct" bLabel="Look-through" tones={EXPOSURE_TONES} format={money} xFormat={periodLabel} height={150} />
-              <LineChart height={120} series={[{ key: "ewpd", label: "EAD-weighted 12-month PD", color: "var(--s1)", points: d.trend.map((t: any) => ({ x: t.period, y: t.ewpd })) }]} yFormat={(v) => pct(v, 1)} xFormat={periodLabel} title="EAD-weighted PD over time" />
+              <LineChart height={120} series={[{ key: "ewpd", label: "EAD-weighted 12-month PD", color: "var(--k-model)", points: d.trend.map((t: any) => ({ x: t.period, y: t.ewpd })) }]} yFormat={(v) => pct(v, 1)} xFormat={periodLabel} title="EAD-weighted PD over time" />
               <p className="panel-note">Historical PDs are re-scored with the current model (in-sample before 2025).</p>
             </section>
 

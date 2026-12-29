@@ -81,40 +81,32 @@ export function ChartPage() {
     <div className="page full">
       <div className="netwrap">
         <div className="netcanvas">
+          <div className="nettools">
+            <input className="input" placeholder="Find a company, fund or sponsor" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) setSel(hits[0].id); }} aria-label="Find on the map" />
+            {hits.length ? hits.map((n) => <button key={n.id} className="tag" onClick={() => setSel(n.id)}>{n.label}</button>) : EDGE_TYPES.filter((e) => present.has(e.k)).map((e) => (
+              <button key={e.k} className={`tag ${types.has(e.k) ? "on" : ""}`} aria-pressed={types.has(e.k)} onClick={() => setTypes((s) => { const n = new Set(s); if (n.has(e.k)) n.delete(e.k); else n.add(e.k); return n; })}>
+                <i style={{ background: e.color }} aria-hidden="true" />{e.label}
+              </button>
+            ))}
+            <span className="right">
+              <select className="select" value={focus} onChange={(e) => setFocus(e.target.value)} aria-label="Focus on a connected group">
+                <option value="">All connected groups</option>
+                {(q.data?.connected_groups || []).map((c: any) => <option key={c.lead_group_id} value={c.lead_group_id}>{c.name.replace(" (connected group)", "")} · {pct(c.pct_tier1)} of Tier 1</option>)}
+              </select>
+              <button className="btn" onClick={() => setTable((v) => !v)}>{table ? "Map" : "Table"}</button>
+            </span>
+          </div>
+          <div className="netmap">
           {!q.data ? <div style={{ padding: 24 }}><Loading lines={8} /></div> : table ? (
-            <div style={{ position: "absolute", inset: 0, overflow: "auto", padding: "132px 18px 18px" }}>
+            <div className="scroll">
               <table className="t"><thead><tr><th>Company</th><th className="r">PD</th><th className="r">Direct</th><th className="r">Through funds</th><th className="r">Connections</th></tr></thead>
                 <tbody>{nodes.filter((n) => n.kind === "obligor" && (!focusIds || focusIds.has(n.id))).sort((a, b) => (b.total_ead || 0) - (a.total_ead || 0)).map((n) => (
                   <tr key={n.id} className="click" onClick={() => setSel(n.id)}><td className="name">{n.label}</td><td className="r"><span className="pdcell"><RiskDot pd={n.pd} /><span className="num">{pdPct(n.pd)}</span></span></td><td className="r num">{money(n.direct_ead)}</td><td className="r num">{money(n.lt_ead)}</td><td className="r num">{edges.filter((e: any) => types.has(e.type) && (e.source === n.id || e.target === n.id)).length}</td></tr>
                 ))}</tbody></table>
             </div>
           ) : <BookMap nodes={nodes} edges={edges} edgeTypes={types} selected={sel} onSelect={setSel} contagion={contagion} focusIds={focusIds} />}
-          <div className="netoverlay">
-            <div className="inset" style={{ padding: "10px 12px", maxWidth: 560 }}>
-              <div className="row" style={{ gap: 6 }}>
-                <input className="input" style={{ minWidth: 220 }} placeholder="Find a company, fund or sponsor" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) setSel(hits[0].id); }} aria-label="Find on the map" />
-                {hits.map((n) => <button key={n.id} className="tag" onClick={() => setSel(n.id)}>{n.label}</button>)}
-              </div>
-              <div className="row mt8" style={{ gap: 6 }}>
-                {EDGE_TYPES.filter((t) => present.has(t.k)).map((t) => (
-                  <button key={t.k} className={`tag ${types.has(t.k) ? "on" : ""}`} aria-pressed={types.has(t.k)} onClick={() => setTypes((s) => { const n = new Set(s); if (n.has(t.k)) n.delete(t.k); else n.add(t.k); return n; })}>
-                    <i style={{ width: 10, height: 2, background: t.color, display: "inline-block" }} />{t.label}
-                  </button>
-                ))}
-              </div>
-              <div className="row mt8 small ink2" style={{ gap: 12 }}>
-                <span className="contour-legend">{BUCKET_LABELS.map((b, i) => <i key={b} style={{ background: `var(--risk-${i})` }} title={b} />)}</span>
-                <span>PD under 0.5% to over 20% · size is our exposure · ■ fund · ◇ sponsor · ◉ us</span>
-              </div>
-            </div>
-            <div className="row">
-              <select className="select" value={focus} onChange={(e) => setFocus(e.target.value)} aria-label="Focus on a connected group">
-                <option value="">All connected groups</option>
-                {(q.data?.connected_groups || []).map((c: any) => <option key={c.lead_group_id} value={c.lead_group_id}>{c.name.replace(" (connected group)", "")} · {pct(c.pct_tier1)} of Tier 1</option>)}
-              </select>
-              <button className="btn" onClick={() => setTable((t) => !t)}>{table ? "Map" : "Table"}</button>
-            </div>
           </div>
+          {!table && <p className="netkey"><span className="contour-legend" aria-hidden="true">{BUCKET_LABELS.map((b, i) => <i key={b} style={{ background: `var(--risk-${i})` }} title={b} />)}</span><span>default probability under 0.5% to over 20%</span><span>size is our exposure</span><span>■ fund</span><span>◇ sponsor</span><span>◉ us</span></p>}
         </div>
         <aside className="netpanel" aria-label="Selection">
           {!selNode ? (
@@ -143,7 +135,7 @@ export function ChartPage() {
                   <label className="field c6">Severity · {severity.toFixed(2)}<input type="range" min={0.1} max={1} step={0.05} value={severity} onChange={(e) => setSeverity(Number(e.target.value))} /></label>
                   <label className="field c6">Contagion κ · {kappa.toFixed(2)}<input type="range" min={0} max={1} step={0.05} value={kappa} onChange={(e) => setKappa(Number(e.target.value))} /></label>
                 </div>
-                <button className="btn accent mt8" onClick={() => selNode.group_id != null && sim.mutate(selNode.group_id)} disabled={sim.isPending}>{sim.isPending ? "Spreading…" : "Simulate default"}</button>
+                <button className="btn primary mt8" onClick={() => selNode.group_id != null && sim.mutate(selNode.group_id)} disabled={sim.isPending}>{sim.isPending ? "Spreading…" : "Simulate default"}</button>
                 {sim.isError && <ErrorBox error={sim.error} />}
               </>}
               {sim.data && sim.data.start?.[0]?.group_id === selNode.group_id && (

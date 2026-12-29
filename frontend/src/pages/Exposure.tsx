@@ -42,7 +42,6 @@ export function Exposure() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Exposure ledger</div>
           <h1 className="page-title">Every exposure, <em>traced to the record it came from</em></h1>
           <p className="lede">One line for each loan, bond, guarantee, derivative, fund position and token. A line starts with the amount in the source file, lists every adjustment, and ends with the exposure counted against a company. The lines add up to the book total.</p>
         </div>
@@ -81,6 +80,14 @@ function Records() {
   );
   const group = get("group_id");
   const active = VIEW_KEYS.filter((k) => get(k)).length;
+  const hidden = FILTERS.filter((k) => k !== "status" && get(k)).length;
+  const pick = (f: (typeof FILTERS)[number]) => (
+      <select key={f} className="select" value={get(f)} onChange={(e) => patch({ [f]: e.target.value || null })} aria-label={FILTER_LABELS[f]}>
+        <option value="">{FILTER_LABELS[f]}</option>
+        {(d?.facets?.[f] || []).map((o: any) => <option key={o.value} value={o.value}>{o.label} ({o.n})</option>)}
+        {get(f) && !(d?.facets?.[f] || []).some((o: any) => o.value === get(f)) && <option value={get(f)}>{get(f)} (0)</option>}
+      </select>
+  );
   const asOf = meta.data?.as_of;
   if (q.isError && !d) return <ErrorBox error={q.error} retry={() => q.refetch()} />;
   return (
@@ -90,13 +97,8 @@ function Records() {
         <select className="select" value={get("period") || asOf || ""} onChange={(e) => patch({ period: e.target.value === asOf ? null : e.target.value })} aria-label="Reporting date">
           {asOf ? Array.from({ length: 12 }, (_, i) => shiftPeriod(asOf, -i)).map((p) => <option key={p} value={p}>{periodLabel(p)}</option>) : <option value="">…</option>}
         </select>
-        {FILTERS.map((f) => (
-          <select key={f} className="select" value={get(f)} onChange={(e) => patch({ [f]: e.target.value || null })} aria-label={FILTER_LABELS[f]}>
-            <option value="">{FILTER_LABELS[f]}</option>
-            {(d?.facets?.[f] || []).map((o: any) => <option key={o.value} value={o.value}>{o.label} ({o.n})</option>)}
-            {get(f) && !(d?.facets?.[f] || []).some((o: any) => o.value === get(f)) && <option value={get(f)}>{get(f)} (0)</option>}
-          </select>
-        ))}
+        {pick("status")}
+        <details className="filterpop"><summary>More filters{hidden ? ` (${hidden})` : ""}</summary><div className="fgroup">{FILTERS.filter((f) => f !== "status").map(pick)}</div></details>
         {group && <button className="tag on" onClick={() => patch({ group_id: null })}>{d?.rows?.[0]?.group_name || `Company #${group}`} <X size={12} aria-label="Remove company filter" /></button>}
         {get("fund_id") && <button className="tag on" onClick={() => patch({ fund_id: null })}>{d?.fund || `Fund #${get("fund_id")}`} <X size={12} aria-label="Remove fund filter" /></button>}
         {active > 0 && <button className="btn sm ghost" onClick={() => setSp({}, { replace: true })}>Clear</button>}

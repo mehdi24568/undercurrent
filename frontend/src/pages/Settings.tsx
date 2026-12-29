@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { Mark, POSITIONING } from "../components/Brand";
 import { startTour } from "../components/Tour";
 import { ErrorBox, Loading, PanelHead } from "../components/ui";
+import { periodLabel, stamp } from "../lib/format";
 
 declare global {
   interface Window { undercurrentDesktop?: { info: () => Promise<any>; openLogs: () => Promise<void>; openDataFolder: () => Promise<void>; restart: () => Promise<void> } }
@@ -22,7 +23,6 @@ export function SettingsPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Settings</div>
           <h1 className="page-title">Settings <em>and system status</em></h1>
           <p className="lede">Local AI connection, storage, backups and the demonstration dataset. {admin ? "" : "Some actions need the administrator role (sign in as Platform Admin in the demo)."}</p>
         </div>
@@ -100,18 +100,18 @@ function SystemStatus({ admin }: { admin: boolean }) {
       <PanelHead label="02" title="System" />
       {!d ? <Loading /> : (
         <>
-          <div className="statusline"><span className="k">Application</span><Lamp ok />v{d.version}{desk ? ` · desktop ${desk.appVersion}` : d.desktop ? " · desktop" : " · browser"}</div>
-          <div className="statusline"><span className="k">Backend</span><Lamp ok />Python {d.python} · {d.frozen ? "packaged" : "source"}</div>
-          <div className="statusline"><span className="k">Database</span><Lamp ok />{d.database} · schema v{d.schema_version}{d.database_bytes ? ` · ${(d.database_bytes / 1e6).toFixed(1)} MB` : ""}</div>
-          <div className="statusline"><span className="k">Analytics</span><Lamp ok={!d.analytics_stale} warn />{d.model_version} · run {String(d.analytics_at || "").slice(0, 16).replace("T", " ")}{d.analytics_stale ? " · refresh pending" : ""}</div>
+          <div className="statusline"><span className="k">Application</span>v{d.version}{desk ? ` · desktop ${desk.appVersion}` : d.desktop ? " · desktop" : " · browser"}</div>
+          <div className="statusline"><span className="k">Backend</span>Python {d.python} · {d.frozen ? "packaged" : "source"}</div>
+          <div className="statusline"><span className="k">Database</span>{d.database} · schema v{d.schema_version}{d.database_bytes ? ` · ${(d.database_bytes / 1e6).toFixed(1)} MB` : ""}</div>
+          <div className="statusline"><span className="k">Analytics</span>{d.analytics_stale && <Lamp ok={false} warn />}{d.model_version} · run {d.analytics_at ? stamp(d.analytics_at) : "—"}{d.analytics_stale ? " · refresh pending" : ""}</div>
           {d.analytics_stale && <p className="panel-note">The data or the calculation engine changed after the last run. Exposure is current. PDs and alerts still describe the earlier state{admin ? "." : ", until an administrator runs the analytics again."}</p>}
           {admin && <div className="row" style={{ margin: "8px 0" }}><button className="btn sm" disabled={running} onClick={() => rerun.mutate()}>{running ? "Running analytics…" : "Re-run analytics"}</button>
             <span className="muted" role="status" style={{ fontSize: 12 }}>{running ? "Models, alerts and losses are calculated again. This takes a minute or two." : jobStatus === "done" ? "Finished. All pages show the new results." : jobStatus === "failed" ? `Failed: ${job.data?.error}` : ""}</span></div>}
           {rerun.isError && <ErrorBox error={rerun.error} />}
-          <div className="statusline"><span className="k">Data</span><Lamp ok />reporting period {d.as_of} · received to {d.knowledge_date} · generator {d.generator_version}</div>
-          {d.last_migration && <div className="statusline"><span className="k">Last migration</span><Lamp ok />{d.last_migration.slice(0, 120)}</div>}
-          <div className="statusline"><span className="k">Data folder</span><Lamp ok /><span style={{ overflowWrap: "anywhere" }}>{desk?.dataDir || d.data_dir || "shown to administrators"}</span></div>
-          <div className="statusline"><span className="k">Connections</span><Lamp ok /><Link className="ext" to="/data?tab=registry">Sources and connectors</Link></div>
+          <div className="statusline"><span className="k">Data</span>reporting period {periodLabel(d.as_of)} · received to {stamp(d.knowledge_date, false)} · generator {d.generator_version}</div>
+          {d.last_migration && <div className="statusline"><span className="k">Last migration</span>{d.last_migration.slice(0, 120)}</div>}
+          <div className="statusline"><span className="k">Data folder</span><span style={{ overflowWrap: "anywhere" }}>{desk?.dataDir || d.data_dir || "shown to administrators"}</span></div>
+          <div className="statusline"><span className="k">Connections</span><Link className="ext" to="/data?tab=registry">Sources and connectors</Link></div>
           {desk && <div className="row" style={{ margin: "10px 0" }}><button className="btn sm" onClick={() => window.undercurrentDesktop?.openLogs()}>Open logs</button><button className="btn sm" onClick={() => window.undercurrentDesktop?.openDataFolder()}>Open data folder</button></div>}
         </>
       )}

@@ -2,7 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { ClaimClass, Empty, ErrorBox, Loading, PanelHead } from "../components/ui";
+import { useEntity } from "../lib/entity";
+import { ClaimClass, ErrorBox, Loading, PanelHead } from "../components/ui";
 import { money, pct } from "../lib/format";
 
 const kindName = (k: string) => (k === "spv" ? "special purpose" : k.replace(/_/g, " "));
@@ -89,7 +90,8 @@ function FragmentRow({ e, depth, first, open, toggle }: { e: any; depth: number;
 
 export function Entities() {
   const [sp, setSp] = useSearchParams();
-  const node = sp.get("node") || "";
+  const { gid } = useEntity();
+  const node = sp.get("node") || (gid !== null ? `G${gid}` : "");
   const [q, setQ] = useState("");
   const [deb, setDeb] = useState("");
   const [kind, setKind] = useState("");
@@ -117,15 +119,14 @@ export function Entities() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Entities & relationships</div>
           <h1 className="page-title">Who is connected to whom, <em>and how we know</em></h1>
           <p className="lede">Every relationship carries its type, source record, dates, confidence and how well it is known. A link is evidence of a connection, not proof of control or cause; only registry ownership above 50% counts as control.</p>
         </div>
         <div className="head-actions"><Link className="btn" to="/network">Open the book map</Link></div>
       </div>
-      <div className="ws">
-        <section className="panel">
-          {!node ? <Empty title="Choose an entity">Search for a company, fund, sponsor or lender, or open one from a dossier.</Empty> : (
+      <div className={`ws${node ? "" : " solo"}`}>
+        <section className="panel" hidden={!node}>
+          {!node ? null : (
             <>
               {isGroup && <><PanelHead title={<>{title} <span className="muted" style={{ fontWeight: 400 }}>· legal identity</span></>} tools={<><Link className="btn sm" to={`/obligor/${id}`}>Dossier</Link><Link className="btn sm" to={`/exposure?group_id=${id}`}>Exposure records</Link></>} /><Identity gid={id} /></>}
               <PanelHead title={<>{isGroup ? "Relationships" : title} <span className="muted" style={{ fontWeight: 400 }}>· {rel.data?.total ?? "…"}</span></>}
@@ -178,13 +179,13 @@ export function Entities() {
         <aside className="siderail">
           <PanelHead label="Find" title="Entities" />
           <input className="input" style={{ width: "100%" }} placeholder="Name, e.g. Varrow, Brightline, Ashgrove" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search entities" />
-          <div className="row" style={{ margin: "8px 0" }}>
-            <button className={`tag${!kind ? " on" : ""}`} onClick={() => setKind("")}>All</button>
-            {Object.entries(kinds).map(([k, n]) => <button key={k} className={`tag${kind === k ? " on" : ""}`} onClick={() => setKind(k)}>{kindName(k)}<span className="n">{n as number}</span></button>)}
-          </div>
-          {!search.data ? <Loading /> : (
-            <ul className="mini">{(search.data.results as any[]).map((r) => (
-              <li key={r.entity_id} style={{ cursor: "pointer", background: node === r.node ? "var(--select-wash)" : undefined }} onClick={() => setSp({ node: r.node })}>
+          <select className="select" style={{ width: "100%", margin: "8px 0 4px" }} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of entity">
+            <option value="">Every kind</option>
+            {Object.entries(kinds).map(([k, n]) => <option key={k} value={k}>{kindName(k)} ({n as number})</option>)}
+            </select>
+            {!search.data ? <Loading /> : (
+            <ul className="mini pick">{(search.data.results as any[]).map((r) => (
+              <li key={r.entity_id} className={node === r.node ? "on" : undefined} onClick={() => setSp({ node: r.node })}>
                 <span>{r.name}<span className="sub">{kindName(r.kind)}{r.group_name && r.group_name !== r.name ? ` · group: ${r.group_name}` : ""} · {r.country}</span></span>
                 <span className="num muted">{r.ref}</span>
               </li>

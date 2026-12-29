@@ -19,17 +19,20 @@ describe("signing in and moving around", () => {
     serve("analyst");
     open("/overview", null);
     fireEvent.click(await screen.findByRole("button", { name: /Rowan Ellery/ }));
-    await heading(/what deserves attention/i);
+    await heading(/where to look first/i);
     expect(calls.find((c) => c.url.pathname === "/api/auth/login")!.body).toMatchObject({ username: "analyst" });
   });
 
   it("opens each area from the side menu", async () => {
     serve("analyst");
     open("/overview");
-    await heading(/what deserves attention/i);
-    const nav = screen.getByRole("navigation");
-    for (const [link, title, path] of [["Exposure ledger", /Every exposure/, "/exposure"], ["Models & evidence", /How good are the models/, "/models"], ["Cross-market", /Tokenised assets/, "/cross-market"], ["Scenario studio", /What a bad year does/, "/scenarios"]] as const) {
-      fireEvent.click(within(nav).getByRole("link", { name: new RegExp(link) }));
+    await heading(/where to look first/i);
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    // The pages of an area appear once the area is open.
+    expect(within(nav).queryByRole("link", { name: "Ledger" })).toBeNull();
+    for (const [area, link, title, path] of [["Exposure", "Ledger", /Every exposure/, "/exposure"], ["Analysis", "Models", /How good are the models/, "/models"], ["Exposure", "Cross-market", /Tokenised assets/, "/cross-market"], ["Analysis", "Scenario studio", /What a bad year does/, "/scenarios"]] as const) {
+      fireEvent.click(within(nav).getByRole("link", { name: area }));
+      fireEvent.click(await within(nav).findByRole("link", { name: link }));
       await heading(title);
       expect(where.current).toBe(path);
     }
@@ -50,7 +53,7 @@ describe("signing in and moving around", () => {
     serve("analyst", (u) => (u.pathname === "/api/cross-market" ? { body: { book: null } } : undefined));
     open("/cross-market");
     await heading(/This page could not be drawn/);
-    fireEvent.click(within(screen.getByRole("navigation")).getByRole("link", { name: /Exposure ledger/ }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: "Ledger" }));
     await heading(/Every exposure/);
     quiet.mockRestore();
   });

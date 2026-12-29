@@ -37,7 +37,6 @@ function InvestigationList() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Investigations and due diligence</div>
           <h1 className="page-title">From a signal <em>to a documented conclusion</em></h1>
           <p className="lede">An investigation collects what is known about a company: findings with their source records, open questions, tasks, a risk rating and a conclusion. It closes only when a second person who did not work on it approves it. This is analytical work, not a regulated AML or financial-crime process.</p>
         </div>
@@ -49,11 +48,11 @@ function InvestigationList() {
             <p className="panel-note" style={{ marginTop: 0 }}>Nobody has opened an investigation. The alerts below are where one could start.</p>
           ) : (
             <div className="tablewrap"><table className="t">
-              <thead><tr><th>Investigation</th><th>Purpose</th><th>Stage</th><th>Risk rating</th><th className="r">Findings</th><th className="r">Open questions</th><th>Analyst</th><th>Reviewer</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Investigation</th><th>Stage</th><th>Risk rating</th><th className="r">Findings</th><th className="r">Open questions</th><th>Analyst</th><th>Reviewer</th><th>Updated</th></tr></thead>
               <tbody>{list.data.investigations.map((i: any) => (
                 <tr key={i.id} className="click" onClick={() => nav(`/investigations/${i.id}`)}>
-                  <td><span className="name">#{i.id} {i.subject_label}</span><span className="sub">{i.title}</span></td><td>{PURPOSES[i.purpose] || i.purpose}</td>
-                  <td><span className={`pill${stage(i) === "with reviewer" ? " new" : stage(i) === "returned" ? " warn" : stage(i) === "approved" ? " done" : ""}`}>{stage(i)}</span></td><td><Rating r={i.risk_rating} /></td><td className="r num">{i.findings}</td><td className="r num">{i.open_questions}</td><td>{i.owner}</td><td>{i.reviewer || <span className="muted">—</span>}</td><td className="num">{i.updated_at.slice(0, 10)}</td>
+                  <td><span className="name">#{i.id} {i.subject_label}</span><span className="sub">{i.title.startsWith(PURPOSES[i.purpose] || i.purpose) ? PURPOSES[i.purpose] || i.purpose : `${PURPOSES[i.purpose] || i.purpose}: ${i.title}`}</span></td>
+                  <td><span className={`pill${stage(i) === "with reviewer" ? " new" : stage(i) === "returned" ? " warn" : stage(i) === "approved" ? " done" : ""}`}>{stage(i)}</span></td><td><Rating r={i.risk_rating} /></td><td className="r num">{i.findings}</td><td className="r num">{i.open_questions}</td><td>{i.owner}</td><td>{i.reviewer || <span className="muted">—</span>}</td><td className="num nowrap">{stamp(i.updated_at, false)}</td>
                 </tr>
               ))}</tbody>
             </table></div>

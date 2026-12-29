@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, download, type Claim, type Evidence, type MemoContent } from "../api";
 import { useAuth } from "../auth";
 import { Empty, ErrorBox, Kind, Loading, PanelHead, StatusPill } from "../components/ui";
-import { money, pct, pdPct } from "../lib/format";
+import { money, pct, pdPct, stamp } from "../lib/format";
 
 const STEPS = ["open", "drafted", "in_review", "approved"];
 const CLAIM_TYPES = ["observed", "calculated", "model", "inference", "hypothesis", "recommendation", "missing"];
@@ -18,7 +18,6 @@ export function Cases() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Watchlist cases</div>
           <h1 className="page-title">Cases, <em>from signal to signed decision</em></h1>
           <p className="lede">An analyst drafts an evidence-cited memo; a credit officer who did not write it approves or returns it. Every action is recorded in the hash-chained audit log.</p>
         </div>
@@ -29,7 +28,7 @@ export function Cases() {
       {q.isError ? <ErrorBox error={q.error} /> : !q.data ? <Loading /> : !q.data.cases.length ? (
         <Empty title="No cases yet">Open a case from the signal queue or an obligor dossier.</Empty>
       ) : (
-        <table className="t">
+        <div className="tablewrap"><table className="t">
           <thead><tr><th>#</th><th>Obligor / title</th><th>Status</th><th>Recommendation</th><th className="r">Verified claims</th><th>Owner</th><th>Reviewer</th><th>Updated</th></tr></thead>
           <tbody>{q.data.cases.map((c: any) => (
             <tr key={c.id} className="click" onClick={() => nav(`/cases/${c.id}`)}>
@@ -39,10 +38,10 @@ export function Cases() {
               <td className="small">{c.decision_label || c.recommendation_label || <span className="muted">—</span>}</td>
               <td className="r num">{c.verification_summary ? `${c.verification_summary.counts.verified}/${c.verification_summary.claims}` : "—"}</td>
               <td className="small">{c.created_by}</td><td className="small">{c.reviewer || "—"}</td>
-              <td className="mono tiny">{c.updated_at.slice(0, 16).replace("T", " ")}</td>
+              <td className="num nowrap">{stamp(c.updated_at, false)}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
       )}
     </div>
   );

@@ -31,7 +31,6 @@ export function CrossMarket() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow"><span className="dot" />Cross-market intelligence</div>
           <h1 className="page-title">Tokenised assets, <em>on the same ledger as everything else</em></h1>
           <p className="lede">A token can hide the same borrower a bank already lends to. This page shows the bank's digital positions as the exposure ledger treats them, and reads a small set of public token contracts to show what can and cannot be known from a blockchain.</p>
         </div>
@@ -174,8 +173,8 @@ function PublicTokens({ p, classes }: { p: any; classes: any }) {
           </section>
           <section className="panel c5">
             <PanelHead label="03" title="Reads on file" />
-            <table className="t compact"><thead><tr><th>Block</th><th>Time</th><th>Origin</th><th>Read by</th></tr></thead>
-              <tbody>{p.history.map((h: any) => <tr key={`${h.block.number}-${h.mode}`}><td className="num">{num(h.block.number, 0)}</td><td className="small">{stamp(h.block.time)}</td><td>{h.mode === "live" ? "Live read" : "Recorded copy"}</td><td className="small">{h.observed_by}</td></tr>)}</tbody></table>
+            <div className="tablewrap"><table className="t compact"><thead><tr><th>Block</th><th>Time</th><th>Origin</th><th>Read by</th></tr></thead>
+              <tbody>{p.history.map((h: any) => <tr key={`${h.block.number}-${h.mode}`}><td className="num">{num(h.block.number, 0)}</td><td className="small">{stamp(h.block.time)}</td><td>{h.mode === "live" ? "Live read" : "Recorded copy"}</td><td className="small">{h.observed_by}</td></tr>)}</tbody></table></div>
           </section>
         </div>
       )}
@@ -210,8 +209,8 @@ function Claims({ d }: { d: any }) {
     <div className="grid">
       <section className="panel c7">
         <PanelHead label="01" title="Six levels of certainty" />
-        <table className="t"><thead><tr><th>Level</th><th>What it means</th><th className="r">On this page</th></tr></thead>
-          <tbody>{Object.entries(d.claim_classes).map(([k, v]: [string, any]) => <tr key={k}><td><ClaimClass c={k} /></td><td className="ink2">{v.text}</td><td className="r num">{n[k] || 0}</td></tr>)}</tbody></table>
+        <div className="tablewrap"><table className="t"><thead><tr><th>Level</th><th>What it means</th><th className="r">On this page</th></tr></thead>
+          <tbody>{Object.entries(d.claim_classes).map(([k, v]: [string, any]) => <tr key={k}><td><ClaimClass c={k} /></td><td className="ink2">{v.text}</td><td className="r num">{n[k] || 0}</td></tr>)}</tbody></table></div>
       </section>
       <section className="panel c5">
         <PanelHead label="02" title="Four things we never assume" />

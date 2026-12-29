@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { money, pct, periodLabel } from "../lib/format";
+import { money, pct, periodLabel, stamp } from "../lib/format";
 
 const BASIS: Record<string, string> = {
   observed: "Observed in a source record.", calculated: "Calculated from source records.", model: "Estimated by a statistical model.",
@@ -37,7 +37,7 @@ export function SignalAnswers({ s, gid, who, ead }: { s: any; gid: number; who: 
   return (
     <dl className="answers">
       {row("What changed", s.detail || s.title)}
-      {row("When", <>First raised {periodLabel(since)}; latest information dated {s.observed_at}.</>)}
+      {row("When", <>First raised {periodLabel(since)}; latest information dated {stamp(s.observed_at, false)}.</>)}
       {row("Who", <>{who}{ead ? <>, our exposure {money(ead)}</> : null}.</>)}
       {row("Why it matters", s.why)}
       {row("Evidence", <>{BASIS[s.basis] || ""}{s.rule ? <> Rule: {s.rule}.</> : null} {s.evidence?.length ? s.evidence.slice(0, 6).map((e: any, i: number) => <span key={`${e.type}${e.id}${i}`}>{i > 0 && "; "}<Link className="ext" to={evidenceLink(e, gid)}>{e.label}</Link></span>) : "No record is attached."}</>)}
